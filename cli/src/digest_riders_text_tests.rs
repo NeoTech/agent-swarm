@@ -24,13 +24,15 @@ fn a_gate_line_is_green_only_with_the_command_a_result_and_no_red_word() {
         format!("{CMD}: 12 steps ok, 0 failed, 0 stalled, 7.9 min"),
         format!("{CMD}: passed 12, failed 0"),
         format!("{CMD}: passed: 12, failed: 0, skipped=0"),
+        format!("{CMD}: 12 steps, 0 failed"),
     ] {
         assert!(green(&ok), "{ok}");
     }
     for red in [
         format!("{CMD}: 12 steps"),
-        // No green word: `0 failed` alone is not a result.
-        format!("{CMD}: 12 steps, 0 failed"),
+        // No green word and no number of steps: `0 failed` alone is not a
+        // result. With the steps it is (#594, crate::digest_riders_gate).
+        format!("{CMD}: 0 failed"),
         format!("{CMD}: 12 steps ok, 2 failed"),
         format!("{CMD}: ok, failed"),
         format!("{CMD}: 43 of 43 planned steps ok, 0 failed. Exit 2: one step was not planned"),

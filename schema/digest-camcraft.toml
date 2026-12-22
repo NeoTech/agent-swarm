@@ -94,6 +94,13 @@ maintainer_removes = ["needs-maintainer"]
 # `Agent:` id of the PR body. Each other removal is void.
 setter_removes = ["held-for-merge"]
 
+# Condition 2: a review of a contributor (an account without push access)
+# counts as the review of a collaborator (docs/process/review.md, "Only
+# collaborators' reviews count", condition 1). It is read only after a
+# collaborator confirmed it: the PR has this label, its last event is an
+# addition by a collaborator, and that event is not older than the review.
+outside_review_label = "clean-head"
+
 # Condition 5: the first line of a review audit is
 # `<!-- review-audit: <full head> -->` (docs/process/review.md, "Audit marker").
 audit_marker = "review-audit"
@@ -126,6 +133,17 @@ gate_workflow = ".github/workflows/pr-test.yml"
 # paragraph or table, makes the record not green. A line with an intent word
 # is a plan, not a result.
 gate_command = "cargo xtask gate quick"
+
+# A record line can name the gate by one of these names in place of the
+# command (`The quick gate quick-20261222-161652 ran on this tree`). The
+# counts of a run with no failed step (`14 steps, 0 failed`) are green also
+# with no green word. The line can name the head by a short id of 7 digits
+# or more, and the commit after the word `base` is not a different head.
+gate_names = ["quick gate", "quick plan"]
+
+# These phrases have a red word, but they say nothing about the result.
+# They are cut from the lines of a record before its words are read.
+gate_ignore_phrases = ["no file changed"]
 gate_green_words = ["ok", "green", "pass", "passed"]
 gate_red_words = [
     "fail", "fails", "failed", "failure", "failures", "red", "skip", "skipped",

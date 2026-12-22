@@ -2,6 +2,9 @@
 
 use crate::digest_eval::{findings, is_sha};
 use crate::digest_fence::{columns, unfenced};
+use crate::digest_riders_gate::{
+    cut_phrases, names_gate, names_other_full, names_short_head, steps_without_fail,
+};
 use crate::digest_riders_verdict::verdict_passes;
 use crate::digest_rules::RiderRules;
 use crate::digest_text::{no_findings_text, strip_list_number};
@@ -131,7 +134,7 @@ fn marked_lines(text: &str) -> Vec<(&str, bool)> {
         .collect()
 }
 
-fn tokens(line: &str) -> Vec<String> {
+pub(crate) fn tokens(line: &str) -> Vec<String> {
     line.split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_ascii_lowercase)
@@ -212,26 +215,20 @@ fn marks(line: &str, rules: &RiderRules) -> Marks {
     out
 }
 
-/// True when one line is a green quick gate result: it names the gate
-/// command of the rules, it has a green word whose count is not 0, each red
-/// word of the line has a count and that count is 0 (`0 failed`, `failed:
-/// 0`), it has no intent word (`will`, `until`), and it names no commit
-/// other than `head`.
+/// True when one line is a green quick gate result: it names the gate (the
+/// command of the rules or one of `gate_names`); it has a green word whose
+/// count is not 0, or the counts of a run with no failed step
+/// (crate::digest_riders_gate `steps_without_fail`); each red word of the
+/// line has a count and that count is 0 (`0 failed`, `failed: 0`); it has
+/// no intent word (`will`, `until`); and it names no commit other than
+/// `head` and the base. The phrases of `gate_ignore_phrases` are not read.
 pub fn gate_line_green(line: &str, head: &str, rules: &RiderRules) -> bool {
-    let Some(command) = rules.gate_command.as_deref() else {
-        return false;
-    };
-    if !line
-        .to_ascii_lowercase()
-        .contains(&command.to_ascii_lowercase())
-    {
+    if !names_gate(line, rules) || names_other_full(&tokens(line), head) {
         return false;
     }
-    if tokens(line).iter().any(|word| is_sha(word) && word != head) {
-        return false;
-    }
-    let found = marks(line, rules);
-    found.green && !found.red && !found.intent
+    let line = cut_phrases(line, rules);
+    let found = marks(&line, rules);
+    (found.green || steps_without_fail(&tokens(&line))) && !found.red && !found.intent
 }
 
 /// The lines of the record of the line `at`: the rows of its table, or the
@@ -253,7 +250,7 @@ fn record_of<'a>(lines: &[&'a str], at: usize) -> Vec<&'a str> {
 }
 
 /// The words before a number that make it a commit id (`on 1234567`).
-const COMMIT_WORDS: [&str; 5] = ["on", "at", "head", "commit", "sha"];
+pub(crate) const COMMIT_WORDS: [&str; 5] = ["on", "at", "head", "commit", "sha"];
 
 /// True when a line names a commit other than `head` by a short id: 7 to 39
 /// hex digits that are not the start of `head` (git shortens an id to 7
@@ -274,9 +271,10 @@ fn names_other_short(line: &str, head: &str) -> bool {
 /// True when a PR body or a comment holds a quick gate record for this
 /// head that reads as green: one own line that is not indented 4 columns or
 /// more (an indented code block) is a green gate line ([`gate_line_green`]);
-/// that line names the full head, or an own line names it, it is the only
-/// full commit id of the text and the gate line names no different commit
-/// by a short id ([`names_other_short`]); and no line of the same table or
+/// that line names the full head, or it names the head by a short id and no
+/// different commit by a short id, or an own line names the full head, it
+/// is the only full commit id of the text and the gate line names no
+/// different commit by a short id ([`names_other_short`]); and no line of the same table or
 /// paragraph, indented or not, has a red word with no count or with a count
 /// that is not 0.
 pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
@@ -295,10 +293,11 @@ pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
     lines.iter().enumerate().any(|(at, line)| {
         marked.get(at).is_some_and(|(_, indented)| !indented)
             && gate_line_green(line, head, rules)
-            && (names_head(line) || (only && !names_other_short(line, head)))
+            && (names_head(line)
+                || (!names_other_short(line, head) && (only || names_short_head(line, head))))
             && record_of(&lines, at)
                 .iter()
-                .all(|other| !marks(other, rules).red)
+                .all(|other| !marks(&cut_phrases(other, rules), rules).red)
     })
 }
 

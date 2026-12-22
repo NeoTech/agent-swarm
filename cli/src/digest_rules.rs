@@ -83,6 +83,10 @@ pub struct RiderRules {
     pub setter_removes: Vec<String>,
     /// The name of the audit marker (`<!-- <name>: <full head> -->`).
     pub audit_marker: String,
+    /// A review of an account without push access counts only when a
+    /// collaborator set this label after the review. Without it, only the
+    /// reviews of collaborators are read.
+    pub outside_review_label: Option<String>,
     /// The workflow file whose green run on a head is a quick gate record.
     pub gate_workflow: Option<String>,
     /// The command that a quick gate record line names.
@@ -91,6 +95,13 @@ pub struct RiderRules {
     pub gate_green_words: Vec<String>,
     #[serde(default)]
     pub gate_red_words: Vec<String>,
+    /// Other names of the gate in a record line (`quick gate`).
+    #[serde(default)]
+    pub gate_names: Vec<String>,
+    /// Phrases with a red word that say nothing about the result. They are
+    /// cut from a record line before its words are read.
+    #[serde(default)]
+    pub gate_ignore_phrases: Vec<String>,
     /// Words of a plan, not of a result. A line with one is not a record.
     #[serde(default)]
     pub gate_intent_words: Vec<String>,
@@ -169,6 +180,8 @@ pub fn parse(text: &str, what: &str) -> Result<DigestRules, CoorError> {
             &riders.gate_green_words,
             &riders.gate_red_words,
             &riders.gate_intent_words,
+            &riders.gate_names,
+            &riders.gate_ignore_phrases,
             &riders.audit_paths,
             &riders.word_paths,
         ];
@@ -180,6 +193,7 @@ pub fn parse(text: &str, what: &str) -> Result<DigestRules, CoorError> {
             || blank(&riders.red_main_title)
             || blank(&riders.gate_workflow)
             || blank(&riders.gate_command)
+            || blank(&riders.outside_review_label)
         {
             return Err(CoorError::Config(format!(
                 "the digest rules ({what}) have an empty value in [riders]"

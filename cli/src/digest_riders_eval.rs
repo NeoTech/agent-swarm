@@ -8,6 +8,7 @@ use crate::digest_eval::{
 };
 use crate::digest_review::merge_holding_findings;
 use crate::digest_riders_labels::{labels, merge_line_after};
+use crate::digest_riders_outside::{drop_unconfirmed, reviewer_accounts, waits_text};
 use crate::digest_riders_text::{
     audit_not_passed, has_gate_record, marker_head, run_green, run_red, GateRun,
 };
@@ -255,29 +256,34 @@ pub fn check(f: &Facts, ctx: &Ctx<'_>) -> Vec<Fail> {
         .filter(|note| edits.clean(&note.url))
         .cloned()
         .collect();
-    let entry = evaluate(
+    // #594: a review of a contributor is read, and counts when a
+    // collaborator confirmed it (crate::digest_riders_outside).
+    let reviewers = reviewer_accounts(notes, ctx);
+    let mut entry = evaluate(
         f.pr.clone(),
         f.reasons.clone(),
         &clean,
         rules,
-        ctx.collaborators,
+        &reviewers,
         None,
     );
+    let waiting = drop_unconfirmed(&mut entry.counted, &clean, f, ctx);
     let reviews = entry.counted.len() as u64;
     if reviews < u64::from(rules.reviews) {
         let old = entry.old_reviews.first();
         let old = old.map_or_else(String::new, |sha| format!(" (reviewed at {})", short(sha)));
+        let waits = waits_text(waiting, ctx);
         fail(
             &mut out,
             "2",
-            format!("reviews {reviews}/{} at head{old}", rules.reviews),
+            format!("reviews {reviews}/{} at head{old}{waits}", rules.reviews),
         );
     }
-    if open_change_request(&f.pr, notes, ctx.collaborators) {
+    if open_change_request(&f.pr, notes, &reviewers) {
         fail(&mut out, "2", "change request open");
     }
     // #594: a review with only SHOULD-FIX findings holds no merge.
-    for finding in merge_holding_findings(notes, ctx.collaborators, &head, &entry.counted) {
+    for finding in merge_holding_findings(notes, &reviewers, &head, &entry.counted) {
         fail(&mut out, "2", one_line(&finding));
     }
     for audit in failed_audits(notes, &head, ctx) {
@@ -380,3 +386,7 @@ mod tests;
 #[cfg(test)]
 #[path = "digest_riders_kind_tests.rs"]
 mod kind_tests;
+
+#[cfg(test)]
+#[path = "digest_riders_outside_tests.rs"]
+mod outside_tests;

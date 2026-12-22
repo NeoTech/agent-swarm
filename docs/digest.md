@@ -277,6 +277,17 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   other than the author edited the PR body, no author agent is known:
   condition 2 fails (`author agent not read`), and no quick gate record, no
   audit and no removal comment counts.
+- **The review of a contributor** (#594). With `outside_review_label` in
+  the rules (Camcraft: `clean-head`), a record with the review marker of an
+  account without push access is read as the record of a collaborator: its
+  `BLOCKER`, its `Not built` verdict and its findings that cannot be read
+  hold the PR. Its clean review of the head counts only when each of these
+  is true: its account is not the account of the PR author; the PR has the
+  label; the last event of the label is an addition by a collaborator; and
+  that event is not older than the review. If not, the line shows
+  `reviews 0/1 at head (1 review of a contributor waits for clean-head of
+  a collaborator)`. Without `outside_review_label`, only the records of
+  collaborators are read.
 - **The review audit.** An audit is a review or a comment of a collaborator
   whose first line is `<!-- review-audit: <full head> -->`. Its result is
   read with the findings reader of the reviews (see "Findings"). It is a
@@ -334,19 +345,27 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
      gate run at head is not green`. A green run or a record of form 2 for
      the same head does not lift it. A named run that cannot be read can be
      a red run: it fails condition 4 also next to a green record.
-  2. One result line of the author agent that names `gate_command`: in the
-     PR body, or in a comment of the account of the author with the `Agent:`
-     id of the PR body. The line names the full head, or the full head is
-     the only full commit id of the text. In the second case, a line outside
-     a quote and a code block names the head, and the gate line names no
-     different commit by a short id (`passed on 4ebf175a`). An example:
+  2. One result line of the author agent that names `gate_command` or a
+     name of `gate_names` (`quick gate`): in the PR body, or in a comment of
+     the account of the author with the `Agent:` id of the PR body. The
+     line names the full head; or it names the head by a short id of 7
+     digits or more and no different commit by a short id; or the full head
+     is the only full commit id of the text. In the last case, a line
+     outside a quote and a code block names the head, and the gate line
+     names no different commit by a short id (`passed on 4ebf175a`). The
+     full commit id after the word `base` (`merge base <id>`) is not a
+     different head. An example:
 
      ```text
      Quick gate: `cargo xtask gate quick --base origin/main` on head <full head>: 148 steps ok, 0 failed, 0 stalled
      ```
 
      - The line needs a word of `gate_green_words` (`ok`, `green`, `pass`,
-       `passed`). `0 failed` alone is not a result.
+       `passed`), or the counts of a run with no failed step: a number of
+       steps that is not 0 and `0 failed` (`14 steps, 0 failed`; #594).
+       `0 failed` alone is not a result.
+     - A phrase of `gate_ignore_phrases` (`no file changed`) is cut from
+       each line of the record before its words are read.
      - A count is the number next to a word: `<n> <word>` with only spaces
        between, or `<word> <n>`, `<word>: <n>`, `<word>=<n>`. A number after
        a comma or a table bar is the count of a different word. In `passed
@@ -504,10 +523,14 @@ wrong in these cases. The merger reads each condition again:
 accepts can fail here:
 
 - A quick gate record in a different form gives `4 no quick gate record
-  read as green at head`: the command and the result on different lines, a
-  table with no row that names the command, a record with no full head, a
-  record in the same paragraph as a line with a red word, the record of a
-  quick gate takeover.
+  read as green at head`: the gate and the result on different lines (a
+  line with the head and the command, and the table of the steps below
+  it), a table with no row that names the gate, a record with no head, a
+  record in the same paragraph as a line with a red word, a plan with no
+  step, the record of a quick gate takeover.
+- A review of a contributor counts only after a collaborator confirmed it
+  with `outside_review_label` (below). The merger reads the review owner
+  record and the writers of the commits in place of the label.
 - A head that follows a reviewed or gated head in class SAME, MECHANICAL or
   DELTA is not read as that head. Each record counts only for the exact
   head.
