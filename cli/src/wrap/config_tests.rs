@@ -105,6 +105,17 @@ fn the_suggestion_switch_of_a_profile() {
 }
 
 #[test]
+fn the_paste_switch_of_a_profile() {
+    // #585: built in for claude; a profile of the file must set it.
+    let paste = |text: &str, tool: &str| read(text).unwrap().profile(tool).unwrap().bracketed_paste;
+    assert!(paste("", "claude"));
+    assert!(!paste("[tool.claude]\nprompt = \"❯\"\n", "claude"));
+    let on = "[tool.codex]\nprompt = \"›\"\nbracketed_paste = true\n";
+    assert!(paste(on, "codex"));
+    assert!(read("[tool.x]\nprompt = \"a\"\nbracketed_paste = \"yes\"").is_err());
+}
+
+#[test]
 fn both_console_spellings_give_the_sender_of_the_broker() {
     let config = read("direct_from = [\"web-console-ann\", \"web-console:bob\"]").unwrap();
     assert_eq!(config.direct_from, ["web-console-ann", "web-console-bob"]);

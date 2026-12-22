@@ -238,6 +238,7 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
         hint: Vec::new(),
         paste_mark: None,
         dim_is_suggestion: false,
+        bracketed_paste: false,
     };
     for (key, value) in table {
         match key.as_str() {
@@ -275,6 +276,11 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
             "dim_is_suggestion" => {
                 profile.dim_is_suggestion = value.as_bool().ok_or_else(|| {
                     format!("'tool.{name}.dim_is_suggestion' must be true or false")
+                })?;
+            }
+            "bracketed_paste" => {
+                profile.bracketed_paste = value.as_bool().ok_or_else(|| {
+                    format!("'tool.{name}.bracketed_paste' must be true or false")
                 })?;
             }
             "paste_mark" => {
