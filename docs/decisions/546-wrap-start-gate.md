@@ -4,7 +4,8 @@
 - **Chosen**: a start gate in `cli/src/wrap/feed.rs`. `feed::start` gives
   an `Opener` to `coor wrap`. The message sink of the monitor waits for the
   gate before it logs a line. `pty::run` opens the gate after the program
-  spawn. Each start step that fails before that point drops the opener and
+  spawn, when the reader and the writer of the terminal are also open: no
+  start step that can fail comes after the gate. Each start step that fails before that point drops the opener and
   closes the gate. Then the next message line is a write error, so the
   monitor ends before `cursor.advance` (the rule of `deliver` in
   `cli/src/monitor.rs`). The diagnostic lines of the monitor do not wait.
