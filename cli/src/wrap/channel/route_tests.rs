@@ -380,3 +380,6 @@ fn a_server_that_stops_gets_the_wait_again() {
         "coor wrap: the channel server stopped; coor waits 30 s for a new start"
     );
 }
+
+#[path = "route_stop_tests.rs"]
+mod stop_tests;

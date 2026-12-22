@@ -57,7 +57,8 @@
   start** of `claude`, `codex`, `agy` and `grok`. `WAIT` holds the start or
   the message, with the reason in the log, and coor tries again. A stop
   order (`HOLD`, `STOP`, `FREEZE` or a typed `pause`) does not wait, and an
-  older held message comes after it only as a nudge. `READY
+  older held message comes after it only as a nudge (with `nudge = false`,
+  it stays a direct message and is not lost). `READY
   review-only` gives the tool a line that says to take no new issue, and a
   later `READY full` gives a line that the limit ended. A tool with no
   profile cannot get the line, so review-only holds its start. Turn it off

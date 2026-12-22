@@ -67,6 +67,26 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
    message that is older than the stop order then becomes a nudge: an old
    `GO` after a newer `HOLD` would undo the hold. The agent reads the two in
    the log, in their order. A newer direct message stays a direct message.
+
+   With `nudge = false` no nudge can replace a held message, so it would be
+   lost. There, the held message stays a direct message:
+   - A stop order with a text line (`DIRECT HOLD`): the older held messages
+     go to the tool first, and the stop order goes last. They do not wait for
+     the gate. This is the order from before the gate.
+   - A stop order that gives the tool no line (a typed command, or a text of
+     a sender that is not in `direct_from`) changes nothing. The held
+     messages wait for the gate. A `pause` that the broker applies to
+     this agent keeps the gate closed until the `resume`. A `pause` of a
+     different agent has no effect here. To give the held messages at once
+     was dropped: a `pause` would then start the work that it must stop.
+     Limit: a typed `hold`, `stop` or `freeze` does not close the gate, and
+     the tool does not know about it. An older message can go to the tool
+     after such a command.
+
+   The age rule (15 minutes) and the limit of 50 waiting messages
+   ([446](446-coor-wrap.md)) do not change. With `nudge = false`, a message
+   that exceeds one of them gives no line. It is in the log.
+
    One run can last 90 s more than the `timeout` of the usage command.
 5. **No profile and review-only: hold the start.** coor types nothing into a
    tool with no profile (`codex`, `agy` and `grok` have none built in), so

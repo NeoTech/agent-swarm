@@ -122,9 +122,10 @@ struct Waiting {
     line: String,
     /// The broker time of its message, in seconds of the Unix epoch.
     sent: i64,
-    /// True for a stop order.
+    /// True for a stop order, and with the nudges off for an older task that
+    /// goes before it: the gate does not hold the line.
     stop: bool,
-    /// True for a task that is older than a stop order that came after it.
+    /// True for a task that a nudge replaces after a newer stop order.
     before_stop: bool,
 }
 
@@ -224,9 +225,7 @@ impl Deliverer {
     pub fn push(&mut self, action: Action) {
         let (action, stop) = action.split();
         if stop {
-            for task in self.direct.iter_mut().filter(|task| !task.stop) {
-                task.before_stop = true;
-            }
+            self.order_before_stop(&action);
         }
         match action {
             Action::Direct { line, sent } => {

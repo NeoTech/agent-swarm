@@ -28,7 +28,11 @@ fn stop(action: Action) -> Action {
 
 /// A deliverer whose tasks the gate holds.
 fn held() -> Deliverer {
-    let mut d = Deliverer::new(Timings::default(), Some("NUDGE".into()));
+    held_with(true)
+}
+
+fn held_with(nudge: bool) -> Deliverer {
+    let mut d = Deliverer::new(Timings::default(), nudge.then(|| "NUDGE".into()));
     d.set_hold_tasks(true);
     d
 }
@@ -102,4 +106,55 @@ fn with_no_hold_the_order_and_the_text_stay() {
     d.push(stop(direct("STOP")));
     let all = ["GO", "HOLD", "newer task", "STOP"];
     assert_eq!(typed(&mut d, Instant::now()), all);
+}
+
+/// Review of PR 557: a stop order never loses an older held task, also when
+/// it names a different agent, and the task never comes after a stop order
+/// that the tool got. With the nudges off there is no nudge for the task.
+#[test]
+fn a_stop_order_never_loses_a_held_task() {
+    let t0 = Instant::now();
+    let later = t0 + Duration::from_secs(1000);
+    for (name, action, text) in stop_orders() {
+        for nudge in [true, false] {
+            let mut d = held_with(nudge);
+            d.push(direct("held task"));
+            d.push(action.clone());
+            d.push(direct("newer task"));
+            let before = typed(&mut d, t0);
+            d.set_hold_tasks(false);
+            let after = typed(&mut d, later);
+            let Action::Direct { line, .. } = action.clone().split().0 else {
+                // A typed command: the fixed nudge, or no line.
+                let want: [&[&str]; 2] = match nudge {
+                    true => [&["NUDGE"], &["newer task"]],
+                    false => [&[], &["held task", "newer task"]],
+                };
+                assert!(!text, "{name}");
+                assert_eq!([before, after], want, "{name}, nudge {nudge}");
+                continue;
+            };
+            let want: [&[&str]; 2] = match nudge {
+                true => [&[&line], &["newer task", "NUDGE"]],
+                false => [&["held task", &line], &["newer task"]],
+            };
+            assert_eq!([before, after], want, "{name}, nudge {nudge}");
+        }
+    }
+}
+
+/// A task that goes before the stop order uses no `READY`, and the `READY`
+/// that was for it does not permit the next task.
+#[test]
+fn a_task_that_goes_with_a_stop_order_needs_no_check() {
+    let now = Instant::now();
+    let mut d = held_with(false);
+    d.push(direct("held task"));
+    let first = d.next_task(now, &empty());
+    assert!(first.is_some());
+    d.push(stop(direct("HOLD")));
+    assert_eq!(d.next_task(now, &empty()), None);
+    d.push(direct("newer task"));
+    let next = d.next_task(now, &empty());
+    assert!(next.is_some() && next != first, "{next:?}");
 }

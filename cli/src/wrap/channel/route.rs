@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::wrap::classify::{self, Action, Envelope};
 use crate::wrap::feed::Feed;
-use crate::wrap::preflight::{Gate, Task};
+use crate::wrap::preflight::Gate;
 use crate::wrap::pty::MONITOR_ENDED;
 
 use super::handoff::{self, Kind, Record, Writer};
@@ -161,11 +161,12 @@ impl Router {
             return;
         }
         // A stop order is not a task: it does not wait for the gate (#541).
-        // Each older held task becomes a nudge: after the stop order, an old
-        // `GO` would undo it.
-        if matches!(action, Action::Stop(_)) {
-            for (task, _) in &mut self.pending_tasks {
-                *task = Action::Nudge;
+        if let Action::Stop(order) = &action {
+            self.order_before_stop(order);
+            // After a failed append the delivery is typed.
+            if self.state == State::Typed {
+                let _ = self.out.send(Feed::Action(action));
+                return;
             }
         } else if self.gate.is_some() {
             self.pending_tasks.push_back((action, envelope));
@@ -233,45 +234,6 @@ impl Router {
         }
         if self.state == State::Live {
             self.check_gated_tasks(now);
-        }
-    }
-
-    /// Drop each first task that gives no event (a nudge while the nudges are
-    /// off): it must not run a check, and no later task waits for it.
-    fn drop_silent_tasks(&mut self) {
-        let nudge = self.options.nudge.as_deref();
-        while let Some((action, envelope)) = self.pending_tasks.front() {
-            if record(action, envelope, now_s(), nudge).is_some() {
-                return;
-            }
-            self.pending_tasks.pop_front();
-            self.handed = self.handed.wrapping_add(1);
-        }
-    }
-
-    fn check_gated_tasks(&mut self, now: Instant) {
-        self.drop_silent_tasks();
-        let Some(gate) = self.gate.as_mut() else {
-            return;
-        };
-        let task = (!self.pending_tasks.is_empty()).then_some(Task::Queued(self.handed));
-        let decision = gate.poll(now, task, &mut *self.note);
-        if !decision.hold {
-            gate.task_handed();
-        }
-        if let Some(text) = decision.notice {
-            self.append(&level(text), Pending::Notice(text.into()));
-        }
-        // After a failed append the tasks are in the typed delivery.
-        if decision.hold || self.state != State::Live {
-            return;
-        }
-        if let Some((action, envelope)) = self.pending_tasks.pop_front() {
-            self.handed = self.handed.wrapping_add(1);
-            let nudge = self.options.nudge.as_deref();
-            if let Some(record) = record(&action, &envelope, now_s(), nudge) {
-                self.append(&record, Pending::Action(action));
-            }
         }
     }
 
@@ -380,6 +342,9 @@ pub fn start_gated(
     });
     (typed, handle)
 }
+
+#[path = "route_gate.rs"]
+mod gated;
 
 #[cfg(test)]
 #[path = "route_tests.rs"]

@@ -526,7 +526,9 @@ field of the tool. Not in a session of `coor agent run`.
     `HOLD`, `STOP` or `FREEZE`, or a typed `hold`, `stop`, `freeze` or
     `pause` to you, your group or `all`. A held direct message that is older
     than the stop order then comes as a nudge: read the log in the order of
-    `seq`.
+    `seq`. With `nudge = false`, it comes as a direct message before a direct
+    `HOLD`, `STOP` or `FREEZE`. A typed stop command then gives no line, and
+    the held message waits for `READY`.
   - `READY review-only`: sends `[coor wrap] Preflight level: review-only.
     With review-only, take no new issue.` so the session takes only reviews
     and train checks. A tool with no profile cannot get this line: coor holds
