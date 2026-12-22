@@ -8,6 +8,7 @@ import { buildList, buildRelease, buildTake } from "./build_slots.js";
 import type { HostDesk } from "./host_snapshot.js";
 import { internalLease } from "./commands.js";
 import type { DeskAnswer, LeaseDesk } from "./lease_desk.js";
+import { EXACT_RELEASE } from "./lease_release.js";
 import type { MessageLog } from "./log.js";
 import { parseNextBody } from "./next_rules.js";
 import { errorResponse } from "./protocol.js";
@@ -38,6 +39,7 @@ export function leaseAnswer(
   const { storage, log, desk, workflow, hosts } = parts;
   const command = internalLease(value);
   let answer: DeskAnswer | null = null;
+  const isRelease = path === "/lease/release" || path === EXACT_RELEASE;
   // The lease limit of the token, less the queue leases of its agent.
   const left = () =>
     caller.limits === null ? null : Math.max(0, caller.limits.leases - workflow.held(caller.agent, now));
@@ -77,13 +79,23 @@ export function leaseAnswer(
     if (command.take.key === "review" && workflow.hasReviews(now))
       return errorResponse(409, "lease_held", "review queue entries exist: use coor queue");
     answer = desk.take(command.channel, caller.agent, command.take, now, left());
-  } else if (path === "/lease/release" && command.key !== null) {
+  } else if (isRelease && command.key !== null && (path === EXACT_RELEASE) === (command.leaseId !== null)) {
+    // Only the exact route has an id, and it always has one (lease_release.ts).
     // A coordinator must say why it ends the lease of a different agent. An admin can (docs/permissions.md, section 1).
     const force = permits(caller.role, "force_release")
       ? { actor: caller.actor, reason: command.reason, needsReason: !permits(caller.role, "admin") }
       : null;
     // Issue #264: the holder can say why it releases its own lease; an old client sends no reason.
-    answer = desk.release(command.channel, caller.agent, command.key, now, force, undefined, command.reason);
+    answer = desk.release(
+      command.channel,
+      caller.agent,
+      command.key,
+      now,
+      force,
+      undefined,
+      command.reason,
+      command.leaseId,
+    );
   } else if (path === "/lease/heartbeat") {
     answer = desk.heartbeat(command.channel, caller.agent, now);
     workflow.heartbeat(caller.agent, now);
@@ -92,6 +104,6 @@ export function leaseAnswer(
     answer.messages.push(...queueTick(storage, log, workflow, now));
     answer.body = leaseListBody(answer.body, workflow.snapshot());
   }
-  if (answer !== null && path === "/lease/release") answer.messages.push(...queueTick(storage, log, workflow, now));
+  if (answer !== null && isRelease) answer.messages.push(...queueTick(storage, log, workflow, now));
   return answer;
 }
