@@ -219,7 +219,8 @@ group or to `all`. The text is cleaned: no control character, line end or
 invisible format character, one logical line of at most 2000 characters
 (it can wrap on the screen). The write step removes each control character
 again, so no text can end the bracketed paste that carries the line, press a
-control key or send Enter (#585). coor types
+control key or send Enter (#585). While a paste of the user is open, coor
+sends nothing, so no message can go into it or end it. coor types
 only into an empty input field of a known tool profile, after 3 seconds
 with no key. A nudge and the line of an ended monitor also wait for 1.5
 seconds with no output. A direct message can go in during a turn: the tool

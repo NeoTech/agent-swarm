@@ -117,7 +117,7 @@ wrote nothing since the text was typed, so nothing is typed until it writes";
 pub const MAX_WAITING: usize = 50;
 
 /// A direct line that waits.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Waiting {
     line: String,
     /// The broker time of its message, in seconds of the Unix epoch.
@@ -128,8 +128,9 @@ struct Waiting {
     before_stop: bool,
 }
 
-/// The lines that wait, and the state of the one that is typed now.
-#[derive(Debug)]
+/// The lines that wait, and the state of the one that is typed now. The
+/// wrapper keeps a copy from before a step: a held line goes back (#585).
+#[derive(Debug, Clone)]
 pub struct Deliverer {
     timings: Timings,
     nudge_text: Option<String>,

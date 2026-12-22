@@ -146,6 +146,11 @@ impl Deliverer {
         self.notice.push_back(text);
     }
 
+    /// True while a typed line waits for its Enter, also an owed one.
+    pub(in crate::wrap) fn is_typed(&self) -> bool {
+        self.typed.is_some()
+    }
+
     /// The number of lines that wait.
     pub fn waiting(&self) -> usize {
         self.direct.len() + self.notice.len() + usize::from(self.nudge && self.nudge_text.is_some())

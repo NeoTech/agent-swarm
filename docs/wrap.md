@@ -432,6 +432,22 @@ characters (also U+009B). Thus the text of a message cannot end the paste,
 press a control key or send Enter. A part such as `[201~` stays as visible text. The
 log has the line in the same form.
 
+**While a paste of the user is open, coor sends nothing.** A paste is open
+from its start (`ESC [ 200 ~`) to its end (`ESC [ 201 ~`), also when the
+terminal stops for a long time between them. In this time coor types no line
+and no key, and it sends no Enter. A line of coor would go into the paste, and
+its end would close the paste of the user. coor checks this again immediately
+before it writes the line and before Enter. The messages wait, and the log
+gets one line for the paste:
+
+```text
+coor wrap: a paste of the user has started and its end did not come yet: coor sends nothing to the tool until the paste ends. The messages wait
+```
+
+After the end of the paste, the usual rules apply: the field has text of the
+user, so the messages wait until it is empty. If the end never comes, coor
+continues to wait. It never ends the paste of the user.
+
 coor knows the mode only from the output of the tool. It reads the mode
 immediately before the write, not at the check of the field. A resize of the
 window does not change the mode, also when it comes in the middle of a mode

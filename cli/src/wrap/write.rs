@@ -1,4 +1,4 @@
-//! The writes of `coor wrap` to the tool (NeoTech/agent-swarm#453, #585): the typed line, as a bracketed paste or as keys, and Enter; Enter checks for a key of the user under the lock of the writer (the lock order of docs/decisions/446-coor-wrap.md).
+//! The writes of `coor wrap` to the tool (NeoTech/agent-swarm#453, #585): the typed line, as a bracketed paste or as keys, and Enter; under the lock of the writer, Enter checks for a key of the user, and both check for an open paste of the user (the lock order of docs/decisions/446-coor-wrap.md).
 
 use std::io::Write;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -7,6 +7,7 @@ use std::time::Instant;
 use super::deliver::Deliverer;
 use super::input::Kind;
 use super::paste;
+use super::pty_keys::Keys;
 
 /// The writer to the tool. The key thread and the wrapper loop share it.
 pub type Writer = Mutex<Box<dyn Write + Send>>;
@@ -15,55 +16,81 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// How a line can go to the tool now (#585).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// The tool has mode 2004 on and its profile allows a bracketed paste.
+    Paste,
+    Keys,
+    /// A paste of the user is open: nothing can go. The text would go into
+    /// that paste, and the end of a paste of coor would close it.
+    Hold,
+}
+
+/// The result of the Type step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    /// The line went to the tool. The time is for the Enter step.
+    Typed(Instant),
+    /// Nothing went to the tool: a paste of the user is open. The caller
+    /// must give the line back to the deliverer.
+    Held,
+    /// The write failed. The deliverer forgets the line: it gets no Enter.
+    Failed,
+}
+
 /// The Type step of the wrapper loop: write the line that the deliverer
-/// gave at `now`. The result is the time of the typed line for the Enter
-/// step. `None`: the write failed, the deliverer forgets the line, and it
-/// gets no Enter. `as_paste`: the tool has mode 2004 on now and its profile
-/// allows a bracketed paste (#585). It is called under the writer lock.
+/// gave at `now`. `way` is called under the writer lock.
 pub fn type_step(
     writer: &Writer,
     deliverer: &mut Deliverer,
     line: &str,
-    as_paste: impl FnOnce() -> bool,
+    way: impl FnOnce() -> Way,
     now: Instant,
     note: &mut dyn FnMut(&str),
-) -> Option<Instant> {
-    if type_line(writer, line, as_paste, note) {
-        Some(now)
-    } else {
-        deliverer.write_failed();
-        None
+) -> Line {
+    match type_line(writer, line, way, note) {
+        Some(true) => Line::Typed(now),
+        Some(false) => {
+            deliverer.write_failed();
+            Line::Failed
+        }
+        None => Line::Held,
     }
 }
 
 /// Write the line without Enter and log it. The writer is locked first, then
-/// `as_paste` reads the mode: a wait for the lock cannot make it old. A paste
+/// `way` reads the state: a wait for the lock cannot make it old. A paste
 /// goes with its start and its end in one write under the lock, so no key of
 /// the user gets into it.
 /// A failed write logs a `coor wrap:` line that says so, and no `typed:`
-/// line. `false`: the write failed.
+/// line. `Some(false)`: the write failed. `None`: held, nothing was written.
 fn type_line(
     writer: &Writer,
     line: &str,
-    as_paste: impl FnOnce() -> bool,
+    way: impl FnOnce() -> Way,
     note: &mut dyn FnMut(&str),
-) -> bool {
+) -> Option<bool> {
     let written = {
         let mut tool = lock(writer);
-        let bytes = paste::bytes(line, as_paste());
+        let way = way();
+        if way == Way::Hold {
+            return None;
+        }
+        let bytes = paste::bytes(line, way == Way::Paste);
         tool.write_all(&bytes).and_then(|()| tool.flush())
     };
     match written {
         Ok(()) => {
             note(&format!("coor wrap: typed: {line}"));
-            true
+            Some(true)
         }
         Err(err) => {
             note(&format!(
                 "coor wrap: the write of the line to the tool failed ({err}): \
                  the line is not typed and gets no Enter"
             ));
-            false
+            Some(false)
         }
     }
 }
@@ -78,21 +105,20 @@ pub enum Enter {
     Failed(String),
 }
 
-/// Write Enter, unless a key of the user came after `typed_at`.
+/// Write Enter, unless a key of the user came after `typed_at` or a paste of
+/// the user is open (#585).
 ///
-/// The writer is locked first, then `last_key` reads the time and the kind
-/// of the last key. A key that comes now waits for the writer, and a key
-/// that came before shows in `last_key`. Thus no key can go to the tool
+/// The writer is locked first, then `keys` reads the state of the keys. A key that comes now waits for the writer, and a key
+/// that came before shows in `keys`. Thus no key can go to the tool
 /// between the check and Enter.
-pub fn enter(
-    writer: &Writer,
-    typed_at: Option<Instant>,
-    last_key: impl FnOnce() -> (Instant, Kind),
-) -> Enter {
+pub fn enter(writer: &Writer, typed_at: Option<Instant>, keys: impl FnOnce() -> Keys) -> Enter {
     let mut tool = lock(writer);
-    let (key, kind) = last_key();
-    if typed_at.is_some_and(|at| key > at) {
-        return Enter::KeyAfterText(kind);
+    let keys = keys();
+    if keys.paste_open {
+        return Enter::KeyAfterText(Kind::Paste);
+    }
+    if typed_at.is_some_and(|at| keys.last > at) {
+        return Enter::KeyAfterText(keys.kind);
     }
     match tool.write_all(b"\r").and_then(|()| tool.flush()) {
         Ok(()) => Enter::Sent,
@@ -108,9 +134,9 @@ pub fn submit(
     writer: &Writer,
     deliverer: &mut Deliverer,
     typed_at: Option<Instant>,
-    last_key: impl FnOnce() -> (Instant, Kind),
+    keys: impl FnOnce() -> Keys,
 ) -> Enter {
-    let result = enter(writer, typed_at, last_key);
+    let result = enter(writer, typed_at, keys);
     if result != Enter::Sent {
         deliverer.not_entered();
     }

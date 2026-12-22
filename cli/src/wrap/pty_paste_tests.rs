@@ -18,7 +18,7 @@ use super::screen::Profile;
 /// as Claude Code shows it: a paste as the mark alone, fast keys as the mark
 /// with old text behind it. The file `off` or `on` switches the mode later,
 /// with no new drawing.
-const TOOL: &str = r#"#!/bin/sh
+pub(super) const TOOL: &str = r#"#!/bin/sh
 LC_ALL=C; export LC_ALL
 dir="$1"
 ( while [ ! -e "$dir/stop" ]; do sleep 0.05; done; kill -9 $$ ) &
@@ -60,7 +60,7 @@ fn tool(name: &str, mode: &str, notes: &Notes, profile: Option<Profile>) -> (Dir
 
 /// Wait up to 15 s for the tool to have `count` bytes, then a time in which
 /// a further key would arrive.
-fn raw(dir: &Path, count: usize) -> String {
+pub(super) fn raw(dir: &Path, count: usize) -> String {
     let deadline = Instant::now() + Duration::from_secs(15);
     let read = || std::fs::read(dir.join("raw")).unwrap();
     while read().len() < count && Instant::now() < deadline {

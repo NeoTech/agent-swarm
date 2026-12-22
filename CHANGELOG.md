@@ -7,7 +7,9 @@
   paste mark, the line got no Enter, and it held each later line. coor
   replaces each control character of a line with a space before the write, so
   no message can end the paste or send Enter. The check before Enter does not
-  change. A tool that has not turned on mode 2004 gets keys, as before. New
+  change. While a paste of the user is open, coor sends nothing: no line and
+  no Enter. The messages wait, and the log says so one time for the paste. A
+  tool that has not turned on mode 2004 gets keys, as before. New
   profile key `bracketed_paste` of `[wrap.tool.<name>]`: built in `true` for
   `claude`, default `false`. If your `config.toml` has its own `claude`
   profile, add `bracketed_paste = true` to it.

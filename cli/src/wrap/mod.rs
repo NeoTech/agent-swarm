@@ -16,6 +16,7 @@ pub mod paste;
 pub mod preflight;
 mod preflight_run;
 pub mod pty;
+mod pty_keys;
 mod pty_start;
 mod raw;
 pub mod report;
@@ -299,6 +300,10 @@ mod pty_other_text_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_paste_tests.rs"]
 mod pty_paste_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_open_paste_tests.rs"]
+mod pty_open_paste_tests;
 
 #[cfg(all(test, unix))]
 #[path = "pty_suggestion_tests.rs"]
