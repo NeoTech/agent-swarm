@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.1.20 (2026-12-22)
+
+`coor digest` and `coor digest --help-wanted` of 0.1.19 always fail on
+GitHub with a node limit error. Upgrade if you use one of them. The broker does not change: a 0.1.19 broker works with this CLI.
+
+- Fix: `coor digest` and `coor digest --help-wanted` work again (#592). In
+  0.1.19 the two commands asked GitHub for the commits of each open PR in
+  the list of up to 1000 PRs. GitHub refuses that request ("requesting up
+  to 1,000,000 possible nodes which exceeds the maximum limit of 500,000").
+  GitHub counts the nodes that the request can give, not the PRs that
+  exist, so the request fails for each repository. A fake `gh` in the tests
+  hid the error; it was seen on a repository with 141 open PRs. The list now has no field with a list in it. `--help-wanted` reads the commits only for a PR that
+  can be a takeover: a PR that conflicts or that has a block label. `coor
+  digest --riders` and `coor digest --mine` did not have the error.
 - `coor digest --help-wanted` lists the urgent work first (#588). The order
   is: the fix of a red `main`, then a PR of the release list, then the
   priority, the kind (audit, review, takeover) and the age. The reason of
