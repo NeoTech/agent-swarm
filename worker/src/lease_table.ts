@@ -164,8 +164,8 @@ export class LeaseTable {
         }
         const exact = request.exactLink === true;
         const branch = exact ? (request.branch ?? null) : (request.branch ?? held.branch);
-        const pr = held.key === "review" ? held.pr : exact ? request.pr : (request.pr ?? held.pr);
-        const conflict = this.conflict(request.holder, request.key, pr);
+        const wanted = held.key === "review" ? held.pr : exact ? request.pr : (request.pr ?? held.pr);
+        const { pr, conflict } = this.link(request, wanted, held);
         if (conflict !== undefined) {
           this.metrics.count("lease.refused", now);
           return { expired, status: "held", lease: conflict };
@@ -182,7 +182,7 @@ export class LeaseTable {
         this.metrics.count("lease.renew", now);
         return { expired, status: linked ? "linked" : "renewed", lease };
       }
-      const conflict = this.conflict(request.holder, request.key, request.pr);
+      const { pr, conflict } = this.link(request, request.pr);
       if (conflict !== undefined) {
         this.metrics.count("lease.refused", now);
         return { expired, status: "held", lease: conflict };
@@ -196,7 +196,7 @@ export class LeaseTable {
         holder: request.holder,
         lease_id: this.newId(),
         modules: request.modules,
-        pr: request.pr,
+        pr,
         branch: request.branch ?? null,
         taken_ms: now,
         expires_ms: hard === null ? now + this.times.ttlMs : Math.min(now + this.times.ttlMs, hard),
@@ -222,30 +222,51 @@ export class LeaseTable {
    * Mutual exclusion between a PR driver lease (`file:pr/<N>`) and an issue
    * lease (`issue:<N>`) or any lease linked to pull request `<N>` of another holder.
    */
-  private conflict(holder: string, key: string, pr: number | null): LeaseRow | undefined {
+  private conflicts(holder: string, key: string, pr: number | null): LeaseRow[] {
     const filePr = filePrNumber(key);
-    if (filePr !== null) {
-      const hit = this.rows(
-        "SELECT * FROM leases WHERE holder <> ? AND (key = ? OR pr = ?) ORDER BY key LIMIT 1",
-        holder,
-        `issue:${filePr}`,
-        filePr,
-      )[0];
-      if (hit !== undefined) return hit;
-    }
     const issue = issueNumber(key);
-    if (issue !== null) {
-      const hit = this.rows(
-        "SELECT * FROM leases WHERE holder <> ? AND key = ? LIMIT 1",
-        holder,
-        `file:pr/${issue}`,
-      )[0];
-      if (hit !== undefined) return hit;
-    }
-    if (pr !== null && pr !== filePr) {
-      return this.rows("SELECT * FROM leases WHERE holder <> ? AND key = ? LIMIT 1", holder, `file:pr/${pr}`)[0];
-    }
-    return undefined;
+    const linked =
+      filePr === null
+        ? []
+        : this.rows(
+            "SELECT * FROM leases WHERE holder <> ? AND (key = ? OR pr = ?) ORDER BY key",
+            holder,
+            `issue:${filePr}`,
+            filePr,
+          );
+    const drivers = [issue, pr]
+      .filter((n) => n !== null)
+      .flatMap((n) => this.rows("SELECT * FROM leases WHERE holder <> ? AND key = ?", holder, `file:pr/${n}`));
+    return [...linked, ...drivers];
+  }
+
+  /**
+   * The older lease that stops a renewal of `held`. A broker of an older version could store two leases that
+   * exclude each other: the first one taken stays, and the other one ends at its expiry.
+   */
+  private older(held: LeaseRow): LeaseRow | undefined {
+    return this.conflicts(held.holder, held.key, held.pr).find(
+      (other) => other.taken_ms < held.taken_ms || (other.taken_ms === held.taken_ms && other.key < held.key),
+    );
+  }
+
+  /**
+   * The pull request link of a take and the lease that refuses it. The bridge renews only by a take with the full
+   * link, so a link that conflicts is left out there: the issue lease must not end (docs/protocol.md, section 24).
+   */
+  private link(
+    request: TakeRequest,
+    pr: number | null,
+    held?: LeaseRow,
+  ): { pr: number | null; conflict: LeaseRow | undefined } {
+    const blocker = (link: number | null): LeaseRow | undefined =>
+      held !== undefined && held.pr === link
+        ? this.older(held)
+        : this.conflicts(request.holder, request.key, link)[0];
+    const conflict = blocker(pr);
+    if (conflict !== undefined && request.exactLink === true && pr !== null && blocker(null) === undefined)
+      return { pr: null, conflict: undefined };
+    return { pr, conflict };
   }
 
   /** A plain INSERT: if a lease of this key were in the table, the primary key refuses the write. */
@@ -351,18 +372,24 @@ export class LeaseTable {
     });
   }
 
-  /** Renew each live lease of one agent. An expired lease is not made live again. */
+  /** Renew each live lease of one agent, except one that an older lease excludes. An expired lease is not made live again. */
   heartbeat(holder: string, now: number): { expired: LeaseRow[]; leases: LeaseRow[] } {
     return this.storage.transactionSync(() => {
       const expired = this.expire(now);
+      let renewed = 0;
       const leases = this.rows("SELECT * FROM leases WHERE holder = ? ORDER BY key", holder).map((lease) => {
+        if (this.older(lease) !== undefined) {
+          this.metrics.count("lease.refused", now);
+          return lease;
+        }
+        renewed += 1;
         const expires_ms = this.renewed(lease, now);
         if (expires_ms !== lease.expires_ms) {
           this.storage.sql.exec("UPDATE leases SET expires_ms = ? WHERE key = ?", expires_ms, lease.key);
         }
         return { ...lease, expires_ms };
       });
-      if (leases.length > 0) this.metrics.count("lease.renew", now, leases.length);
+      if (renewed > 0) this.metrics.count("lease.renew", now, renewed);
       return { expired, leases };
     });
   }

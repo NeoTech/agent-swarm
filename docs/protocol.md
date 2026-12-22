@@ -484,7 +484,7 @@ does not change GitHub claims.
   with `pr` `<N>`, and when a caller takes or renews `issue:<N>` or any
   lease with `pr` `<N>` while another holder holds `file:pr/<N>`
   (`NeoTech/agent-swarm#556`). In that case, `lease` is the conflicting
-  lease of the other holder.
+  lease of the other holder. A bridge take is different (section 24).
 - Two takes of one key cannot both succeed. A Durable Object does not give
   this by itself: its input gate holds other requests only while the code
   waits for storage. Thus the broker reads the lease, checks it and writes
@@ -517,8 +517,10 @@ when the agent stops: the next agent finds the branch, the pull request,
 the review slot and the merge entry of the issue. A `file:` lease can name a
 pull request only (NeoTech/agent-swarm#425). The agent that drives PR N
 (review and fix rounds, merge) takes `file:pr/<N>` with `pr` N, so that no
-second agent drives the same PR. The path is a convention: the broker does
-not compare it with `pr`.
+second agent drives the same PR. The broker reads N from the path: while the
+lease is live, no different holder can have `issue:<N>` or a lease with `pr`
+N, and the reverse (the `lease_held` rule above). It does not check that the
+`pr` of the lease itself is N.
 
 - `branch` is optional, and only an `issue:` lease has it. It is 1 to 200
   characters of `A-Z a-z 0-9 . _ / -`, the first one a letter or a digit,
@@ -658,6 +660,12 @@ transaction.
   broker sets `expires_at` = broker time + 15 minutes. A heartbeat never
   makes `expires_at` earlier. A heartbeat of a different agent does not
   change a lease.
+- There is one exception. A broker of a version before
+  `NeoTech/agent-swarm#556` could store two leases that exclude each other
+  (section 7, `file:pr/<N>`). Then a heartbeat, or a take by the holder,
+  renews only the lease with the earlier `taken_at` (at the same time: the
+  first key). The other lease stays in the answer with its old `expires_at`,
+  and it ends at that time.
 - The answer is `{"leases": [<lease object>, ...], "now": "<broker time>"}`
   with the leases of the caller. On the WebSocket the frame also has
   `"op": "heartbeat"`. A lease that is not in the list is not held: the
@@ -2299,7 +2307,10 @@ fields: `pr` and `branch`, the link of the open pull request of the
 contributor (section 7). `null` or an absent field means "no value". A
 bridge take sets the full link: on a renewal, "no value" clears the old
 `pr` or `branch` (a client take of section 7 keeps it). Thus a closed pull
-request leaves the lease on the next pass. The answers are those of
+request leaves the lease on the next pass. If a different holder has
+`file:pr/<pr>` (section 7), the take sets no `pr` and still takes or renews
+the issue lease: the answer has no `pr`, and a later pass sets the link when
+that lease ends. The answers are those of
 a lease take (section 7): `201` for a new lease, `200` for a renewal, `409`
 with `lease_held` when a different holder (a `coor` agent or a different
 contributor) has the key, and `409` with `lease_limit`. The kind of the

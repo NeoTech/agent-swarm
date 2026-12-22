@@ -5,7 +5,10 @@
 - Changed: the broker now refuses `file:pr/<N>` with `409 lease_held` when
   another holder holds `issue:<N>` or any lease linked to `pr: <N>`, and
   refuses taking or renewing `issue:<N>` or any lease linked to `pr: <N>` when
-  another holder holds `file:pr/<N>` (#556).
+  another holder holds `file:pr/<N>` (#556). A pass of the GitHub bridge
+  keeps the issue lease of its contributor and leaves out the conflicting
+  pull request link. If an older broker stored two such leases, only the
+  older one is renewed, and the other one ends at its expiry.
 - New: `coor agent run` also pauses on a `PAUSE` file in the agent folder
   (#537). It has the same effect as `STOP`, but a tool that is not the
   operator (for example a budget pacer) owns it, so the operator's `STOP`
