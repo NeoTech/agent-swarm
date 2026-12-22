@@ -253,8 +253,12 @@ with that `pr`, a queue entry) or, for a takeover, a lease on a linked issue
 came in during the GitHub reads, it releases the PR lease and tries the next
 candidate. When its own lease (the same `lease_id`) is not in that second
 read, the lease is lost: it also tries the next candidate, and it does not
-release the key. A claim that comes in after that second read is not seen:
-the broker checks only the key that it leases.
+release the key. A claim of a different agent on the PR
+that comes in later is refused: the broker does not give `issue:<N>`, or a
+lease with `pr` `<N>`, while a different agent holds `file:pr/<N>` (#556).
+The broker does not check a queue entry or a lease on a linked issue: such a
+claim is not seen after that second read. A broker of an older version checks
+only the key that it leases.
 
 ## Limits
 

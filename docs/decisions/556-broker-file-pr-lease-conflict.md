@@ -1,6 +1,6 @@
 # Mutual exclusion between `file:pr/<N>` and `issue:<N>` or `pr: <N>`
 
-Status: partial (broker side; `cli/src/digest_help.rs` waits for PR #540). Issue: NeoTech/agent-swarm#556.
+Status: taken by an agent for the issue. Not an owner decision. Issue: NeoTech/agent-swarm#556.
 
 ## Problem
 
@@ -39,9 +39,11 @@ while another held `issue:<N>` or a lease linked to `pr: <N>`, and the reverse.
 - **Skip `file:pr/<N>` in `LeaseTable.next`.** `next` treats a candidate `N`
   as leased when `file:pr/<N>` is held by another holder, so `coor next` does
   not select an issue whose `take` would be refused.
-- **Partial PR (`Refs #556`).** `cli/src/digest_help.rs` (`claimed_by_other`)
-  is on open PR #540 and not on `main` yet, so this PR leaves it for after
-  #540 merges.
+- **The second read of `--take` stays.** The issue also names a lost lease
+  that `--take` reported as a success. PR #540 corrected that before it
+  merged: `recheck` (`cli/src/digest_help_recheck.rs`) compares the
+  `lease_id`. The second read is still necessary for a queue entry, for a
+  lease on a linked issue and for a broker of an older version.
 
 ## Dropped
 
