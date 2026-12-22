@@ -70,8 +70,9 @@
   open PR uses it. `--closed-days <n>` adds the branches of PRs that closed
   without a merge. Each delete is in a log first, and `coor repo restore`
   brings the branches back. A log that `restore` cannot read stops `prune`
-  before the first delete. After a log write that failed in the middle of a
-  line, `restore` uses the lines before it (#564). `[repo_prune] protect`
+  before the first delete. Two runs can use one log. After a log write that
+  failed in the middle of a line, `restore` uses the lines before it (#564).
+  A branch with a token in its name stays and is not printed. `[repo_prune] protect`
   in `config.toml` and `--protect` keep branches by name. A headless
   session cannot run `coor repo`, with any settings folder.
 - Fix: a full web console login can send at most 60 messages in one minute

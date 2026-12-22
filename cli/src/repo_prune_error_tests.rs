@@ -1,4 +1,4 @@
-// Unit tests of `coor repo` (NeoTech/agent-swarm#530) for bad command lines, a bad log and bad GitHub answers; AGENTS.md permits unwrap, expect and panic in tests.
+// Unit tests of `coor repo` (NeoTech/agent-swarm#530) for bad command lines, a bad log, token-shaped branches and bad GitHub answers; AGENTS.md permits unwrap, expect and panic in tests.
 use super::*;
 
 #[test]
@@ -92,6 +92,10 @@ fn a_bad_last_entry_with_no_line_end_is_not_a_cut_write() {
         bad_tip.as_str(),
         no_branch.as_str(),
         "{\"at\":\"\",\"repo\":\"\",\"branch\":\"x\",\"tip\":\"bad\",\"rea",
+        // The tip has no end, but it is already not a commit id.
+        "{\"repo\":\"fleet/tool\",\"branch\":\"done\",\"tip\":\"xyz",
+        "{\"tip\":\"aa\\",
+        "{\"tip\":\"aa\\u00",
         "{\"branch\":\"x\"}",
         "{\"at\":5",
         "{}",
@@ -154,4 +158,73 @@ fn a_bad_log_or_a_bad_answer_is_a_clean_error() {
         assert!(read_fork(FORK, &gh).is_err(), "{answer}");
         assert!(read_branch(FORK, "x", &gh).is_err(), "{answer}");
     }
+}
+
+/// Codex review of PR 544: a second run can damage the log after the first
+/// check. The entry must not go after a line that `restore` refuses.
+#[test]
+fn a_log_that_another_run_damages_stops_the_prune_before_the_delete() {
+    let (hub, home) = (hub(), Home::new("tworuns"));
+    std::fs::create_dir_all(&home.0).unwrap();
+    let log = home.0.join(LOG_FILE);
+    let old = json!({"at": "2026-11-01T00:00:00Z", "repo": FORK, "branch": "old",
+        "tip": sha('e'), "reason": "the head of merged PR #8"});
+    let damaged = format!("{old}\n{{\"at\":\"2026");
+    std::fs::write(&log, format!("{old}\n")).unwrap();
+    let gh = |args: &[String]| {
+        // The second read of the branch: the other run stops in a write.
+        if args.iter().any(|a| a.contains("qualifiedName")) {
+            std::fs::write(&log, &damaged).unwrap();
+        }
+        hub.call(args)
+    };
+    let mut out = Vec::new();
+    let args = words(&["prune", "--apply", "--fork", FORK, "--home"]);
+    let args = [args, words(&[home.0.to_str().unwrap()])].concat();
+    let err = run_with(&args, &|_| None, &mut out, &gh, NOW).unwrap_err();
+    assert!(err.to_string().contains("line 2 is not a log entry"));
+    assert!(matches!(err, CoorError::Io(_)), "{err:?}");
+    assert_eq!(hub.updates(), 0, "no branch goes");
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), damaged);
+    let (code, text) = go(&hub, &home, &["restore"]);
+    assert_eq!(code, Ok(0), "{text}");
+    assert!(text.contains("1 to restore"), "{text}");
+}
+
+/// Codex review of PR 570: a token that is a branch name must not go into the
+/// output or the log. The log cannot bring such a branch back, so it stays.
+#[test]
+fn a_token_shaped_branch_stays_and_is_not_printed_or_logged() {
+    let token = format!("ghp_{}", "x".repeat(36));
+    let hub = hub().with(&token, 'a', vec![pr(7, "MERGED", &token, 'a')]);
+    let home = Home::new("tokenprune");
+    for args in [&["prune"][..], &["prune", "--apply"]] {
+        let (code, text) = go(&hub, &home, args);
+        assert_eq!(code, Ok(0), "{text}");
+        assert!(!text.contains(&token), "{text}");
+        assert!(text.contains("keep     <redacted> aaaaaaaaaaaa"), "{text}");
+    }
+    assert!(hub.has(&token));
+    let log = home.0.join(LOG_FILE);
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(text.contains("\"done\"") && !text.contains(&token));
+    // A log of an older version can have the name. `restore` works with it
+    // and does not print it, also not from an error text of GitHub.
+    let old = json!({"at": "2026-11-01T00:00:00Z", "repo": FORK, "branch": token,
+        "tip": sha('e'), "reason": "the head of merged PR #8"});
+    std::fs::write(&log, format!("{old}\n")).unwrap();
+    hub.refs.lock().unwrap().remove(&token);
+    let mut out = Vec::new();
+    let args = words(&["restore", "--fork", FORK, "--home"]);
+    let args = [args, words(&[home.0.to_str().unwrap()])].concat();
+    let gh = |_: &[String]| Err(CoorError::Transport(format!("gh: no ref {token}")));
+    assert_eq!(run_with(&args, &|_| None, &mut out, &gh, NOW), Ok(1));
+    let failed = String::from_utf8(out).unwrap();
+    let (code, text) = go(&hub, &home, &["restore", "--apply"]);
+    assert_eq!(code, Ok(0), "{text}");
+    assert!(hub.has(&token));
+    assert!(
+        !format!("{failed}{text}").contains(&token),
+        "{failed}{text}"
+    );
 }
