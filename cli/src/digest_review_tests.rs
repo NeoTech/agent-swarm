@@ -216,9 +216,11 @@ fn only_the_findings_line_gives_the_counts() {
         BLOCKER: crates/app/src/operation/generate.rs:1094 - posts without a warning; #5781.\n\
         BLOCKER: PR body - add `Process change: yes`.\n\
         The new finding #5781 does not add a Fixes/Refs link.";
-    // Its counts line has a free text in parentheses: not canonical, held.
+    // Its counts line has a free remark in brackets (#594): the counts are
+    // read, and the blockers hold.
     let found = findings(text);
-    assert!(found.unreadable && found.stops_count(), "{found:?}");
+    assert!(!found.unreadable && found.stops_count(), "{found:?}");
+    assert_eq!(found.blockers, 2);
     let probe = findings(
         "Findings: 1 BLOCKER, 0 SHOULD-FIX, 0 NIT.\nBLOCKER: a.rs:1 - x; #5781.\nBLOCKER: b",
     );

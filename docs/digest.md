@@ -58,9 +58,13 @@ REVIEWED #5831 P3 mkinney · fix(motion): ... · waits: safety-path
   findings line, read in full by one anchored form:
 
   ```text
-  ^(Findings|New findings):\s*<n> BLOCKER,\s*<n> SHOULD-FIX,\s*<n> NIT( \(inline\))?\.?$
+  ^(Findings|New findings):\s*<n> BLOCKER,\s*<n> SHOULD-FIX,\s*<n> (new )?NIT( \(<remark>\))?\.?$
   ```
 
+  The remark in brackets says where the findings are (`inline`, `in this
+  body`, `1 inline, 1 below`; #594). It is free text of at most 200
+  characters with no bracket in it. A remark that names `BLOCKER`,
+  `SHOULD-FIX`, `should fix` or `not built` makes the line not canonical.
   Only this case and the singular tags (the forms of the real reviews in
   `schema/digest-review-cases.json`). Each other text is `findings
   unreadable`: open, and the review is not counted. That includes no
@@ -80,7 +84,9 @@ REVIEWED #5831 P3 mkinney · fix(motion): ... · waits: safety-path
   current head comes later and the findings were on a different head. A
   withdrawal in a comment is not read: the findings stay open. A review with
   `SHOULD-FIX` findings only still counts as a review (Camcraft: a clean
-  review), but it holds the mark.
+  review), but it holds the mark. With `--riders` it does not hold (#594):
+  only a `BLOCKER`, a `Not built` verdict and findings that cannot be read
+  fail condition 2 there, because only a `BLOCKER` holds a merge.
 - **Priority.** The priority label of the PR. A PR without one takes the
   highest priority label of an open issue that it links (`Fixes #N`,
   `Refs #N`). `P-` means none.
@@ -510,9 +516,14 @@ accepts can fail here:
 - The diff of a `.github/` change is not read: each such PR needs the
   maintainer's line. A new dependency cannot be read from the file list:
   each change of `Cargo.lock` or of a `Cargo.toml` needs his line.
-- An audit passes only with the findings line of a review (`Findings: 0
-  BLOCKER, 0 SHOULD-FIX, 0 NIT`). An audit that passes in a different form
-  is read as failed, and it fails condition 2 for that head.
+- An audit passes with the findings line of a review (`Findings: 0
+  BLOCKER, 0 SHOULD-FIX, 0 NIT`), or, when it has no word about findings,
+  with an own verdict line whose first word is `pass`, `passed` or `passes`
+  (`Verdict: PASS`, `**Verdict: PASS.** The review holds`; #594). A verdict
+  line with a word of doubt (`not`, `but`, `if`, `after`, `partial`, ...)
+  does not say pass. An audit that passes in a different form (`Verdict:
+  clean`, a table only) is read as failed, and it fails condition 2 for
+  that head.
 - A red `pr-test.yml` run for the head fails condition 4 also when a later
   run of the same head is green (a run that was cancelled and started
   again). At most 30 run links are read. A PR that names more fails

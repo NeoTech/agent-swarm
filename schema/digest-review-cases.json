@@ -1,5 +1,5 @@
 {
-  "about": "The verdict and counts lines of real NeoTech/Camcraft reviews of the PRs that waited on 2026-12-06 (read-only gh reads), with the findings that coor digest reads from them (NeoTech/agent-swarm#351). The parser is strict: a review is read only from exactly one canonical findings line (see canonical_forms). state: clean (counted, no hold), open (counted or not, holds the mark), unreadable (no canonical line, more than one, or a line that contradicts it: fails closed, not counted), not_built (never counted). blockers and should_fix are checked only when the state is not unreadable. Each text is the review's own lines, verbatim; long lines are cut at the end.",
+  "about": "The verdict and counts lines of real NeoTech/Camcraft reviews of the PRs that waited on 2026-12-06 (read-only gh reads), with the findings that coor digest reads from them (NeoTech/agent-swarm#351). Cases of 2026-12-22 were added for NeoTech/agent-swarm#594. The parser is strict: a review is read only from exactly one canonical findings line (see canonical_forms). state: clean (counted, no hold), open (counted or not, holds the mark), unreadable (no canonical line, more than one, or a line that contradicts it: fails closed, not counted), not_built (never counted). blockers and should_fix are checked only when the state is not unreadable. Each text is the review's own lines, verbatim; long lines are cut at the end.",
   "cases": [
     {
       "source": "NeoTech/Camcraft#5848 review 6210522763",
@@ -130,8 +130,8 @@
     {
       "source": "NeoTech/Camcraft#5702 review 6208181570",
       "text": "Needs changes before merge. This is an evidenced blocker report; the full safety-floor review is incomplete.\nFindings: 2 BLOCKER, 0 SHOULD-FIX, 0 NIT (1 inline, 1 in this body).",
-      "state": "unreadable",
-      "blockers": 0,
+      "state": "open",
+      "blockers": 2,
       "should_fix": 0
     },
     {
@@ -221,7 +221,7 @@
     {
       "source": "NeoTech/Camcraft#5757 review 6212499561",
       "text": "Ready to merge (second counted review of this head; delta review, class NEW CODE: one test-only commit 3b34dfd2a after b3f501f4e).\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (inline: 1 `checked:`)",
-      "state": "unreadable",
+      "state": "clean",
       "blockers": 0,
       "should_fix": 0
     },
@@ -238,10 +238,45 @@
       "state": "clean",
       "blockers": 0,
       "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#7998 review 6467081908",
+      "text": "Ready to merge\nThis PR is a safety PR: the diff has a hit in the paths test of **A safety PR is read from the diff** (`crates/pathkernel/src`).\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 1 NIT (in this body)",
+      "state": "clean",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#8204 review 6464486206",
+      "text": "Ready to merge.\nFindings: 0 BLOCKER, 1 SHOULD-FIX, 1 NIT (inline).",
+      "state": "open",
+      "blockers": 0,
+      "should_fix": 1
+    },
+    {
+      "source": "NeoTech/Camcraft#8215 review 6465622965",
+      "text": "Ready to merge.\nFindings: 0 BLOCKER, 1 SHOULD-FIX, 2 NIT (inline).",
+      "state": "open",
+      "blockers": 0,
+      "should_fix": 1
+    },
+    {
+      "source": "NeoTech/Camcraft#8240 review 6467719237",
+      "text": "Ready to merge\nFindings: 0 BLOCKER, 1 SHOULD-FIX, 1 NIT (inline)",
+      "state": "open",
+      "blockers": 0,
+      "should_fix": 1
+    },
+    {
+      "source": "NeoTech/Camcraft#8199 audit issuecomment-7963337928",
+      "text": "**The two reviews hold.** Audit of the two counted reviews of this `P1` PR:\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 new NIT.",
+      "state": "clean",
+      "blockers": 0,
+      "should_fix": 0
     }
   ],
   "canonical_forms": {
-    "pattern": "^(Findings|New findings):\\s*(\\d+) BLOCKER,\\s*(\\d+) SHOULD-FIX,\\s*(\\d+) NIT( \\(inline\\))?\\.?$",
+    "pattern": "^(Findings|New findings):\\s*(\\d+) BLOCKER,\\s*(\\d+) SHOULD-FIX,\\s*(\\d+) (new )?NIT( \\([^()]+\\))?\\.?$",
     "labels": [
       "Findings:",
       "New findings:"
@@ -255,8 +290,10 @@
       "",
       ".",
       " (inline)",
-      " (inline)."
+      " (inline).",
+      " (<remark>)",
+      " (<remark>)."
     ],
-    "note": "Only these cases and the singular tags. The real reviews use no other form. Each other line held."
+    "note": "Only these cases and the singular tags. The remark in brackets is free text of 1 to 200 characters with no bracket in it and without the words BLOCKER, SHOULD-FIX, should fix and not built, in any case (NeoTech/agent-swarm#594: real reviews write `(in this body)`, `(1 inline, 1 below)`). The last tag can be `new NIT`. Each other line held."
   }
 }

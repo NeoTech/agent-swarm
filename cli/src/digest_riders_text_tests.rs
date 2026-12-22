@@ -239,8 +239,10 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         let text = format!("{clean}\n{fail}");
         assert_eq!(audit_not_passed(&text), verdict, "{fail}");
     }
+    // #594: a verdict line that says pass, with no word about findings.
+    assert_eq!(audit_not_passed("Verdict: pass"), None);
     assert_eq!(
-        audit_not_passed("Verdict: pass").as_deref(),
+        audit_not_passed("Verdict: clean").as_deref(),
         Some("findings unreadable")
     );
     // The findings line of an example with inner fences is not a result.

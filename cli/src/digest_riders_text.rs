@@ -2,8 +2,9 @@
 
 use crate::digest_eval::{findings, is_sha};
 use crate::digest_fence::{columns, unfenced};
+use crate::digest_riders_verdict::verdict_passes;
 use crate::digest_rules::RiderRules;
-use crate::digest_text::strip_list_number;
+use crate::digest_text::{no_findings_text, strip_list_number};
 
 /// One workflow run that a PR names, as GitHub gives it ("Get a workflow
 /// run", GitHub REST API docs).
@@ -38,7 +39,8 @@ pub fn marker_head(text: &str, name: &str) -> Option<String> {
 /// The words that start a verdict line of an audit, and the words that
 /// make that verdict a fail (NeoTech/Camcraft docs/process/review.md,
 /// "Review audit": a review that fails its audit is a pre-check).
-const VERDICT_LABELS: [&str; 5] = ["verdict", "result", "status", "conclusion", "outcome"];
+pub(crate) const VERDICT_LABELS: [&str; 5] =
+    ["verdict", "result", "status", "conclusion", "outcome"];
 const VERDICT_FAILS: [&str; 3] = ["fail", "pre-check", "precheck"];
 
 /// True for an own line of an audit (outside a quote and a code block)
@@ -56,15 +58,22 @@ fn verdict_fails(line: &str) -> bool {
 }
 
 /// Why an audit text is not read as a pass; `None` for a pass. A pass has
-/// exactly one findings line with no blocker and no should-fix finding
-/// (the reader of the reviews, crate::digest_text `findings`), and no
-/// verdict line that says fail or pre-check ([`verdict_fails`]).
+/// no verdict line that says fail or pre-check ([`verdict_fails`]), and
+/// one of these: exactly one findings line with no blocker and no
+/// should-fix finding (the reader of the reviews, crate::digest_text
+/// `findings`); or no word about findings at all and an own verdict line
+/// that says pass (crate::digest_riders_verdict, #594: Camcraft asks an
+/// audit for no findings line). Each other text is not a pass.
 pub fn audit_not_passed(text: &str) -> Option<String> {
+    let lines = own_lines(text);
     let found = findings(text);
     if found.any() {
-        return Some(found.describe());
+        let by_verdict = no_findings_text(text) && lines.iter().any(|line| verdict_passes(line));
+        if !by_verdict {
+            return Some(found.describe());
+        }
     }
-    let fails = own_lines(text).iter().any(|line| verdict_fails(line));
+    let fails = lines.iter().any(|line| verdict_fails(line));
     fails.then(|| "verdict fail or pre-check".to_string())
 }
 

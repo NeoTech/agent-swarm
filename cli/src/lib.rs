@@ -48,6 +48,7 @@ pub mod digest_riders_github;
 pub mod digest_riders_labels;
 mod digest_riders_red;
 pub mod digest_riders_text;
+mod digest_riders_verdict;
 pub mod digest_rules;
 pub mod digest_text;
 pub mod doctor;
