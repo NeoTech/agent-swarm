@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Changed: the broker now refuses `file:pr/<N>` with `409 lease_held` when
+  another holder holds `issue:<N>` or any lease linked to `pr: <N>`, and
+  refuses taking or renewing `issue:<N>` or any lease linked to `pr: <N>` when
+  another holder holds `file:pr/<N>` (#556). A pass of the GitHub bridge
+  keeps the issue lease of its contributor and leaves out the conflicting
+  pull request link. If an older broker stored two such leases, only the
+  older one is renewed, and the other one ends at its expiry.
 - Fix: a lease release can name the lease that it means (#566): `DELETE
   .../leases/<key>?lease_id=<id>`. The broker compares the id and deletes in
   one step. If a different lease has the key now, nothing is deleted and the

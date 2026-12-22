@@ -298,8 +298,9 @@ impl LeaseBroker for Client {
     }
 }
 
-/// Lease `file:pr/<N>` on the first free candidate. The broker checks only
-/// the new key, so for each kind the leases are read again after the take:
+/// Lease `file:pr/<N>` on the first free candidate. The broker does not check
+/// a queue entry or a linked issue, and an older broker checks only the new
+/// key, so for each kind the leases are read again after the take:
 /// when another claim on the PR (or on a linked issue of a takeover) came
 /// in while GitHub was read, the PR lease goes back and the next candidate
 /// is tried. A lease that is lost at that read is not released: the key can

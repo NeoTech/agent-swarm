@@ -4,7 +4,8 @@ import { LEASE_KINDS, type LeaseKind, MAX_MODULES, MAX_PATH_CHARS, type Result, 
 import { MAX_REASON_CHARS, isReason } from "./token_rules.js";
 import { isWellFormed, parseObject } from "./validate.js";
 
-const ISSUE_KEY_RE = /^issue:[1-9][0-9]{0,9}$/;
+const ISSUE_KEY_RE = /^issue:([1-9][0-9]{0,9})$/;
+const FILE_PR_KEY_RE = /^file:pr\/([1-9][0-9]{0,9})$/;
 const FILE_PREFIX = "file:";
 /**
  * The one coordinator key of a channel (NeoTech/agent-swarm#192). The hold and typed commands are channel-wide,
@@ -66,6 +67,18 @@ export function keyFamily(key: string): KeyFamily | null {
   if (key.startsWith(FILE_PREFIX) && isRepoPath(key.slice(FILE_PREFIX.length))) return "file";
   if (key === COORDINATOR_KEY) return "coordinator";
   return null;
+}
+
+/** The pull request number of a `file:pr/<N>` lease key, or null. */
+export function filePrNumber(key: string): number | null {
+  const match = FILE_PR_KEY_RE.exec(key);
+  return match === null ? null : Number(match[1]);
+}
+
+/** The issue number of an `issue:<N>` lease key, or null. */
+export function issueNumber(key: string): number | null {
+  const match = ISSUE_KEY_RE.exec(key);
+  return match === null ? null : Number(match[1]);
 }
 
 /** True if one path is the other, or a folder that holds the other. `crates/post` does not overlap `crates/postfix`. */
