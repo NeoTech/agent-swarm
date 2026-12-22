@@ -7,6 +7,11 @@ maintainer.
 
 - `reject...` in a `Verdict` line of an audit fails the audit, with the same
   negation rule as `fail...` and `rework...` (`not rejected` passes).
+- `a` or `an` can stand between the negation and the fail word
+  (`not a rejection` passes).
+- The verb `rejects` does not fail a verdict that starts with a pass word
+  (`pass, the parser rejects bad input`). `rejected` still fails there: in
+  doubt the PR gets one more audit.
 - `not` in front of a pass word also counts when `a`, `an`, `the`, `yet`,
   `fully` or `quite` stands between them (`not a pass`, `not yet clean`).
 - A sentence break ends the reach of `not`, as before (`not a P1; passed`).

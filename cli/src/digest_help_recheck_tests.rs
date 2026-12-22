@@ -161,10 +161,17 @@ fn a_rejected_or_not_a_pass_verdict_fails_the_audit() {
         "- Verdict: **not a pass**, the slot is not in the log",
         "Verdict: not yet clean",
         "Verdict: this is not a clean pass",
+        "Verdict: this audit rejects the PR",
+        "Verdict: not a pass, the auditor rejects it",
+        "Verdict: clean? No. The auditor rejects it",
+        "Verdict: pass is not possible, the PR is rejected",
+        "Verdict: a rejection",
     ] {
         assert!(audit_failed(fail), "{fail}");
     }
     for pass in [
+        "Verdict: pass, not a rejection",
+        "Verdict: pass, the parser correctly rejects invalid input",
         "Verdict: pass, not rejected",
         "Verdict: pass, no rejected rows",
         "Verdict: pass, the nit is not a blocker",
