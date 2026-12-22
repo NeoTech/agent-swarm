@@ -7,8 +7,9 @@ mod common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
-use common::run::{coor_command, finish, Run};
+use common::run::{coor, coor_command, finish, seqs_of, Run};
 use common::Broker;
 
 /// A fake `codex` for the rule check of the deny policy: it refuses each
@@ -81,4 +82,66 @@ fn a_start_that_fails_after_the_monitor_start_moves_no_cursor_and_the_next_start
     let _ = std::fs::remove_dir_all(&home);
     assert_eq!(next.code, Some(0), "{}", next.stderr);
     assert_eq!(log.matches("hello 546").count(), 1, "{log}");
+}
+
+const CURSOR: &str = "cursor-neotech.camcraft";
+
+/// Run a start that fails at the commit of the deny rules, after the monitor
+/// start: a plain file has the place of the Codex rules folder.
+fn failed_start(home: &Path) {
+    let config = std::fs::read_to_string(home.join("config.toml")).unwrap();
+    std::fs::write(
+        home.join("config.toml"),
+        format!("{config}\n[wrap.deny]\nbaseline = false\n"),
+    )
+    .unwrap();
+    let codex_home = home.join("codex");
+    std::fs::create_dir(&codex_home).unwrap();
+    std::fs::write(codex_home.join("rules"), "").unwrap();
+    let failed = wrap(home, &home.join("bin"), &codex_home, "1");
+    assert_ne!(failed.code, Some(0), "{}", failed.stderr);
+    assert!(
+        failed.stderr.contains("cannot remove the old deny rules"),
+        "{}",
+        failed.stderr
+    );
+}
+
+/// Triage of PR 558: the jump over a long backlog moved the cursor before the
+/// first message line, so the start gate did not stop it.
+#[test]
+fn a_failed_start_with_a_long_backlog_moves_no_cursor() {
+    let broker = Broker::start();
+    broker.state.max_backlog.store(100, Ordering::SeqCst);
+    // More than one catch-up page (500): the monitor of the wrap jumps.
+    for n in 1..=501 {
+        broker.push("boss", "w558", &format!("message {n}"));
+    }
+    let home = broker.home("w558");
+    std::fs::write(home.join(CURSOR), "0\n").unwrap();
+    failed_start(&home);
+    let cursor = std::fs::read_to_string(home.join(CURSOR)).unwrap();
+    let next = coor(&home, &["monitor", "--once"]);
+    let _ = std::fs::remove_dir_all(&home);
+    assert_eq!(cursor.trim(), "0");
+    assert_eq!(seqs_of(&next.stdout), [1], "{}", next.stderr);
+}
+
+/// Triage of PR 558: a start with no cursor saved the newest position, and a
+/// message to a different agent moved the cursor, both with no message line.
+#[test]
+fn a_failed_start_saves_no_first_cursor_and_passes_no_message_of_another_agent() {
+    let broker = Broker::start();
+    broker.push("boss", "someone-else", "not for w558");
+    let fresh = broker.home("w558");
+    failed_start(&fresh);
+    let first = std::fs::read_to_string(fresh.join(CURSOR)).unwrap_or_default();
+    let old = broker.home("w558");
+    std::fs::write(old.join(CURSOR), "0\n").unwrap();
+    failed_start(&old);
+    let passed = std::fs::read_to_string(old.join(CURSOR)).unwrap();
+    let _ = std::fs::remove_dir_all(&fresh);
+    let _ = std::fs::remove_dir_all(&old);
+    assert_eq!(first.trim(), "", "no cursor before the tool runs");
+    assert_eq!(passed.trim(), "0");
 }

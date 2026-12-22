@@ -9,6 +9,10 @@
   closes the gate. Then the next message line is a write error, so the
   monitor ends before `cursor.advance` (the rule of `deliver` in
   `cli/src/monitor.rs`). The diagnostic lines of the monitor do not wait.
+  The monitor also flushes its output before each cursor move that has no
+  message line before it: the jump over a long backlog, the first position of
+  a folder with no cursor, and a message that is not for the agent. The flush
+  of the sink waits for the gate, so these moves also wait.
 - **Why**: the monitor must start first. Its start proves that no other
   monitor holds the cursor, and only then may the start change the Codex
   rule folder (#522). Thus the steps cannot all move before the monitor.

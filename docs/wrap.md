@@ -207,7 +207,8 @@ owned by another user, or the log is not a regular file (#452).
   folder with no cursor starts at the newest message. A cursor that is too
   far behind moves to the last page, and one log line names the skipped
   range. The skipped direct messages stay unread in `coor inbox`.
-- The monitor holds each message line until the program runs (#546). A
+- The monitor holds each message line and each cursor move (also the move to
+  the last page) until the program runs (#546). A
   start step after the monitor start that fails (the deny rules, the
   channel session, the start of the program) ends the monitor before its
   cursor moves. The next start gets the message.

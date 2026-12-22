@@ -69,7 +69,8 @@
   deny rules, the channel session or the start of the program). No tool got
   the message, and the next start did not give it again. Now the monitor
   holds each message line until the program runs. A failed start ends the
-  monitor before the cursor moves.
+  monitor before the cursor moves. This includes the jump over a long
+  backlog and the first cursor of a new folder.
 - Fix: the session id of the channel delivery has a random part (#513).
   The hand-off folder is now `<home>/wrap/channel-<pid>-<16 hex digits>/`.
   Before, a `coor channel` server of an earlier `coor wrap` with the same

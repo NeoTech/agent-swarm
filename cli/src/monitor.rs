@@ -373,6 +373,7 @@ impl Session<'_> {
                 self.note(&format!("refused the message {seq}: {reason}"))
             }
         }
+        self.flush_out()?; // #546: also before a message that is not printed.
         self.cursor.advance(seq)?;
         // Issue #268: after the cursor moves, so a broker that refuses the status cannot stop delivery.
         if let Some(note) = signal.and_then(|s| status::report(&self.client, &s)) {

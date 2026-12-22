@@ -139,8 +139,10 @@ impl Write for Sink {
         Ok(data.len())
     }
 
+    /// The monitor flushes before each cursor move, so a move with no line
+    /// before it (a backlog jump) also waits for the start gate (#546).
     fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+        self.gate.as_ref().map_or(Ok(()), wait_gate)
     }
 }
 
