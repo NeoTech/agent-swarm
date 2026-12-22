@@ -61,6 +61,14 @@ pub struct DigestRules {
     /// When true, only safety-floor PRs need an audit after review.
     #[serde(default)]
     pub audit_safety_only: bool,
+    /// When true, `--help-wanted` reads a review record of an account
+    /// without push access as the record of a collaborator (#601).
+    #[serde(default)]
+    pub outside_reviews: bool,
+    /// When true, in `--help-wanted` a counted review that is older than a
+    /// failed audit of the same head does not count (#601).
+    #[serde(default)]
+    pub failed_audit_voids_review: bool,
     /// The data of `coor digest --riders` (#535). Without this table the
     /// rules cannot answer `--riders`.
     #[serde(default)]

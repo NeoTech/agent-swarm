@@ -84,7 +84,7 @@ pub fn parse_edits(text: &str) -> Result<Edits, CoorError> {
 
 /// The author and the last editor of the PR body, of each comment and of
 /// each review (GraphQL `editor`; the REST answers do not have it).
-fn read_edits(repo: &str, number: u64, gh: Gh<'_>) -> Result<Edits, CoorError> {
+pub(crate) fn read_edits(repo: &str, number: u64, gh: Gh<'_>) -> Result<Edits, CoorError> {
     let (owner, name) = repo
         .split_once('/')
         .ok_or_else(|| bad("no repository name"))?;

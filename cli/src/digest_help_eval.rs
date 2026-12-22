@@ -8,6 +8,7 @@ use crate::digest_eval::{
 };
 use crate::digest_help_audit::{caller_in_counted, has_valid_audit};
 use crate::digest_help_order::Front;
+use crate::digest_help_outside::{void_by_failed_audit, void_text};
 use crate::digest_rules::DigestRules;
 use crate::digest_text::{agent_id, audit_marker, has_blocker, reviewer_marker};
 use crate::error::{one_line, CoorError};
@@ -222,6 +223,37 @@ pub fn evaluate_candidate(
     is_safety: bool,
     now: i64,
 ) -> Result<Option<WantedEntry>, CoorError> {
+    let who = (collaborators, collaborators);
+    evaluate_with(
+        pr,
+        notes,
+        rules,
+        who,
+        issue_labels,
+        caller,
+        filter,
+        is_safety,
+        now,
+    )
+}
+
+/// [`evaluate_candidate`] with two account lists: the collaborators, and
+/// the accounts whose review records are read (#601: the collaborators,
+/// and with `outside_reviews` the contributors that
+/// crate::digest_help_outside found). An audit counts only from a
+/// collaborator.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn evaluate_with(
+    pr: Pr,
+    notes: &[Note],
+    rules: &DigestRules,
+    (collaborators, reviewers): (&[String], &[String]),
+    issue_labels: &HashMap<u64, Vec<String>>,
+    caller: &CallerIdentity,
+    filter: &WantedFilter,
+    is_safety: bool,
+    now: i64,
+) -> Result<Option<WantedEntry>, CoorError> {
     if pre_skip(&pr, rules, caller) {
         return Ok(None);
     }
@@ -239,7 +271,10 @@ pub fn evaluate_candidate(
     let priority_label = priority.and_then(|i| rules.priorities.get(i).cloned());
     let p1 = is_p1_pr(&pr, rules, issue_labels);
     let needed = if p1 { rules.p1_reviews } else { rules.reviews };
-    let (counted, old_reviews) = collect_reviews(&pr, notes, collaborators);
+    let (mut counted, old_reviews) = collect_reviews(&pr, notes, reviewers);
+    // #601: a review that failed its audit is no counted review.
+    let voided = rules.failed_audit_voids_review
+        && void_by_failed_audit(&mut counted, &pr, notes, collaborators, &head);
     let idle_secs = now.saturating_sub(last_author_activity(&pr, notes));
     let (min_h, max_h) = filter.idle_bounds(rules)?;
 
@@ -278,13 +313,11 @@ pub fn evaluate_candidate(
         }));
     }
 
-    if open_change_request(&pr, notes, collaborators)
-        || current_head_blocker(notes, collaborators, &head)
-    {
+    if open_change_request(&pr, notes, reviewers) || current_head_blocker(notes, reviewers, &head) {
         return Ok(None);
     }
 
-    let caller_reviewed = caller_in_counted(caller, notes, collaborators, &head, &counted);
+    let caller_reviewed = caller_in_counted(caller, notes, reviewers, &head, &counted);
     if (counted.len() as u32) < needed {
         if !filter.includes(HelpKind::Review) || caller_reviewed {
             return Ok(None);
@@ -306,7 +339,10 @@ pub fn evaluate_candidate(
             counted,
             needed,
             idle_secs,
-            reason: format!("reviews {have}/{needed} at current head{old}"),
+            reason: format!(
+                "reviews {have}/{needed} at current head{old}{}",
+                void_text(voided)
+            ),
             front: Front::None,
         }));
     }

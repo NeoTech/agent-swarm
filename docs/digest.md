@@ -437,6 +437,31 @@ review. The kinds are:
   and `M` hours (`--idle-min` / rules `takeover_idle_min_hours`, default
   `1`, and `--idle-max` / `takeover_idle_max_hours`).
 
+Two settings of the rules file change what counts as a review (#601). Both
+are `false` when the file does not have them: the list is then as before.
+The built-in Camcraft profile has both `true`, because they are rules of
+that repository.
+
+- **`outside_reviews = true`**: a record with the review marker of an
+  account without push access (a contributor) is read as the record of a
+  collaborator. Its clean review counts, and its blocker or change request
+  holds the PR (the PR is then not a `review` entry). Such a record is read
+  only when each of these is true: its account is not the account of the PR
+  author; GitHub lists it and no different account edited it; and its
+  findings line can be read. Each other such record is not read, as before.
+  The editors need one more read (GraphQL `editor`), only for a PR that has
+  such a record; it is tried two times, and a read that fails means that the
+  records of contributors on that PR are not read. An audit counts only from
+  a collaborator, with or without this setting.
+- **`failed_audit_voids_review = true`**: when the newest audit of the head
+  failed, each counted review of the head that is not newer than that audit
+  does not count. The PR is then a `review` entry, and its reason ends with
+  `a review failed its audit: a new counted review is needed`. An audit that
+  passes later ends the failed one. Without the setting, such a PR is an
+  `audit` entry (`counted review by <agent> without audit`).
+
+`coor digest --riders` does not read these two settings.
+
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
 `--account` excludes the caller's own PRs and own reviews to audit (by

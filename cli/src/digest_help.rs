@@ -10,14 +10,15 @@ use crate::digest::{load_rules, DigestArgs, Gh, DEFAULT_REPO};
 use crate::digest_eval::{has_label, DiffCheck, Note, Pr};
 use crate::digest_github::{
     diff_check, list_open_prs, parallel, read_collaborators, read_issue_labels_open,
-    read_last_commit, read_notes, resolve_overflow_files,
+    read_last_commit, resolve_overflow_files,
 };
 use crate::digest_help_audit::floor_path_hit;
 use crate::digest_help_caller::take_caller;
 use crate::digest_help_eval::{
-    evaluate_candidate, pre_skip, sort_wanted, CallerIdentity, HelpKind, WantedEntry, WantedFilter,
+    pre_skip, sort_wanted, CallerIdentity, HelpKind, WantedEntry, WantedFilter,
 };
 use crate::digest_help_order::front;
+use crate::digest_help_outside::{self as outside, read_notes_checked};
 use crate::digest_help_recheck::{recheck, release_own, Recheck};
 use crate::digest_help_render::{merge_lease_json, render_text, to_json};
 use crate::digest_riders_red::read_red_main;
@@ -165,8 +166,9 @@ pub fn collect(
     } else {
         Vec::new()
     };
-    let notes_list: Vec<Option<Result<Vec<Note>, CoorError>>> =
-        parallel(&prs, |pr| read_notes(repo, pr.number, gh));
+    let notes_list: Vec<Option<Result<Vec<Note>, CoorError>>> = parallel(&prs, |pr| {
+        read_notes_checked(repo, pr, &collaborators, rules, gh)
+    });
     let diffs: Vec<DiffCheck> = if audits {
         parallel(&prs, |pr| diff_check(pr, rules, repo, gh))
             .into_iter()
@@ -186,7 +188,7 @@ pub fn collect(
             notes.ok_or_else(|| CoorError::Io("a GitHub read thread stopped".into()))??;
         let is_safety =
             floor_path_hit(&pr, rules) || matches!(diff, DiffCheck::Hit | DiffCheck::Failed);
-        if let Some(entry) = evaluate_candidate(
+        if let Some(entry) = outside::evaluate(
             pr,
             &notes,
             rules,

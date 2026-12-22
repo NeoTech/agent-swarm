@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `coor digest --help-wanted` has two new settings of the rules file (#601).
+  Both are off when the file does not have them: the list is then as in
+  0.1.20. The built-in Camcraft profile turns both on.
+  - `outside_reviews = true`: a review record of an account without push
+    access counts as the review of a collaborator, and its blocker holds
+    the PR. The account is not the account of the PR author, and no
+    different account edited the record.
+  - `failed_audit_voids_review = true`: a counted review that failed its
+    audit does not count. The PR is listed for a new review, not for a
+    second audit.
+
 ## 0.1.20 (2026-12-22)
 
 `coor digest` and `coor digest --help-wanted` of 0.1.19 always fail on
