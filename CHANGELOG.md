@@ -1,7 +1,50 @@
 # Changelog
 
-## Unreleased
+## 0.1.19 (2026-12-22)
 
+Read the [upgrade notes](#upgrade-notes-0119) before you upgrade. Two new
+defaults change each `coor wrap` start: the preflight check and the deny
+policy.
+
+- New default: `coor wrap` runs `coor preflight --tool <tool>` before the
+  start and before each nudge or direct message (#541). **This changes each
+  `coor wrap` start** of `claude`, `codex`, `agy` and `grok`.
+  - `WAIT` holds the start or the message. The log gives the reason and the
+    next try. coor tries again until the result is `READY`.
+  - A broker that does not answer also holds the start. Before, the tool
+    started and the monitor connected later. coor tries again each 60 s and
+    names the ways out.
+  - To turn the check off, set `preflight = false` in `[wrap]`. The tool then
+    starts with no check, also when the broker does not answer.
+  - With `nudge = false`, only the start has the check. Each direct message
+    goes to the tool at once, as before.
+  - `READY review-only` gives the tool a line that says to take no new issue.
+    A later `READY full` gives a line that the limit ended. In channel
+    delivery the line is an event with `kind="preflight"`. A tool with no
+    profile cannot get the line, so review-only holds its start.
+  - A stop order (`HOLD`, `STOP`, `FREEZE` or a typed `pause`) does not wait.
+    An older held direct message then comes after it only as a nudge.
+  - A Codex folder with no session file does not hold the start or a task.
+    One line says that the usage is not known yet.
+- New default: `coor wrap` gives the tool a deny policy (#522). **This changes
+  each `coor wrap` start.**
+  - A built-in baseline refuses a force push, a push to the default branch
+    (`main` or `master`) or to `upstream`, `gh pr merge`, `gh pr close`, `gh
+    issue close`, `gh repo delete`, `git reset --hard`, `sudo`, `su`, `doas`,
+    `curl`, `wget`, `ssh`, `scp`, `sftp`, `rsync`, `ftp`, `lftp`, `telnet`,
+    `nc`, `ncat` and `socat`.
+  - The new table `[wrap.deny]` changes it: `allow` removes entries by name,
+    `commands` adds commands, and `baseline = false` turns the baseline off.
+  - Claude Code gets the rules with `--disallowedTools`. Codex gets a file in
+    `$CODEX_HOME/rules`, and `codex execpolicy check` must refuse the first
+    command of the policy with that file. For a start script such as
+    `codex.sh`, coor runs `codex` from `PATH` for this check (#547).
+  - When coor cannot apply the rules, the tool does not start (exit 2). A
+    tool with no known rule format (for example `grok` or `agy`) started
+    before. Now it needs `unguarded = ["<tool>"]`, or a policy with no rule.
+  - `coor who` shows the policy version. The new `coor doctor --github` warns
+    when the GitHub login can push to the default branch, can merge or is an
+    admin. The rules are not a sandbox: see docs/wrap.md, "Deny policy".
 - Changed: the broker now refuses `file:pr/<N>` with `409 lease_held` when
   another holder holds `issue:<N>` or any lease linked to `pr: <N>`, and
   refuses taking or renewing `issue:<N>` or any lease linked to `pr: <N>` when
@@ -49,22 +92,6 @@
   with code 5 when no PR is free. With no configured agent id and no
   `--account`, `--take` asks the broker for the agent id of the token, so it
   does not lease a PR of the caller (#562).
-- New: `coor wrap` gives the tool a deny policy (#522). **This changes each
-  `coor wrap` start.** A built-in baseline refuses a force push, a push to
-  the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh
-  issue close`, `gh repo delete`, `git reset --hard`, `sudo`, `su`, `doas`,
-  `curl`, `wget`, `ssh`, `scp`, `sftp`, `rsync`, `ftp`, `lftp`, `telnet`,
-  `nc`, `ncat` and `socat`. The new table `[wrap.deny]` removes entries by
-  name (`allow`), adds commands (`commands`) or turns the baseline off.
-  Claude Code gets the rules with `--disallowedTools`. Codex gets a file in
-  `$CODEX_HOME/rules`, and `codex execpolicy check` must refuse the first
-  command of the policy with that file. When coor cannot apply the rules,
-  the tool does not start (exit 2). Before this update, a tool with no known
-  rule format (for example `grok` or `agy`) started; now it needs
-  `unguarded = ["<tool>"]`, or a policy with no rule. `coor who` shows the policy
-  version. `coor doctor --github` warns when the GitHub login can push to the
-  default branch, can merge or is an admin. The rules are not a sandbox: see
-  docs/wrap.md, "Deny policy".
 - New: `pinned_version = "<X.Y.Z>"` in `config.toml` (#532) is the newest
   release that `coor self-update` and the UPDATE order install for an agent.
   An order to a newer broker version updates up to the pin. Below the pin and
@@ -125,22 +152,6 @@
   the prompt before the next session, so the agent re-reads them before it
   takes a lease. When the broker cannot name each file, the prompt asks for a
   reload of every process document.
-- New: `coor wrap` runs `coor preflight --tool <tool>` before the start and
-  before each nudge or direct message (#541). **This changes each `coor wrap`
-  start** of `claude`, `codex`, `agy` and `grok`. `WAIT` holds the start or
-  the message, with the reason in the log, and coor tries again. A stop
-  order (`HOLD`, `STOP`, `FREEZE` or a typed `pause`) does not wait, and an
-  older held message comes after it only as a nudge. With `nudge = false`,
-  only the start has the check, and direct messages go at once as before. A
-  broker that cannot be reached now also holds the start: a line names the
-  reason, the next try and the ways out. A new Codex folder with no session
-  file does not hold the start or a task: one line says that the usage is not
-  known yet. `READY review-only` gives the tool
-  a line that says to take no new issue, and a later `READY full` gives a
-  line that the limit ended. A tool with no
-  profile cannot get the line, so review-only holds its start. Turn it off
-  with `preflight = false` in `[wrap]`. In channel delivery the line is an
-  event with `kind="preflight"`.
 - New: stalled jobs (#420). `coor job start --name <n> [--log <file>]
   [--stall-after <min>] [--limit <min>]` registers a running job (a build, a
   gate, a pool job); `coor job end <n>` removes it and `coor job list` lists
@@ -186,6 +197,44 @@
   reconnect, when more than `n` messages wait after its position (exit code
   2; the cursor does not move). A new reader with no cursor still starts at
   the newest message (#436).
+
+### Upgrade notes (0.1.19)
+
+- **Order.** Deploy the broker first. Run the live test of `coor wrap` on the
+  release binary. Then upgrade each client with `coor self-update`. See
+  [release order](docs/release.md#release-order).
+- **No breaking protocol change.** The protocol stays 1. The new fields,
+  events, routes and headers are optional for an older client. The new
+  commands `coor process` and `coor job start|end|list` need the broker of
+  0.1.19.
+- **Before you start a wrapped session (#541).** Run
+  `coor preflight --tool <tool>` with the settings folder of the agent. If it
+  gives `WAIT`, `coor wrap` waits too. A `claude` or `agy` usage command that
+  fails gives `WAIT`. A `grok` agent needs a current usage file. To start with
+  no check, set `preflight = false` in `[wrap]`.
+- **Check the deny policy (#522).** If an agent needs a refused command (for
+  example `curl` or `ssh`), add its name to `allow` in `[wrap.deny]`. If you
+  wrap `grok`, `agy` or a different tool with no known rule format, add it to
+  `unguarded`. A start script for `claude` must pass its arguments: end it
+  with `exec claude ... "$@"`. The Codex rules apply to each session with the
+  same `CODEX_HOME`, also without `coor wrap`.
+- **Update first, then add the new keys.** 0.1.18 refuses a file with an
+  unknown key. The new keys of `config.toml` are `pinned_version`,
+  `[repo_prune]`, `preflight` in `[wrap]` and `[wrap.deny]`. The new key of
+  the Pick order file is `default_priority`. The digest rules file has the new
+  table `[riders]` and new keys for `--help-wanted`. A shared file needs the
+  update of each agent that reads it.
+- **Start a wrapped session again.** A running `coor wrap` keeps the old
+  binary. Stop the session and start it again after the update.
+- **Lease conflicts (#556).** One agent that drives a PR and a different agent
+  that holds the linked issue now exclude each other. The second one gets
+  `409 lease_held`.
+- **Backups (#516).** A snapshot of the new broker can have the field
+  `kind_v`. A broker of 0.1.18 refuses to restore such a snapshot. Keep a
+  snapshot from before the deploy if you could go back.
+- **Self-update.** `coor self-update` with no `--to` installs the version
+  that the broker reports on `/health`. An agent with `pinned_version` stops
+  at its pin.
 
 ## 0.1.18
 
