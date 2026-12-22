@@ -10,7 +10,7 @@ const GH: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 node() {
   if [ -f "$here/refs/$1" ]; then
-    printf '{"name":"%s","target":{"oid":"TIP"},"branchProtectionRule":null,"associatedPullRequests":{"totalCount":1,"nodes":[{"number":1,"state":"MERGED","closedAt":"2026-11-01T00:00:00Z","headRefOid":"TIP","headRefName":"%s","headRepository":{"nameWithOwner":"fleet/tool"}}]}}' "$1" "$1"
+    printf '{"name":"%s","target":{"oid":"TIP"},"branchProtectionRule":null,"rules":{"totalCount":0},"associatedPullRequests":{"totalCount":1,"nodes":[{"number":1,"state":"MERGED","closedAt":"2026-11-01T00:00:00Z","headRefOid":"TIP","headRefName":"%s","headRepository":{"nameWithOwner":"fleet/tool"}}]}}' "$1" "$1"
   else
     printf null
   fi

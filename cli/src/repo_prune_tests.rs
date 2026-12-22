@@ -25,6 +25,7 @@ struct Hub {
     refs: Mutex<BTreeMap<String, String>>,
     prs: Mutex<BTreeMap<String, Vec<Value>>>,
     bases: Mutex<Vec<String>>,
+    rulesets: Mutex<Vec<String>>,
     /// Applied after the list was read: the branch gets this new tip.
     moves: Mutex<Vec<(String, String)>>,
     /// Applied after the list was read: the branch gets an open PR.
@@ -52,7 +53,8 @@ impl Hub {
         };
         let prs = self.prs.lock().unwrap().get(name).cloned();
         let prs = prs.unwrap_or_default();
-        json!({"name": name, "target": {"oid": tip}, "branchProtectionRule": null,
+        let rules = usize::from(self.rulesets.lock().unwrap().iter().any(|r| r == name));
+        json!({"name": name, "target": {"oid": tip}, "branchProtectionRule": null, "rules": {"totalCount": rules},
             "associatedPullRequests": {"totalCount": prs.len(), "nodes": prs}})
     }
 

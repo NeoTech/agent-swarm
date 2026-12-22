@@ -92,9 +92,10 @@
   brings the branches back. A log that `restore` cannot read stops `prune`
   before the first delete. Two runs can use one log. After a log write that
   failed in the middle of a line, `restore` uses the lines before it (#564).
-  A branch with a token in its name stays and is not printed. `[repo_prune] protect`
-  in `config.toml` and `--protect` keep branches by name. A headless
-  session cannot run `coor repo`, with any settings folder.
+  A branch with a token in its name stays and is not printed.
+  `[repo_prune] protect` in `config.toml` and `--protect` keep branches by
+  name. A branch that an active ruleset of GitHub covers also stays (#548).
+  A headless session cannot run `coor repo`, with any settings folder.
 - Fix: a pause that comes while `coor agent run` reads the prompt file of
   the clone starts no session (#561). The loop now reads the prompt first,
   takes the monitor lines until 250 ms pass with no line (5 s at most), and

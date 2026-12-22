@@ -60,6 +60,9 @@ pub fn decide(branch: &Branch, rules: &Rules, now: i64) -> Choice {
     if branch.protected {
         return keep("protected on GitHub".into());
     }
+    if branch.in_ruleset {
+        return keep("in an active ruleset on GitHub".into());
+    }
     if let Some(pr) = branch.prs.iter().find(|pr| pr.state == "OPEN") {
         return keep(format!("open PR #{} uses it", pr.number));
     }
@@ -116,6 +119,7 @@ mod tests {
             name: "issue/1-x".into(),
             tip: "a".repeat(40),
             protected: false,
+            in_ruleset: false,
             is_base: false,
             prs,
             cut: false,
@@ -200,6 +204,9 @@ mod tests {
         let mut item = branch(vec![pr(5, "MERGED", "a", 1)]);
         item.protected = true;
         assert_eq!(kept(&item, Some(0)), "protected on GitHub");
+        item.protected = false;
+        item.in_ruleset = true;
+        assert_eq!(kept(&item, Some(0)), "in an active ruleset on GitHub");
     }
 
     #[test]
