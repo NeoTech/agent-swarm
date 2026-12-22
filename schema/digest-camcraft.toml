@@ -59,6 +59,12 @@ outside_waits = true
 # Labels that skip a PR in `coor digest --help-wanted`.
 skip_labels = ["blocked", "P?"]
 
+# Labels of the release list (NeoTech/Camcraft docs/process/release.md, "The
+# cut list"). In `coor digest --help-wanted`, a PR with one of them, or that
+# links an open issue with one, comes after the fix of a red main and before
+# the priority order. The label event is not read: who set it is not checked.
+release_labels = ["cut-list"]
+
 # Idle hours before a conflicting or rework PR qualifies for takeover.
 takeover_idle_min_hours = 1
 

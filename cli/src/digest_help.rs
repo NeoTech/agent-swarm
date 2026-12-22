@@ -16,8 +16,10 @@ use crate::digest_help_caller::take_caller;
 use crate::digest_help_eval::{
     evaluate_candidate, pre_skip, sort_wanted, CallerIdentity, HelpKind, WantedEntry, WantedFilter,
 };
+use crate::digest_help_order::front;
 use crate::digest_help_recheck::{recheck, release_own, Recheck};
 use crate::digest_help_render::{merge_lease_json, render_text, to_json};
+use crate::digest_riders_red::read_red_main;
 use crate::digest_rules::DigestRules;
 use crate::error::{one_line, CoorError};
 use crate::http::Client;
@@ -176,6 +178,19 @@ pub fn collect(
         )? {
             entries.push(entry);
         }
+    }
+    // #588: the fix of a red main and the release list come first.
+    let red_title = rules
+        .riders
+        .as_ref()
+        .and_then(|r| r.red_main_title.as_deref());
+    let red = match red_title {
+        Some(title) if !entries.is_empty() => read_red_main(repo, title, gh)?,
+        _ => Vec::new(),
+    };
+    for entry in &mut entries {
+        entry.front = front(&entry.pr, rules, &issue_labels, &red);
+        entry.reason.insert_str(0, entry.front.prefix());
     }
     sort_wanted(&mut entries);
     Ok((entries, notes_out))

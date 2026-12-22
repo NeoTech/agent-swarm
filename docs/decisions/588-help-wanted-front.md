@@ -1,0 +1,33 @@
+# 588: the front of the order of `coor digest --help-wanted`
+
+NeoTech/Camcraft#8241 lets free agents take the next review or audit
+themselves, with `coor digest --help-wanted --take` (#529). Its order needs
+two classes in front of the priority.
+
+1. **A front class in the entry, no new command.** `WantedEntry` gets the
+   field `front`. `sort_wanted` reads it before the priority. Dropped: a
+   second command (`coor next --kind review`). The list, the lease and the
+   second read of `--take` exist; a second command would repeat them.
+2. **The fix of a red main is read from the issue comments only.** The
+   reader is `names_fix` of `--riders`. `--riders` also reads a link from
+   the PR to the issue, because a fix must not ride a train in doubt. Here a
+   wrong hit would put a PR first that is not the fix, so the link is not
+   read (Camcraft: a `Fixes #N` line in a different PR does not make that PR
+   the fix). The account of the comment is not checked: the order gives no
+   permission.
+3. **The release list is a label of the rules: `release_labels`.** The
+   built-in profile has `cut-list`. The label is read on the PR and on each
+   open issue that it links. Camcraft counts only a label that the
+   maintainer set. The label event is not read here: one more call for each
+   PR, for an order that gives no permission. A rules file without the key
+   puts no PR in this class.
+4. **A read error of the red-main issues stops the command.** As in
+   `--riders`: a list that can be cut can hide the issue that names the fix.
+5. **The old reviewed head is text in the reason, not a new kind.** coor
+   cannot classify the commits after a reviewed head (Camcraft uses `cargo
+   xtask merge-plan --delta`). The agent that takes the entry classifies
+   them first.
+
+Not in this change (see the issues that #588 names): a take that ends when
+the work does not start, a refusal with a reason, `--riders` for each
+author, and the capacity of the caller.

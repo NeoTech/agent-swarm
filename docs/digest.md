@@ -400,8 +400,17 @@ coor digest --help-wanted --kind takeover --idle-min 1 --idle-max 48 --json
 coor digest --help-wanted --take
 ```
 
-Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
-`takeover`), then age:
+Each eligible PR is sorted by its front class, then priority, then help
+kind (`audit`, `review`, `takeover`), then age. The front classes are, in
+this order (#588): the fix of a red main (a comment of an open issue with
+the `red_main_title` of the rules names the PR; a `Fixes #N` line in the PR
+is not enough), then the release list (the PR, or an open issue that it
+links, has a label of `release_labels`; who set the label is not read). The
+reason of such an entry starts with `fix of a red main;` or `release list;`.
+The reason of a `review` entry names the old head of a clean review
+(`clean review at old head <sha>: classify the later commits first`): the
+review can still be valid, or the later commits can need only a delta
+review. The kinds are:
 
 - **`audit`**: has the needed counted reviews (`p1_reviews` or `reviews`), is
   not a `P1` with two counted reviews, and has no valid

@@ -120,6 +120,7 @@ fn take_gives_back_a_takeover_when_its_linked_issue_got_a_lease() {
             needed: 1,
             idle_secs: 7200,
             reason: String::new(),
+            front: Default::default(),
         }
     };
     let broker = FakeBroker {
@@ -230,6 +231,7 @@ fn wanted(number: u64, kind: HelpKind) -> WantedEntry {
         needed: 1,
         idle_secs: 7200,
         reason: String::new(),
+        front: Default::default(),
     }
 }
 

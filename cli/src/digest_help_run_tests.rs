@@ -71,6 +71,7 @@ fn broker_claims_filter_leased_prs_and_linked_issues() {
         needed: 1,
         idle_secs: 7200,
         reason: "CONFLICTING, idle 2h".into(),
+        front: Default::default(),
     };
     takeover.pr.linked = vec![500];
     assert!(

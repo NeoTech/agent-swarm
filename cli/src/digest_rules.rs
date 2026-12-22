@@ -53,6 +53,11 @@ pub struct DigestRules {
     /// Maximum idle hours for a takeover candidate (`None`: unbounded).
     #[serde(default)]
     pub takeover_idle_max_hours: Option<u32>,
+    /// Labels of the release list (#588). A PR with one, or that links an
+    /// open issue with one, comes before the priority order of
+    /// `coor digest --help-wanted`.
+    #[serde(default)]
+    pub release_labels: Vec<String>,
     /// When true, only safety-floor PRs need an audit after review.
     #[serde(default)]
     pub audit_safety_only: bool,
