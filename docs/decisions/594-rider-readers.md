@@ -6,7 +6,7 @@ NeoTech/Camcraft, with 93 reviewed open PRs. This change corrects rows 2 to
 are a later change.
 
 1. **A free remark in brackets after the `NIT` count is canonical.** Before,
-   only ` (inline)` was. Real reviews write `(in this body)` when the
+   only `(inline)` was. Real reviews write `(in this body)` when the
    kit cannot post inline comments. The counts are still read in full by
    one anchored form. The remark cannot change them: a remark with a
    bracket in it, with a finding tag or with `not built` makes the line not
