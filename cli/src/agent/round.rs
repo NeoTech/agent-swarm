@@ -25,6 +25,9 @@ use super::signals;
 pub const FAST_SECONDS: i64 = 90;
 /// After this number of fast failures in a row the loop writes STOP.
 pub const FAST_MAX: u32 = 5;
+
+#[path = "round_clock.rs"]
+mod clock;
 /// The longest run of `coor preflight`.
 const PREFLIGHT_LIMIT: Duration = Duration::from_secs(120);
 
@@ -199,8 +202,8 @@ impl Loop<'_> {
                 None
             }
         };
-        let start = now();
-        let ts = stamp(start);
+        let opened = now();
+        let ts = stamp(opened);
         let body =
             json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
         self.set_status(body.clone());
@@ -212,7 +215,7 @@ impl Loop<'_> {
         // waits in the monitor until the loop takes it, and the check comes
         // before the inbox moves, so the inbox stays new.
         self.settle();
-        if self.paused() {
+        if self.session_start_stopped() {
             return Ok(None);
         }
         self.released_unshown = 0;
@@ -284,13 +287,15 @@ impl Loop<'_> {
             hide: &hide,
             coor_home: &self.layout.coor_home(),
         };
+        // #576: the fast-failure clock starts when the tool starts.
+        let tool_start = now();
         let ended = session::run(&run, &mut || {
             self.pump();
             self.beat_session();
         });
         self.session_beat = None;
         let ended = ended?;
-        let seconds = now() - start;
+        let seconds = clock::session_seconds(opened, tool_start, now());
         let result = ended.result.clone().map(|r| clean(&r));
         let code = match (ended.code, ended.timed_out, ended.stopped) {
             (_, true, _) => "timeout".to_string(),
@@ -323,7 +328,7 @@ impl Loop<'_> {
         if ended.stopped {
             return Ok(Some(Duration::ZERO));
         }
-        if seconds < FAST_SECONDS && result.is_none() && !ended.timed_out {
+        if clock::fast_session(seconds, result.is_some(), ended.timed_out) {
             let detail = format!("see {}", files.log.display());
             if self.fast_failure(&detail) {
                 return Ok(Some(Duration::ZERO));
