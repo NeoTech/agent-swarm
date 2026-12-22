@@ -145,13 +145,24 @@ pub(super) fn apply(
     Ok((file, change))
 }
 
+/// A start script is not `codex` itself: only a program whose file name is
+/// `codex` (or `codex.exe` on Windows) runs `execpolicy check`; each other
+/// program uses `codex` from `PATH` (#547).
+pub(super) fn check_program(program: &str, windows: bool) -> &str {
+    let is_codex = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name == TOOL || (windows && name.eq_ignore_ascii_case("codex.exe")));
+    if is_codex {
+        program
+    } else {
+        TOOL
+    }
+}
+
 /// Codex must read the file and refuse the first command of the policy.
 fn check(policy: &Policy, program: &str, file: &Path) -> Result<(), String> {
-    // A start script is not codex itself: then the codex of PATH checks.
-    let is_codex = Path::new(program)
-        .file_stem()
-        .is_some_and(|stem| stem == TOOL);
-    let program = if is_codex { program } else { TOOL };
+    let program = check_program(program, cfg!(windows));
     let sample = policy.prefixes.first().ok_or("the policy has no command")?;
     let mut args: Vec<String> = ["execpolicy", "check", "--rules"].map(String::from).into();
     args.push(file.display().to_string());

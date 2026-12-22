@@ -12,6 +12,7 @@ use crate::digest_github::{
     diff_check, list_open_prs, parallel, read_collaborators, read_issue_labels, read_notes,
     resolve_overflow_files,
 };
+use crate::digest_help_caller::take_caller;
 use crate::digest_help_eval::{
     evaluate_candidate, pre_skip, sort_wanted, CallerIdentity, HelpKind, WantedEntry, WantedFilter,
 };
@@ -238,10 +239,11 @@ fn run_take(
     let leases_answer = LeaseBroker::leases(&client)?;
     let claims = BrokerClaims::parse(&leases_answer)?;
 
-    let caller = CallerIdentity {
-        agent: parsed.agent.clone().or_else(|| settings.agent_id.clone()),
-        account: parsed.account.clone(),
-    };
+    let caller = take_caller(
+        parsed.agent.clone().or_else(|| settings.agent_id.clone()),
+        parsed.account.clone(),
+        || with_retries(|| client.get_json("identity")),
+    )?;
     let (rules, _) = load_rules(&effective, gh)?;
     let (entries, _) = collect(&effective.repo, &rules, &caller, filter, gh, now)?;
     let candidates: Vec<WantedEntry> = entries

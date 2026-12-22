@@ -239,8 +239,11 @@ Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
 `--account` excludes the caller's own PRs and own reviews to audit (by
 account when no agent id is given). Without `--agent`, the agent id comes
-from `--agent-id`, `COOR_AGENT_ID` or `agent_id` in `config.toml`. The
-priority shows the label of the rules. Passing `--take` checks live leases
+from `--agent-id`, `COOR_AGENT_ID` or `agent_id` in `config.toml`. When
+`--take` gets no agent id there and no `--account`, it asks the broker for
+the agent id of the token, and it refuses (no lease) when the broker gives
+none. An agent id does not match a PR with no `Agent:` line: give `--account`
+also to exclude your own PRs of that kind. The priority shows the label of the rules. Passing `--take` checks live leases
 and queue slots on the broker and takes `file:pr/<N>` (`--pr <N>`) on the
 top free candidate (exit code 5 when none is free). `--take` reads the
 repository of the channel: a `--repo` for another repository is refused

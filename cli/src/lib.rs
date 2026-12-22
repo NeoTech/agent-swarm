@@ -32,6 +32,7 @@ pub mod digest_eval;
 pub mod digest_github;
 pub mod digest_help;
 pub mod digest_help_audit;
+mod digest_help_caller;
 pub mod digest_help_eval;
 mod digest_help_recheck;
 pub mod digest_help_render;
