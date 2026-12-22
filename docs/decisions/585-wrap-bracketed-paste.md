@@ -18,7 +18,7 @@ bracketed paste, the field shows only the mark.
    on (`ESC [ ? 2004 h`), and the profile has `bracketed_paste = true`. Then
    coor writes `ESC [ 200 ~`, the line and `ESC [ 201 ~` in one write, under
    the lock of the writer. No key of the user can go between them. coor reads
-   the mode from the screen model, at the same moment as the input field.
+   the mode from the output of the tool, at the same moment as the input field.
    Else coor writes the line as keys, as before.
 2. **Each line, not only a long line.** The length at which Claude Code
    changes a text to a mark is not documented. One way for all lines needs no
@@ -37,8 +37,11 @@ bracketed paste, the field shows only the mark.
    for the built-in `claude` profile only. A different tool can show a paste
    as a mark that its profile does not know, and then no line would get its
    Enter. An existing profile thus keeps its behaviour.
-6. **A resize keeps the mode.** coor makes a new screen model for a new size,
-   and copies the mode to it.
+6. **A resize keeps the mode.** coor makes a new screen model for a new size.
+   A second, small parser reads the same output only for the mode, and no
+   resize changes it. Thus a mode change that comes in two reads, with a resize
+   between them, is not lost. A window that is too small for the screen model,
+   and a failure of that model, do not lose the mode.
 
 ## Dropped
 
@@ -47,13 +50,17 @@ bracketed paste, the field shows only the mark.
   that the text is its own.
 - **A paste with no look at mode 2004.** A tool with the mode off reads the
   start of the paste as keys.
+- **A copy of the mode to the new screen model.** It lost a mode change that
+  was not complete at the resize. coor then sent a paste to a tool that had
+  turned the mode off (review of PR #586).
 - **`true` as the default for each profile.** See item 5.
 
 ## Known limits
 
-- After a window that is too small for the screen model, or after a failure of
-  the model, coor does not know the mode. It types keys until the tool sets
-  the mode again.
+- After a failure of the small parser, coor does not know the mode. It types
+  nothing until a resize, and then keys until the tool sets the mode again.
+- A resize can still cut a different sequence for the screen model, as before
+  #585. Its last part can then show as text until the tool draws again.
 - A tool can turn the mode off between the check and the write. The time is
   less than one tick of the loop (50 ms), as for a dialog that opens there.
 
@@ -65,5 +72,6 @@ bracketed paste, the field shows only the mark.
   long line gets its Enter and does not hold the next line. Hostile text
   gives no key. A tool without mode 2004, and a profile without the key, get
   keys, and the text behind the mark still stops the Enter.
-- `model_tests.rs`: the mode goes on and off, and a resize keeps it.
+- `model_tests.rs`: the mode goes on and off, and a resize keeps it,
+  also at each point in the middle of a mode change.
 - Not run by the worker: `scripts/wrap-live-test.sh` with Claude Code.

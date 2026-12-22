@@ -64,10 +64,33 @@ fn the_paste_mode_follows_the_tool_and_stays_after_a_resize() {
     assert!(!model.bracketed_paste());
     model.resize((80, 24), Some(&claude()));
     assert!(!model.bracketed_paste());
-    // No screen model: not known, so keys.
-    model.process(b"\x1b[?2004h");
+    // A window that is too small for the screen model does not lose the mode.
     model.resize((5, 1), Some(&claude()));
-    assert!(!model.bracketed_paste());
+    model.process(b"\x1b[?2004h");
+    model.resize((80, 24), Some(&claude()));
+    assert!(model.bracketed_paste());
+}
+
+#[test]
+fn a_resize_in_the_middle_of_a_mode_change_does_not_lose_the_change() {
+    let (on, off) = (&b"\x1b[?2004h"[..], &b"\x1b[?2004l"[..]);
+    for (first, second, want) in [(on, off, false), (off, on, true)] {
+        for cut in 0..=second.len() {
+            for sizes in [&[(81, 24)][..], &[(61, 30), (80, 24)], &[(5, 1), (80, 24)]] {
+                let mut model = Model::new((80, 24));
+                model.process(first);
+                model.process(&second[..cut]);
+                for size in sizes {
+                    model.resize(*size, Some(&claude()));
+                }
+                model.process(&second[cut..]);
+                model.process(idle_screen().as_bytes());
+                assert_eq!(model.bracketed_paste(), want, "cut {cut} {sizes:?}");
+                assert_eq!(model.field(&claude()), Field::Empty, "cut {cut} {sizes:?}");
+                assert!(!model.take_failure());
+            }
+        }
+    }
 }
 
 #[test]
@@ -159,10 +182,12 @@ fn a_panic_of_the_parser_ends_the_model_only_until_the_next_resize() {
     parser.screen_mut().set_size(24, 61);
     let mut model = Model {
         parser: Some(parser),
+        modes: modes_parser(),
         failed: false,
     };
-    model.process(b"\x1b[1;61H\x1b[K");
+    model.process(b"\x1b[?2004h\x1b[1;61H\x1b[K");
     assert!(model.take_failure(), "the input must reach the fault");
+    assert!(model.bracketed_paste(), "the failure keeps the mode");
     assert!(!model.take_failure(), "one log line for each failure");
     model.process(idle_screen().as_bytes());
     assert_eq!(model.field(&claude()), Field::Absent);
