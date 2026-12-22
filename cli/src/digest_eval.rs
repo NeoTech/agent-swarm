@@ -39,10 +39,16 @@ pub struct Pr {
     pub draft: bool,
     /// The full head SHA.
     pub head: String,
+    /// The branch name (`headRefName`), empty when omitted.
+    pub head_ref_name: String,
     /// `MERGEABLE`, `CONFLICTING` or `UNKNOWN`.
     pub mergeable: String,
     pub labels: Vec<String>,
     pub created_at: i64,
+    /// Last PR update (`updatedAt`), 0 when omitted.
+    pub updated_at: i64,
+    /// Latest commit timestamp from `commits`, when present.
+    pub last_commit_at: Option<i64>,
     pub body: String,
     pub files: Vec<String>,
     pub ci: Ci,
@@ -149,7 +155,7 @@ impl Entry {
     }
 }
 
-fn has_label(pr: &Pr, name: &str) -> bool {
+pub(crate) fn has_label(pr: &Pr, name: &str) -> bool {
     pr.labels
         .iter()
         .any(|label| label.eq_ignore_ascii_case(name))
@@ -231,15 +237,12 @@ pub fn reasons(
     out
 }
 
-/// Read the counted reviews, the maintainer's word and the reviewed mark.
-pub fn evaluate(
-    pr: Pr,
-    reasons: Vec<Reason>,
+/// Read counted reviews at the current head and clean reviews of older heads.
+pub(crate) fn collect_reviews(
+    pr: &Pr,
     notes: &[Note],
-    rules: &DigestRules,
     collaborators: &[String],
-    priority: Option<usize>,
-) -> Entry {
+) -> (Vec<Counted>, Vec<String>) {
     let head = pr.head.to_ascii_lowercase();
     let author_agent = agent_id(&pr.body);
     let mut counted: Vec<Counted> = Vec::new();
@@ -277,6 +280,20 @@ pub fn evaluate(
             });
         }
     }
+    (counted, old_reviews)
+}
+
+/// Read the counted reviews, the maintainer's word and the reviewed mark.
+pub fn evaluate(
+    pr: Pr,
+    reasons: Vec<Reason>,
+    notes: &[Note],
+    rules: &DigestRules,
+    collaborators: &[String],
+    priority: Option<usize>,
+) -> Entry {
+    let head = pr.head.to_ascii_lowercase();
+    let (counted, old_reviews) = collect_reviews(&pr, notes, collaborators);
     let needed = if reasons.contains(&Reason::P1) {
         rules.p1_reviews
     } else {

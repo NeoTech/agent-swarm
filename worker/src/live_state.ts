@@ -62,6 +62,19 @@ export function liveClients(sockets: WebSocket[], now: number): Map<string, Clie
   return clients;
 }
 
+/** The version pin of each agent (#532), from its newest live stream that names one. Display only. */
+export function livePins(sockets: WebSocket[], now: number): Map<string, string> {
+  const pins = new Map<string, { pin: string; at: number }>();
+  for (const ws of sockets) {
+    const state = openSocket(ws, now);
+    if (state === null || state.pin === null || !streamAlive(state, now)) continue;
+    const at = state.connectedAt ?? 0;
+    const known = pins.get(state.agent);
+    if (known === undefined || at >= known.at) pins.set(state.agent, { pin: state.pin, at });
+  }
+  return new Map([...pins].map(([agent, { pin }]) => [agent, pin]));
+}
+
 /** The one live-state rule of every agent list: `gone` without a live stream, `idle` without recent activity. */
 export function liveState(streams: number, lastActivity: number | null, now: number): LiveState {
   if (streams <= 0) return "gone";

@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::digest::{bad, words, Gh};
 use crate::digest_eval::{self, Ci, DiffCheck, Entry, Note, Pr};
+pub(crate) use crate::digest_issue_labels::{read_issue_labels, read_issue_labels_unread};
 use crate::digest_rules::DigestRules;
 use crate::error::CoorError;
 use crate::pick_issue::parse_time;
@@ -77,7 +78,7 @@ pub(crate) fn ci_state(rollup: &Value) -> Ci {
     }
 }
 
-fn names(list: &Value, key: &str) -> Vec<String> {
+pub(crate) fn names(list: &Value, key: &str) -> Vec<String> {
     list.as_array()
         .map(|items| {
             items
@@ -86,6 +87,19 @@ fn names(list: &Value, key: &str) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn last_commit_time(item: &Value) -> Option<i64> {
+    item["commits"]
+        .as_array()?
+        .iter()
+        .filter_map(|commit| {
+            commit["committedDate"]
+                .as_str()
+                .or_else(|| commit["authoredDate"].as_str())
+                .and_then(parse_time)
+        })
+        .max()
 }
 
 /// Read the JSON of `gh pr list`.
@@ -123,12 +137,15 @@ pub fn parse_prs(text: &str, repo: &str) -> Result<Vec<Pr>, CoorError> {
             author: item["author"]["login"].as_str().unwrap_or("").to_string(),
             draft: item["isDraft"].as_bool().unwrap_or(false),
             head: field("headRefOid"),
+            head_ref_name: field("headRefName"),
             mergeable: item["mergeable"].as_str().unwrap_or("UNKNOWN").to_string(),
             labels: names(&item["labels"], "name"),
             created_at: item["createdAt"]
                 .as_str()
                 .and_then(parse_time)
                 .unwrap_or(i64::MAX),
+            updated_at: item["updatedAt"].as_str().and_then(parse_time).unwrap_or(0),
+            last_commit_at: last_commit_time(item),
             body,
             files: names(&item["files"], "path"),
             ci: ci_state(&item["statusCheckRollup"]),
@@ -207,82 +224,6 @@ pub(crate) fn read_notes(repo: &str, number: u64, gh: Gh<'_>) -> Result<Vec<Note
     Ok(notes)
 }
 
-/// The labels of the open issues, and of each issue that a PR links and the
-/// open list does not hold (a closed issue). An issue that cannot be read
-/// counts as P1: in doubt, it waits.
-pub(crate) fn read_issue_labels(
-    repo: &str,
-    prs: &[Pr],
-    rules: &DigestRules,
-    gh: Gh<'_>,
-    notes: &mut Vec<String>,
-) -> Result<HashMap<u64, Vec<String>>, CoorError> {
-    Ok(read_issue_labels_unread(repo, prs, rules, gh, notes)?.0)
-}
-
-/// The labels of each issue, by issue number.
-pub(crate) type IssueLabels = HashMap<u64, Vec<String>>;
-
-/// [`read_issue_labels`], and the numbers of the issues that could not be
-/// read (their labels are only the P1 label of the rules).
-pub(crate) fn read_issue_labels_unread(
-    repo: &str,
-    prs: &[Pr],
-    rules: &DigestRules,
-    gh: Gh<'_>,
-    notes: &mut Vec<String>,
-) -> Result<(IssueLabels, Vec<u64>), CoorError> {
-    let limit = LIST_LIMIT.to_string();
-    let list = words(&[
-        "issue",
-        "list",
-        "--repo",
-        repo,
-        "--state",
-        "open",
-        "--limit",
-        &limit,
-        "--json",
-        "number,labels",
-    ]);
-    let issue_list: Vec<Value> =
-        serde_json::from_str(&gh(&list)?).map_err(|_| bad("no issue list"))?;
-    if issue_list.len() >= LIST_LIMIT {
-        notes.push(format!(
-            "GitHub gave {LIST_LIMIT} open issues, the limit; each other linked issue is read one by one"
-        ));
-    }
-    let mut labels: HashMap<u64, Vec<String>> = issue_list
-        .iter()
-        .filter_map(|i| Some((i["number"].as_u64()?, names(&i["labels"], "name"))))
-        .collect();
-    let mut missing: Vec<u64> = prs
-        .iter()
-        .flat_map(|pr| pr.linked.iter().copied())
-        .filter(|n| !labels.contains_key(n))
-        .collect();
-    missing.sort_unstable();
-    missing.dedup();
-    let read = parallel(&missing, |n| {
-        let number = n.to_string();
-        let view = words(&["issue", "view", &number, "--repo", repo, "--json", "labels"]);
-        let text = gh(&view).ok()?;
-        let item: Value = serde_json::from_str(&text).ok()?;
-        Some(names(&item["labels"], "name"))
-    });
-    let p1 = rules.p1.clone().unwrap_or_default();
-    let mut unread = Vec::new();
-    for (n, found) in missing.into_iter().zip(read) {
-        let found = found.flatten().unwrap_or_else(|| {
-            notes.push(format!("issue #{n} could not be read; it counts as {p1}"));
-            unread.push(n);
-            vec![p1.clone()]
-        });
-        labels.insert(n, found);
-    }
-    Ok((labels, unread))
-}
-
 /// The accounts with push access.
 pub(crate) fn read_collaborators(repo: &str, gh: Gh<'_>) -> Result<Vec<String>, CoorError> {
     let path = format!("repos/{repo}/collaborators");
@@ -294,6 +235,56 @@ pub(crate) fn read_collaborators(repo: &str, gh: Gh<'_>) -> Result<Vec<String>, 
         .collect())
 }
 
+/// Read the open, non-draft PRs of a repository. Drafts still count against
+/// `LIST_LIMIT`, so the truncation note is added before filtering them out.
+pub(crate) fn list_open_prs(
+    repo: &str,
+    gh: Gh<'_>,
+    notes_out: &mut Vec<String>,
+) -> Result<Vec<Pr>, CoorError> {
+    let limit = LIST_LIMIT.to_string();
+    let fields = "number,title,author,isDraft,headRefOid,headRefName,mergeable,labels,createdAt,updatedAt,body,files,statusCheckRollup,closingIssuesReferences,commits";
+    let list = words(&[
+        "pr", "list", "--repo", repo, "--state", "open", "--limit", &limit, "--json", fields,
+    ]);
+    let listed = parse_prs(&gh(&list)?, repo)?;
+    if listed.len() >= LIST_LIMIT {
+        notes_out.push(format!(
+            "GitHub gave {LIST_LIMIT} PRs, the limit; the list can be cut"
+        ));
+    }
+    Ok(listed.into_iter().filter(|p| !p.draft).collect())
+}
+
+/// Fill in file lists that exceeded GitHub's 100-file preview cap.
+pub(crate) fn resolve_overflow_files(repo: &str, prs: &mut [Pr], gh: Gh<'_>) -> Vec<u64> {
+    let mut unread: Vec<u64> = Vec::new();
+    for pr in prs.iter_mut().filter(|p| p.files.len() >= FILES_LIMIT) {
+        let number = pr.number.to_string();
+        let names = words(&["pr", "diff", &number, "--repo", repo, "--name-only"]);
+        match gh(&names) {
+            Ok(text) => pr.files = text.lines().map(str::to_string).collect(),
+            Err(_) => unread.push(pr.number),
+        }
+    }
+    unread
+}
+
+/// Resolve priority index of a PR from its labels or linked issue labels.
+pub(crate) fn pr_priority(
+    pr: &Pr,
+    issue_labels: &HashMap<u64, Vec<String>>,
+    rules: &DigestRules,
+) -> Option<usize> {
+    let mut labels = pr.labels.clone();
+    if digest_eval::best_priority(&labels, rules).is_none() {
+        for n in &pr.linked {
+            labels.extend(issue_labels.get(n).cloned().unwrap_or_default());
+        }
+    }
+    digest_eval::best_priority(&labels, rules)
+}
+
 /// The digest entries and the count of PRs that have his merge decision
 /// for their head.
 pub fn collect(
@@ -301,32 +292,11 @@ pub fn collect(
     rules: &DigestRules,
     gh: Gh<'_>,
 ) -> Result<(Vec<Entry>, usize, Vec<String>), CoorError> {
-    let limit = LIST_LIMIT.to_string();
-    let fields = "number,title,author,isDraft,headRefOid,mergeable,labels,createdAt,body,files,statusCheckRollup,closingIssuesReferences";
-    let list = words(&[
-        "pr", "list", "--repo", repo, "--state", "open", "--limit", &limit, "--json", fields,
-    ]);
-    let listed = parse_prs(&gh(&list)?, repo)?;
     let mut notes_out = Vec::new();
-    // The limit counts each PR that GitHub gave, drafts too.
-    if listed.len() >= LIST_LIMIT {
-        notes_out.push(format!(
-            "GitHub gave {LIST_LIMIT} PRs, the limit; the list can be cut"
-        ));
-    }
-    let mut prs: Vec<Pr> = listed.into_iter().filter(|p| !p.draft).collect();
+    let mut prs = list_open_prs(repo, gh, &mut notes_out)?;
     let collaborators = read_collaborators(repo, gh)?;
     let issue_labels = read_issue_labels(repo, &prs, rules, gh, &mut notes_out)?;
-    let mut unread: Vec<u64> = Vec::new();
-    for pr in prs.iter_mut().filter(|p| p.files.len() >= FILES_LIMIT) {
-        let number = pr.number.to_string();
-        let names = words(&["pr", "diff", &number, "--repo", repo, "--name-only"]);
-        match gh(&names) {
-            Ok(text) => pr.files = text.lines().map(str::to_string).collect(),
-            // In doubt, a safety PR: the path test cannot see each file.
-            Err(_) => unread.push(pr.number),
-        }
-    }
+    let unread = resolve_overflow_files(repo, &mut prs, gh);
     let checks = parallel(&prs, |pr| diff_check(pr, rules, repo, gh));
     let waiting: Vec<(Pr, Vec<digest_eval::Reason>)> = prs
         .into_iter()
@@ -346,13 +316,7 @@ pub fn collect(
     let (mut entries, mut with_word) = (Vec::new(), 0);
     for ((pr, reasons), notes) in waiting.into_iter().zip(notes) {
         let notes = notes.ok_or_else(|| CoorError::Io("a GitHub read thread stopped".into()))??;
-        let mut labels = pr.labels.clone();
-        if digest_eval::best_priority(&labels, rules).is_none() {
-            for n in &pr.linked {
-                labels.extend(issue_labels.get(n).cloned().unwrap_or_default());
-            }
-        }
-        let priority = digest_eval::best_priority(&labels, rules);
+        let priority = pr_priority(&pr, &issue_labels, rules);
         let entry = digest_eval::evaluate(pr, reasons, &notes, rules, &collaborators, priority);
         if entry.word == digest_eval::Word::Merge {
             with_word += 1;

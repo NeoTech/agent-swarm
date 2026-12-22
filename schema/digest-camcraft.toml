@@ -56,6 +56,12 @@ process_marker = "Loosened rules:"
 # A PR from an author without push access waits (outside PR).
 outside_waits = true
 
+# Labels that skip a PR in `coor digest --help-wanted`.
+skip_labels = ["blocked", "P?"]
+
+# Idle hours before a conflicting or rework PR qualifies for takeover.
+takeover_idle_min_hours = 1
+
 # The data of `coor digest --riders` (NeoTech/agent-swarm#535): which open
 # PRs of one author pass merge loop conditions 1 to 5 on their exact head
 # (docs/process/merge.md, "Merge loop conditions" and "Train riders").

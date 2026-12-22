@@ -1,0 +1,196 @@
+//! Unit tests for the last review findings on `coor digest --help-wanted` (NeoTech/agent-swarm#529): a PR lease that another agent got before the second read, the opening time of a PR in its idle time (#555) and a passing audit verdict with a negated word (#554).
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use serde_json::{json, Value};
+
+use super::tests::{pr_item, HEAD, NOW};
+use super::*;
+use crate::digest_eval::Pr;
+use crate::digest_help_audit::audit_failed;
+use crate::digest_rules::camcraft;
+
+fn conflicting(number: u64) -> Pr {
+    let mut pr = pr_item(number, "qsmits", Some("q1-w"));
+    pr.mergeable = "CONFLICTING".into();
+    pr
+}
+
+fn eval(pr: Pr, notes: &[Note]) -> Option<WantedEntry> {
+    let caller = CallerIdentity {
+        agent: Some("uma-agy".into()),
+        account: None,
+    };
+    evaluate_candidate(
+        pr,
+        notes,
+        &camcraft().expect("camcraft"),
+        &["mkinney".into(), "qsmits".into(), "NeoTech".into()],
+        &HashMap::new(),
+        &caller,
+        &WantedFilter::default(),
+        false,
+        NOW,
+    )
+    .expect("eval")
+}
+
+/// A broker where the lease of PR 30 is gone at the second read: another
+/// agent has the key, or nobody.
+struct LostLease {
+    replacement: Vec<Value>,
+    released: RefCell<Vec<String>>,
+}
+
+impl LeaseBroker for LostLease {
+    fn leases(&self) -> Result<Value, CoorError> {
+        let mut leases = self.replacement.clone();
+        leases.push(json!({"key": "file:pr/31", "pr": 31, "holder": "me", "lease_id": "own-31"}));
+        Ok(json!({ "leases": leases }))
+    }
+    fn take(&self, payload: &Value) -> Result<Value, CoorError> {
+        Ok(json!({
+            "key": payload["key"], "pr": payload["pr"], "holder": "me",
+            "lease_id": format!("own-{}", payload["pr"]),
+            "expires_at": "2026-12-20T13:00:00Z"
+        }))
+    }
+    fn release(&self, key: &str) -> Result<Value, CoorError> {
+        self.released.borrow_mut().push(key.to_string());
+        Ok(json!({"released": key}))
+    }
+}
+
+#[test]
+fn take_skips_a_lease_that_another_agent_got_before_the_second_read() {
+    let other = json!({"key": "file:pr/30", "pr": 30, "holder": "other", "lease_id": "new-30"});
+    let candidates: Vec<WantedEntry> = [30, 31]
+        .into_iter()
+        .map(|n| eval(conflicting(n), &[]).expect("takeover"))
+        .collect();
+    for replacement in [vec![other], vec![]] {
+        let broker = LostLease {
+            replacement,
+            released: RefCell::new(Vec::new()),
+        };
+        let out = take_first(&broker, &candidates).expect("the next candidate");
+        let v: Value = serde_json::from_str(out.trim()).expect("json");
+        assert_eq!(v["pr"], json!(31));
+        assert!(
+            broker.released.borrow().is_empty(),
+            "a lost key is not released: it can belong to another agent"
+        );
+        assert!(matches!(
+            take_first(&broker, &candidates[..1]),
+            Err(CoorError::NoWork(_))
+        ));
+    }
+}
+
+#[test]
+fn a_new_pr_with_an_old_commit_is_not_idle() {
+    // The commit of the fixture is four hours old; the minimum is one hour.
+    let mut pr = conflicting(32);
+    pr.created_at = NOW - 60;
+    assert_eq!(eval(pr.clone(), &[]), None);
+    pr.created_at = NOW - 2 * 3600;
+    let entry = eval(pr, &[]).expect("takeover after the minimum");
+    assert_eq!(entry.kind, HelpKind::Takeover);
+    assert_eq!(entry.idle_secs, 2 * 3600);
+}
+
+#[test]
+fn a_negated_word_in_a_passing_verdict_does_not_fail_the_audit() {
+    for pass in [
+        "Verdict: pass, no changes requested",
+        "Verdict: pass, no changes needed",
+        "**Verdict:** clean. No further changes.",
+        "Verdict: clean (no code changes, no rework)",
+        "Verdict: pass - 1722 passed, 0 failed",
+        "Verdict: pass without any changes",
+        "Verdict: clean, no tests failed",
+        "Verdict: pass",
+    ] {
+        assert!(!audit_failed(pass), "{pass}");
+    }
+    for fail in [
+        "Verdict: changes requested",
+        "Verdict: changes needed, no tests added",
+        "Verdict: failed",
+        "Verdict: needs rework",
+        "Verdict: not clean",
+        "Verdict: not passed",
+        "Verdict: no. Changes needed",
+        "Verdict: clean? No.",
+        "Verdict: no blocker, changes requested",
+        "Verdict: no pass",
+        "Verdict: 10 failed",
+    ] {
+        assert!(audit_failed(fail), "{fail}");
+    }
+
+    let note = |author: &str, body: String| Note {
+        author: author.into(),
+        body,
+        url: "https://x/n".into(),
+        state: "COMMENTED".into(),
+        at: NOW - 1800,
+    };
+    let review = note(
+        "qsmits",
+        format!("<!-- pr-reviewer: {HEAD} -->\nAgent: q1-rev · qsmits\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT"),
+    );
+    let audit = note(
+        "NeoTech",
+        format!("<!-- review-audit: {HEAD} -->\nAgent: n1-aud · NeoTech\nVerdict: pass, no changes requested"),
+    );
+    let pr = pr_item(33, "mkinney", Some("m3-writer"));
+    assert_eq!(eval(pr, &[review, audit]), None, "the audit clears the PR");
+}
+
+/// A broker where another agent gets the contested key after the recheck: the
+/// first read shows the own lease and a claim, each later read the new lease.
+struct ReplacedLease {
+    reads: RefCell<u32>,
+    released: RefCell<Vec<String>>,
+}
+
+impl LeaseBroker for ReplacedLease {
+    fn leases(&self) -> Result<Value, CoorError> {
+        *self.reads.borrow_mut() += 1;
+        let id = if *self.reads.borrow() == 1 {
+            "own-30"
+        } else {
+            "new-30"
+        };
+        Ok(json!({"leases": [
+            {"key": "file:pr/30", "pr": 30, "lease_id": id},
+            {"key": "issue:30", "kind": "review"}
+        ]}))
+    }
+    fn take(&self, payload: &Value) -> Result<Value, CoorError> {
+        Ok(json!({
+            "key": payload["key"], "pr": payload["pr"], "lease_id": "own-30",
+            "expires_at": "2026-12-20T13:00:00Z"
+        }))
+    }
+    fn release(&self, key: &str) -> Result<Value, CoorError> {
+        self.released.borrow_mut().push(key.to_string());
+        Ok(json!({"released": key}))
+    }
+}
+
+#[test]
+fn cleanup_does_not_release_a_lease_that_replaced_the_contested_one() {
+    let broker = ReplacedLease {
+        reads: RefCell::new(0),
+        released: RefCell::new(Vec::new()),
+    };
+    let candidates = [eval(conflicting(30), &[]).expect("takeover")];
+    assert!(matches!(
+        take_first(&broker, &candidates),
+        Err(CoorError::NoWork(_))
+    ));
+    assert!(broker.released.borrow().is_empty());
+}
