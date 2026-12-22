@@ -20,7 +20,7 @@ export async function releaseCommand(
   if (leaseId === null) return command(stub, "/lease/release", credential, release);
   const answer = await command(stub, EXACT_RELEASE, credential, { ...release, lease_id: leaseId });
   if (answer.status !== 404) return answer;
-  const body = (await answer.clone().json()) as { error?: { message?: unknown } } | null;
+  const body = await answer.clone().json<{ error?: { message?: unknown } } | null>();
   if (body?.error?.message !== "unknown route") return answer;
   return errorResponse(503, "unavailable", "the channel runs an older version during a deployment: send it again");
 }
