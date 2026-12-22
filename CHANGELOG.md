@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
+  each Claude Code session in the manual permission mode (#583). The `type`
+  and `hold` sessions allow only `sleep 6` and a read of the wrap log. A
+  permission dialog that no case expects fails the case and is named in the
+  report. No person must accept a warning before the first run.
 - Changed: the broker now refuses `file:pr/<N>` with `409 lease_held` when
   another holder holds `issue:<N>` or any lease linked to `pr: <N>`, and
   refuses taking or renewing `issue:<N>` or any lease linked to `pr: <N>` when

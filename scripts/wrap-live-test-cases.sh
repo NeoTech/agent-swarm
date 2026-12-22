@@ -5,9 +5,72 @@
 # and the transcript of the tool (transcript_has) second. The reply of the
 # model is not checked.
 
+# --- permissions (#583) ---------------------------------------------------------
+
+# permission_settings <session>: the settings file of Claude Code. The ask
+# session asks for each Bash command. The other sessions allow only what the
+# cases make the model do: the command of TURN, and a read of the wrap log
+# that the nudge line names. A Read rule with // is an absolute path.
+permission_settings() {
+  if [ "$1" = ask ]; then
+    printf '{"permissions":{"defaultMode":"manual","ask":["Bash","Bash(*)"]}}\n'
+  else
+    printf '{"permissions":{"defaultMode":"manual","allow":["Bash(sleep 6)","Read(/%s)"]}}\n' "$(log_of "$1")"
+  fi
+}
+
+# permission_args <session>: the arguments of Claude Code, in PERMISSION_ARGS.
+# The type and hold sessions do not load the user settings, so an allow rule
+# of the user does not make the list wider.
+permission_args() {
+  PERMISSION_ARGS=(--permission-mode manual --settings "$WORK/$1-settings.json")
+  [ "$1" = ask ] || PERMISSION_ARGS+=(--setting-sources project)
+}
+
+# A question with a numbered menu in a session that expects none.
+unexpected_dialog() {
+  [ "$1" != ask ] && dialog_shows "$1" && screen "$1" | grep -Eq '^[ │]*❯ *[0-9]+\. '
+}
+
+# dialog_text <session>: the text of the dialog, from its top rule to its question.
+dialog_text() {
+  screen "$1" | awk '
+    index($0, "────────") { text = ""; next }
+    { text = text " " $0 }
+    /Do you want to|Esc to cancel|[Ee]nter to confirm/ { print text; exit }' |
+    tr -s ' ' | sed -e "s|$WORK|<scratch>|g" -e 's/^ //' | cut -c 1-300
+}
+
+# refuse_dialog <session>: when an unexpected dialog shows, name it in WHY and
+# press Escape (no), so that the next case can run. Fails when none shows.
+refuse_dialog() {
+  unexpected_dialog "$1" || return 1
+  WHY="an unexpected permission dialog showed in the $1 session: $(dialog_text "$1")${WHY:+ (also: $WHY)}"
+  tmux -L "$SOCKET" send-keys -t "$1" Escape
+}
+
+# settle <session>: wait until the session is idle in two reads, or a dialog
+# shows, or 120 s are over (then the idle check of the next case fails).
+settle() {
+  local idle=0 end=$(($(date +%s) + 120))
+  while [ "$idle" -lt 2 ] && [ "$(date +%s)" -lt "$end" ]; do
+    unexpected_dialog "$1" && return 0
+    if is_idle "$1"; then idle=$((idle + 1)); else idle=0; fi
+    sleep 1
+  done
+}
+
+# --- the parts of the cases ------------------------------------------------------
+
 # A turn of several short commands: about 25 s of work with output.
 TURN="Use the Bash tool four times, one call for each command: sleep 6, sleep 6, sleep 6, sleep 6. Then reply with the word DONE."
 OK="Reply with the word OK."
+
+transcripts() { cat "$CLAUDE_DIR"/projects/*"$RUN_ID$1"/*.jsonl 2>/dev/null; }
+# A line of the user, or a line that Claude Code queued during a turn.
+transcript_has() { transcripts "$1" | grep -F -- "$2" | grep -Eq '"type":"(user|queue-operation)"'; }
+queued_has() { transcripts "$1" | grep -F -- "$2" | grep -q '"type":"queue-operation"'; }
+transcript_count() { transcripts "$1" | grep -F -- "$2" | grep -Ec '"type":"(user|queue-operation)"'; }
 
 # The direct message is typed, gets its Enter, and is in the transcript.
 delivered() {
@@ -38,6 +101,13 @@ start_turn() {
   wait_for 30 typed_has "$session" "$t" || { WHY="the line that starts the turn was not typed"; return 1; }
   wait_for 60 is_busy "$session" || { WHY="the turn did not start"; return 1; }
   sleep 4
+}
+
+# tool_pid <session>: the process of the tool, a child of coor wrap.
+tool_pid() {
+  local wrap
+  wrap="$(tmux -L "$SOCKET" display-message -p -t "$1" '#{pane_pid}')" || return 1
+  pgrep -P "$wrap" | head -n 1
 }
 
 # The tool gets SIGSTOP (a stall of the host). The script started the tool.

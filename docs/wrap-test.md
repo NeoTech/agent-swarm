@@ -31,9 +31,11 @@ scripts/wrap-live-test.sh --list                    # the case names
 ```
 
 It needs `bash`, `tmux`, `script(1)`, `cargo` and `claude` with a login.
-The first `--dangerously-skip-permissions` session on a machine shows a
-warning that a person must accept once by hand. The script does not accept
-it: it stops with exit 2 and names the warning.
+
+The script never starts Claude Code in a mode that skips the permission
+questions (#583). It never accepts the warning of that mode, and it writes
+no setting for it. If a session shows the warning or runs in that mode, the
+script stops with exit 2.
 
 Exit status: 0 when each case passed, 1 when a case failed, 2 when the run
 could not start (a missing tool, no login, a build that failed, a broker
@@ -57,9 +59,31 @@ that did not start).
 
 | Session | Settings |
 | --- | --- |
-| `type` | `direct_from = ["gh-1.boss"]`, the default `when_busy`, `--dangerously-skip-permissions` |
-| `hold` | `direct_from = ["gh-1.boss"]`, `when_busy = "hold"`, `--dangerously-skip-permissions` |
+| `type` | `direct_from = ["gh-1.boss"]`, the default `when_busy`, `--permission-mode manual` with a short allow list |
+| `hold` | `direct_from = ["gh-1.boss"]`, `when_busy = "hold"`, `--permission-mode manual` with a short allow list |
 | `ask` | `direct_from = ["gh-1.boss"]`, `--permission-mode manual` with Bash permission questions |
+
+### Permissions
+
+Each session gets a settings file in the scratch folder. For `type` and
+`hold`, the file allows only what the cases make the model do:
+
+| Rule | Why |
+| --- | --- |
+| `Bash(sleep 6)` | The turn of `direct-in-turn`, `nudge-in-turn` and `when-busy-hold` runs this command four times. |
+| `Read(//<home>/wrap/monitor.log)` | The nudge line asks the agent to read this file. It is outside the work folder. |
+
+These two sessions also start with `--setting-sources project`. Claude Code
+then does not load the user settings, so an allow rule of the user does not
+make the list wider. A login that comes from the user settings (for example
+`apiKeyHelper`) does not work in these sessions.
+
+Claude Code runs some read-only commands with no question in each mode. Each
+other command opens a permission dialog. No case of `type` and `hold`
+expects a dialog: the case fails, and its `FAIL` line has the text of the
+dialog. The script waits for the end of the turn before it records a case,
+so the `FAIL` is on the case that caused the dialog. Then the script presses
+Escape, which refuses the command, and the next case runs.
 
 The script signals only the processes that it started: `SIGSTOP` and
 `SIGCONT` to the tool under its own `coor wrap`, `/exit` to each live

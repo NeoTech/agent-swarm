@@ -11,7 +11,8 @@
 #   --list           print the case names and exit
 # Needs: bash, tmux, script(1), cargo, and a Claude Code login. It uses tokens.
 # It starts its own tmux server (-L coor-wrap-live-<pid>), never the default server,
-# and it signals only the processes that it started.
+# and it signals only the processes that it started. Each session asks for
+# permissions: the script never uses a mode that skips the questions (#583).
 # Exit status: 0 each case passed, 1 a case failed, 2 the run could not start.
 
 set -u
@@ -38,7 +39,7 @@ type:stop-70s-second-line type:nudge-in-turn type:direct-old type:not-direct-sen
 type:broadcast-no-nudge type:monitor-end ask:permission-dialog hold:when-busy-hold"
 
 usage() {
-  sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -195,7 +196,7 @@ start_session() {
 }
 
 # ready <session>: the input field shows. The script selects yes in the folder trust
-# question. It does not accept the warning of --dangerously-skip-permissions (a person does).
+# question. It never accepts the warning of the bypass mode, and it does not run in that mode.
 ready() {
   local name="$1" end=$(($(date +%s) + 120)) text
   while [ "$(date +%s)" -lt "$end" ]; do
@@ -203,7 +204,7 @@ ready() {
     case "$text" in
       *"Yes, I accept"*)
         screen "$name" >"$WORK/$name-start.txt"
-        echo "wrap-live-test: accept the --dangerously-skip-permissions warning once by hand, then run again" >&2
+        echo "wrap-live-test: Claude Code shows the warning of the bypass mode; this script never accepts it" >&2
         return 1
         ;;
       *"trust the files"* | *"trust this folder"*)
@@ -217,6 +218,10 @@ ready() {
     esac
     if field_shows "$name" && ! dialog_shows "$name"; then
       sleep 3
+      if screen "$name" | grep -qi 'bypass permissions on'; then
+        echo "wrap-live-test: the $name session runs in the bypass mode; the script stops" >&2
+        return 1
+      fi
       return 0
     fi
     sleep 1
@@ -224,13 +229,6 @@ ready() {
   screen "$name" >"$WORK/$name-start.txt"
   echo "wrap-live-test: the $name session showed no input field in 120 s (no login?)" >&2
   return 1
-}
-
-# tool_pid <session>: the process of the tool, a child of coor wrap.
-tool_pid() {
-  local wrap
-  wrap="$(tmux -L "$SOCKET" display-message -p -t "$1" '#{pane_pid}')" || return 1
-  pgrep -P "$wrap" | head -n 1
 }
 
 # --- evidence ------------------------------------------------------------------
@@ -249,12 +247,6 @@ typed_nudge() { typed_has "$1" '[coor nudge]'; }
 no_enter() { window "$1" | grep -q '^coor wrap: no Enter'; }
 # The number of the first window line that has the text.
 line_of() { window "$1" | grep -nF -- "$2" | head -n 1 | cut -d: -f1; }
-
-transcripts() { cat "$CLAUDE_DIR"/projects/*"$RUN_ID$1"/*.jsonl 2>/dev/null; }
-# A line of the user, or a line that Claude Code queued during a turn.
-transcript_has() { transcripts "$1" | grep -F -- "$2" | grep -Eq '"type":"(user|queue-operation)"'; }
-queued_has() { transcripts "$1" | grep -F -- "$2" | grep -q '"type":"queue-operation"'; }
-transcript_count() { transcripts "$1" | grep -F -- "$2" | grep -Ec '"type":"(user|queue-operation)"'; }
 
 # The first line of the wrap log that tells the failure.
 first_line() {
@@ -275,7 +267,7 @@ record() {
 }
 
 run_case() {
-  local session="$1" name="$2" fn
+  local session="$1" name="$2" fn status
   fn="case_$(echo "$name" | tr - _)"
   if [ -n "$ONLY" ]; then
     case " $ONLY " in *" $name "*) ;; *) return 0 ;; esac
@@ -284,22 +276,30 @@ run_case() {
   # A case starts only on an idle session: no idle field in 180 s is a FAIL
   # of this case, and the case does not run (#489 review).
   if ! wait_for 180 is_idle "$session"; then
+    WHY="the $session session was not idle in 180 s"
+    refuse_dialog "$session"
     FAILED=$((FAILED + 1))
-    record "FAIL $name: the $session session was not idle in 180 s | log: $(first_line "$session")"
+    record "FAIL $name: $WHY | log: $(first_line "$session")"
     return 0
   fi
   mark "$session"
   WHY=""
-  if "$fn" "$session"; then
+  "$fn" "$session"
+  status=$?
+  if [ -n "$STOPPED_PID" ]; then
+    kill -CONT "$STOPPED_PID" 2>/dev/null
+    STOPPED_PID=""
+  fi
+  # A question can come after the last check of the case: wait for the end of
+  # the turn, so that the case that caused the question gets the FAIL.
+  settle "$session"
+  refuse_dialog "$session" && status=1
+  if [ "$status" -eq 0 ]; then
     PASSED=$((PASSED + 1))
     record "PASS $name"
   else
     FAILED=$((FAILED + 1))
     record "FAIL $name: ${WHY:-failed} | log: $(first_line "$session")"
-  fi
-  if [ -n "$STOPPED_PID" ]; then
-    kill -CONT "$STOPPED_PID" 2>/dev/null
-    STOPPED_PID=""
   fi
 }
 
@@ -338,12 +338,9 @@ needed() {
 }
 for session in type hold ask; do
   needed "$session" || continue
-  if [ "$session" = ask ]; then
-    printf '{"permissions":{"defaultMode":"manual","ask":["Bash","Bash(*)"]}}\n' >"$WORK/ask-settings.json"
-    start_session ask --permission-mode manual --settings "$WORK/ask-settings.json" || die "the ask session did not start"
-  else
-    start_session "$session" --dangerously-skip-permissions || die "the $session session did not start"
-  fi
+  permission_settings "$session" >"$WORK/$session-settings.json" || die "no settings file for the $session session"
+  permission_args "$session"
+  start_session "$session" "${PERMISSION_ARGS[@]}" || die "the $session session did not start"
 done
 for session in type hold ask; do
   needed "$session" || continue
@@ -357,6 +354,8 @@ stop_sessions() {
   for s in type hold ask; do
     tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null || continue
     is_idle "$s" || { tmux -L "$SOCKET" send-keys -t "$s" Escape 2>/dev/null; wait_for 10 is_idle "$s" >/dev/null 2>&1; }
+    # An Enter on an open question would accept it: the end of the server ends this session.
+    dialog_shows "$s" && continue
     tmux -L "$SOCKET" send-keys -t "$s" C-u 2>/dev/null
     tmux -L "$SOCKET" send-keys -t "$s" -l /exit 2>/dev/null
     sleep 1

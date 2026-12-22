@@ -90,6 +90,7 @@ test("run_case records FAIL and skips the case when the session is not idle", ()
     "wait_for() { return 1; }",
     "mark() { :; }",
     'first_line() { echo "(stub line)"; }',
+    "refuse_dialog() { return 1; }",
     "case_idle_nudge() { RAN=1; return 0; }",
     fn("record"),
     fn("run_case"),
@@ -158,7 +159,7 @@ test("start_session runs coor wrap in a clean environment", () => {
       extractFn(text, "start_session"),
       "attach_client() { :; }",
       'tmux() { while [ $# -gt 0 ]; do case "$1" in -c) shift 2 ;; -L|-f|-s|-x|-y) shift 2 ;; new-session|-d) shift ;; *) break ;; esac; done; "$@"; }',
-      "start_session type --dangerously-skip-permissions",
+      "start_session type --permission-mode manual",
     ].join("\n");
     const out = spawnSync("bash", ["-c", probe], {
       encoding: "utf8",
@@ -197,10 +198,95 @@ test("start_session runs coor wrap in a clean environment", () => {
 });
 
 test("ask session forces manual permission prompts for Bash", () => {
+  const [settings, args] = permissionsOf("ask");
+  assert.deepEqual(settings, { permissions: { defaultMode: "manual", ask: ["Bash", "Bash(*)"] } });
+  assert.deepEqual(args, ["--permission-mode", "manual", "--settings", "/s/ask-settings.json"]);
+});
+
+// The settings file and the arguments that the script makes for a session.
+function permissionsOf(session) {
+  const cases = readFileSync(casesFile, "utf8");
+  const probe = [
+    "WORK=/s",
+    'log_of() { echo "/s/$1/monitor.log"; }',
+    extractFn(cases, "permission_settings"),
+    extractFn(cases, "permission_args"),
+    `permission_settings ${session}`,
+    `permission_args ${session}`,
+    'printf "%s\\n" "${PERMISSION_ARGS[@]}"',
+  ].join("\n");
+  const out = spawnSync("bash", ["-c", probe], { encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  const [json, ...args] = out.stdout.trim().split("\n");
+  return [JSON.parse(json), args];
+}
+
+test("type and hold run in the manual mode and allow only the exact commands of the cases (#583)", () => {
+  for (const session of ["type", "hold"]) {
+    const [settings, args] = permissionsOf(session);
+    assert.deepEqual(settings, {
+      permissions: {
+        defaultMode: "manual",
+        allow: ["Bash(sleep 6)", `Read(//s/${session}/monitor.log)`],
+      },
+    });
+    assert.deepEqual(args, [
+      "--permission-mode", "manual", "--settings", `/s/${session}-settings.json`, "--setting-sources", "project",
+    ]);
+  }
+});
+
+test("no file of the live test names a flag or a setting that skips the permission questions (#583)", () => {
+  for (const file of [script, casesFile, doc]) {
+    assert.doesNotMatch(
+      readFileSync(file, "utf8"),
+      /dangerously-skip-permissions|bypassPermissions|skipDangerousModePermissionPrompt|dontAsk|acceptEdits/,
+      file,
+    );
+  }
+});
+
+// run_case with a case that passes, on a session with the given screen.
+function runCaseOn(session, screenText) {
   const text = readFileSync(script, "utf8");
-  assert.match(text, /--permission-mode\s+manual/);
-  assert.match(text, /--settings\s+/);
-  assert.match(text, /"ask":\s*\["Bash"/);
+  const cases = readFileSync(casesFile, "utf8");
+  const probe = [
+    'ONLY=""; RESULTS=""; PASSED=0; FAILED=0; STOPPED_PID=""; WORK=/s; SOCKET=x; WHY=""',
+    "wait_for() { return 0; }",
+    "mark() { :; }",
+    "sleep() { :; }",
+    'first_line() { echo "(stub line)"; }',
+    'screen() { printf "%s\\n" "$SCREEN"; }',
+    'tmux() { echo "KEY:${!#}"; }',
+    "case_idle_nudge() { return 0; }",
+    ...["field_shows", "is_busy", "dialog_shows", "is_idle", "record", "run_case"].map((n) => extractFn(text, n)),
+    ...["unexpected_dialog", "dialog_text", "refuse_dialog", "settle"].map((n) => extractFn(cases, n)),
+    `run_case ${session} idle-nudge 2>/dev/null`,
+    'printf "%s|%s\\n%s" "$PASSED" "$FAILED" "$RESULTS"',
+  ].join("\n");
+  const out = spawnSync("bash", ["-c", probe], { encoding: "utf8", env: { ...process.env, SCREEN: screenText } });
+  assert.equal(out.status, 0, out.stderr);
+  return out.stdout;
+}
+
+test("an unexpected permission dialog fails the case, names the dialog and gets Escape (#583)", () => {
+  const dialog = [
+    "❯ an old line of the user",
+    "────────────────────────────────",
+    " Bash command",
+    "   tail -n 5 /s/monitor.log",
+    " Do you want to proceed?",
+    " ❯ 1. Yes",
+    "   2. No",
+    " Esc to cancel",
+  ].join("\n");
+  assert.equal(
+    runCaseOn("type", dialog),
+    "KEY:Escape\n0|1\nFAIL idle-nudge: an unexpected permission dialog showed in the type session: " +
+      "Bash command tail -n 5 <scratch>/monitor.log Do you want to proceed? | log: (stub line)\n",
+  );
+  // An idle session: no key and a PASS.
+  assert.equal(runCaseOn("type", "❯ "), "1|0\nPASS idle-nudge\n");
 });
 
 test("stop_sessions sends normal exit before report and wrap_exit_report reads counts", () => {
