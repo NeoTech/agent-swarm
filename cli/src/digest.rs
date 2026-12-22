@@ -148,6 +148,10 @@ pub fn run_env(
         return digest_help::run(&parsed, gh, now, env);
     }
     let (rules, source) = load_rules(&parsed, gh)?;
+    if parsed.riders {
+        let (author, label) = (parsed.author.as_deref(), source.label());
+        return crate::digest_riders::run_with(&parsed.repo, author, &rules, &label, gh, now);
+    }
     let (entries, with_word, mut notes) = collect(&parsed.repo, &rules, gh)?;
     if source != RulesSource::BuiltIn && parsed.repo.eq_ignore_ascii_case(DEFAULT_REPO) {
         let dropped = digest_rules::dropped_holds(&rules, &digest_rules::camcraft()?);

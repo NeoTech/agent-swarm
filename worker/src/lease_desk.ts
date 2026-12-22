@@ -273,6 +273,7 @@ export class LeaseDesk {
    * agent (null: it has not). The message names the two agents and the
    * reason. A role that needs a reason and gives none releases nothing.
    * `reason`: why the holder releases its own lease (issue #264), or null. An old client sends none.
+   * `leaseId`: the lease that the caller means, or null for "the live lease of the key" (#566).
    */
   release(
     channel: string,
@@ -282,6 +283,7 @@ export class LeaseDesk {
     force: ForcedRelease | null = null,
     by?: { actor: string; reason: string | null },
     reason: string | null = null,
+    leaseId: string | null = null,
   ): DeskAnswer {
     // `by`: the bridge ends the lease of its `github:<login>` holder (NeoTech/agent-swarm#202). `caller` is that holder.
     const from = by?.actor ?? caller;
@@ -293,11 +295,16 @@ export class LeaseDesk {
         caller,
         now,
         force === null ? false : force.needsReason && force.reason === null ? "needs_reason" : true,
+        leaseId,
       );
       this.writeExpired(write, outcome.expired);
       if (outcome.status === "needs_reason") {
         const text = `${outcome.lease.holder} holds ${key}: a forced release by a coordinator needs a reason ("?reason=<text>")`;
         return { status: 400, body: refusal("bad_request", text, outcome.lease) };
+      }
+      if (outcome.status === "changed") {
+        const text = `the lease of ${key} is not the one of the lease_id: ${outcome.lease.holder} holds a different one, and it stays`;
+        return { status: 409, body: refusal("lease_changed", text, outcome.lease) };
       }
       if (outcome.status === "not_found") {
         return { status: 404, body: refusal("not_found", `no live lease has the key ${key}`) };

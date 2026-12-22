@@ -21,7 +21,7 @@ use crate::digest_help_render::{merge_lease_json, render_text, to_json};
 use crate::digest_rules::DigestRules;
 use crate::error::{one_line, CoorError};
 use crate::http::Client;
-use crate::lease_key::percent_encode;
+use crate::lease_key::LeaseKey;
 use crate::settings;
 
 /// Retry budget for broker lease calls, matching `coor next` / `coor lease`.
@@ -281,7 +281,8 @@ pub(crate) fn take_repo(parsed: &DigestArgs, channel: &str) -> Result<String, Co
 pub(crate) trait LeaseBroker {
     fn leases(&self) -> Result<Value, CoorError>;
     fn take(&self, payload: &Value) -> Result<Value, CoorError>;
-    fn release(&self, key: &str) -> Result<Value, CoorError>;
+    /// Release the lease of `key` only while its id is `lease_id` (#566).
+    fn release(&self, key: &str, lease_id: &str) -> Result<Value, CoorError>;
 }
 
 impl LeaseBroker for Client {
@@ -291,9 +292,9 @@ impl LeaseBroker for Client {
     fn take(&self, payload: &Value) -> Result<Value, CoorError> {
         with_retries(|| self.post_json("leases", payload))
     }
-    fn release(&self, key: &str) -> Result<Value, CoorError> {
-        let tail = format!("leases/{}", percent_encode(key));
-        with_retries(|| self.delete_json(&tail))
+    fn release(&self, key: &str, lease_id: &str) -> Result<Value, CoorError> {
+        let key = LeaseKey::parse(key).map_err(CoorError::Protocol)?;
+        with_retries(|| crate::lease_release::delete(self, &key, lease_id, None))
     }
 }
 

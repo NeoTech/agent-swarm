@@ -574,15 +574,37 @@ held the lease, and the body names the two and the reason. The broker log
 has one audit line for each forced release (`docs/permissions.md`,
 section 5).
 
-The reason is the one query value of the release:
-`DELETE .../leases/<key>?reason=<text>`. It is one line of 1 to 200
+The release takes at most two query values, `reason` and `lease_id`, each one
+time. A different parameter gets `400`, `bad_request`.
+
+**Reason.** `DELETE .../leases/<key>?reason=<text>`. It is one line of 1 to 200
 characters, URL-encoded. A `coordinator` must give it: a forced release with
 no reason gets `400`, `bad_request`, and the lease stays. An `admin` can
 give it. The holder can also give it for its own release (#264), for
 example `?reason=needs%20a%20person`. The `lease` message of a release with a
 reason has `reason` in the lease object, and its body ends with the
 reason in parentheses. A release without a reason has no `reason` field, as before.
-The release takes no other query parameter.
+
+**Exact release** (#566). `DELETE .../leases/<key>?lease_id=<id>` ends only
+the lease that has this `lease_id` (1 to 100 characters of `A-Z a-z 0-9 _ -`).
+The broker compares the id and deletes the lease in one transaction. If the
+live lease of the key has a different id, the broker deletes nothing, writes
+no message and answers `409`, `lease_changed`, with the live lease in `lease`.
+This check comes before the check of the holder, and it is the same for each
+role, also for an `admin`. If no live lease has the key, the answer is `404`,
+`not_found`, as before. Thus a client can send a release again after a lost
+answer, and it never ends the lease that a different agent took in the
+meantime. A release with no `lease_id` ends the live lease of the key, as
+before. During a deployment the channel can run an older version that does not
+know `lease_id`. Then the broker releases nothing and answers `503`,
+`unavailable`: the client sends the release again.
+
+`coor` sends the `lease_id` when it cleans up leases that it took or read
+itself: `coor digest --help-wanted --take`, `coor agent run`, `coor job run`
+and `coor monitor --release-on-hold`. A broker of an older version refuses
+the parameter (`400`). Then `coor` reads the leases again and releases by key
+only if the lease is still live. `coor lease release <key>` sends no id: it
+means the key.
 
 **Churn** (#264). The broker records each released hold of a key: the
 holder, the take time, the release time and the reason. It keeps a record
@@ -756,6 +778,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
 | 409 | `token_limit` | the agent or the channel has too many live tokens; a suspended console session counts |
+| 409 | `lease_changed` | release with a `lease_id` that is not that of the live lease of the key |
 | 409 | `lease_differs` | the caller holds the key with a different kind, module list or review lock `pr` |
 | 409 | `no_candidate` | the dispatcher: each candidate has a lease or is in a full lane |
 | 409 | `lease_limit` | the agent holds as many leases as its token permits |
@@ -764,7 +787,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 429 | `rate_limited` | too many public health checks, messages, or open streams |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
-| 503 | `unavailable` | the health check could not read the Durable Object |
+| 503 | `unavailable` | the health check could not read the Durable Object, or an exact release (section 7) came to a channel of an older version |
 
 ## 12. Versioning
 

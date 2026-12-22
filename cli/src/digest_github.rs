@@ -6,14 +6,15 @@ use serde_json::Value;
 
 use crate::digest::{bad, words, Gh};
 use crate::digest_eval::{self, Ci, DiffCheck, Entry, Note, Pr};
+pub(crate) use crate::digest_issue_labels::{read_issue_labels, read_issue_labels_unread};
 use crate::digest_rules::DigestRules;
 use crate::error::CoorError;
 use crate::pick_issue::parse_time;
 
 /// The limit of each list. A list of this size can be cut.
-const LIST_LIMIT: usize = 1000;
+pub(crate) const LIST_LIMIT: usize = 1000;
 /// gh gives at most this many files for each PR; then the name list is read.
-const FILES_LIMIT: usize = 100;
+pub(crate) const FILES_LIMIT: usize = 100;
 /// GitHub calls at the same time.
 const PARALLEL: usize = 8;
 
@@ -77,7 +78,7 @@ pub(crate) fn ci_state(rollup: &Value) -> Ci {
     }
 }
 
-fn names(list: &Value, key: &str) -> Vec<String> {
+pub(crate) fn names(list: &Value, key: &str) -> Vec<String> {
     list.as_array()
         .map(|items| {
             items
@@ -223,63 +224,15 @@ pub(crate) fn read_notes(repo: &str, number: u64, gh: Gh<'_>) -> Result<Vec<Note
     Ok(notes)
 }
 
-/// The labels of the open issues, and of each issue that a PR links and the
-/// open list does not hold (a closed issue). An issue that cannot be read
-/// counts as P1: in doubt, it waits.
-pub(crate) fn read_issue_labels(
-    repo: &str,
-    prs: &[Pr],
-    rules: &DigestRules,
-    gh: Gh<'_>,
-    notes: &mut Vec<String>,
-) -> Result<HashMap<u64, Vec<String>>, CoorError> {
-    let limit = LIST_LIMIT.to_string();
-    let list = words(&[
-        "issue",
-        "list",
-        "--repo",
-        repo,
-        "--state",
-        "open",
-        "--limit",
-        &limit,
-        "--json",
-        "number,labels",
-    ]);
-    let issue_list: Vec<Value> =
-        serde_json::from_str(&gh(&list)?).map_err(|_| bad("no issue list"))?;
-    if issue_list.len() >= LIST_LIMIT {
-        notes.push(format!(
-            "GitHub gave {LIST_LIMIT} open issues, the limit; each other linked issue is read one by one"
-        ));
-    }
-    let mut labels: HashMap<u64, Vec<String>> = issue_list
-        .iter()
-        .filter_map(|i| Some((i["number"].as_u64()?, names(&i["labels"], "name"))))
-        .collect();
-    let mut missing: Vec<u64> = prs
-        .iter()
-        .flat_map(|pr| pr.linked.iter().copied())
-        .filter(|n| !labels.contains_key(n))
-        .collect();
-    missing.sort_unstable();
-    missing.dedup();
-    let read = parallel(&missing, |n| {
-        let number = n.to_string();
-        let view = words(&["issue", "view", &number, "--repo", repo, "--json", "labels"]);
-        let text = gh(&view).ok()?;
-        let item: Value = serde_json::from_str(&text).ok()?;
-        Some(names(&item["labels"], "name"))
-    });
-    let p1 = rules.p1.clone().unwrap_or_default();
-    for (n, found) in missing.into_iter().zip(read) {
-        let found = found.flatten().unwrap_or_else(|| {
-            notes.push(format!("issue #{n} could not be read; it counts as {p1}"));
-            vec![p1.clone()]
-        });
-        labels.insert(n, found);
-    }
-    Ok(labels)
+/// The accounts with push access.
+pub(crate) fn read_collaborators(repo: &str, gh: Gh<'_>) -> Result<Vec<String>, CoorError> {
+    let path = format!("repos/{repo}/collaborators");
+    let jq = ".[] | select(.permissions.push) | .login";
+    Ok(gh(&words(&["api", "--paginate", &path, "--jq", jq]))?
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect())
 }
 
 /// Read the open, non-draft PRs of a repository. Drafts still count against
@@ -301,19 +254,6 @@ pub(crate) fn list_open_prs(
         ));
     }
     Ok(listed.into_iter().filter(|p| !p.draft).collect())
-}
-
-/// Collaborator logins with push access.
-pub(crate) fn read_collaborators(repo: &str, gh: Gh<'_>) -> Result<Vec<String>, CoorError> {
-    let collab_path = format!("repos/{repo}/collaborators");
-    let jq = ".[] | select(.permissions.push) | .login";
-    Ok(
-        gh(&words(&["api", "--paginate", &collab_path, "--jq", jq]))?
-            .lines()
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty())
-            .collect(),
-    )
 }
 
 /// Fill in file lists that exceeded GitHub's 100-file preview cap.

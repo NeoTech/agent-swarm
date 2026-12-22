@@ -307,7 +307,7 @@ impl HoldRelease {
                 break;
             }
             let key = &lease.key;
-            match lease_release::release(client, key, reason) {
+            match lease_release::release(client, lease, reason) {
                 Ok(()) => {
                     self.unreported += 1;
                     notes.push(format!("released the lease {key}: {label}, no session"));
