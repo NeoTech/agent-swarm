@@ -1,0 +1,269 @@
+//! Command-line options of `coor digest` (NeoTech/agent-swarm#351, #421, #529): digest rules, `--mine` watch mode, and `--help-wanted` discovery/lease mode.
+
+use crate::args::{no_value, settings_option, unknown, Word, Words};
+use crate::channel::Channel;
+use crate::digest::is_login;
+use crate::digest_help_eval::HelpKind;
+use crate::error::CoorError;
+use crate::settings::Overrides;
+
+/// The default repository: the first customer.
+pub const DEFAULT_REPO: &str = "NeoTech/Camcraft";
+
+pub const USAGE: &str = "\
+Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
+       coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
+       coor digest --help-wanted [--kind <review|audit|takeover>] [--idle-min <h>]
+                   [--idle-max <h>] [--agent <id>] [--account <login>]
+                   [--repo <owner/repo>] [--rules <file>]
+                   [--json [--jq <expression>] | --take [settings]]
+
+List each open PR that waits for the maintainer's word, REVIEWED PRs first,
+then by priority and age. For each PR: the reasons that it waits, the full
+head, the counted reviews at that head, the merge and CI state, his word for
+the head when it is not a merge decision, a REVIEWED mark, and the
+Maintainer: line, prefilled with the PR and the head. REVIEWED means: the
+counted reviews at the head, no open change request or finding, MERGEABLE,
+no block label, no failed or pending check. It does not read the author's
+quick gate, the label events or the review level rows, and it is not a
+merge check. The command changes no label and approves nothing.
+
+  --repo <owner/repo>  the GitHub repository (default: NeoTech/Camcraft)
+  --rules <file>       the wait rules (default: .coor/digest.toml of the
+                       repository, else the built-in Camcraft profile)
+  --post <issue>       also write the digest as one comment on this issue;
+                       a repeat run edits the same comment
+
+--mine lists what changed on the open PRs of one author since the last run
+(the first run: the last 24 hours), one line for each change, newest first:
+reviews, comments, labels, commits, a conflict with the base branch, the
+checks that completed, merged and closed PRs. It writes nothing on GitHub.
+The time of the run is stored in the settings folder (digest-mine.json).
+
+  --mine               the PRs of the login of the GitHub CLI
+  --author <login>     the PRs of this login (implies --mine)
+  --home <folder>      the settings folder of the agent (default: COOR_HOME,
+                       then ~/.coor)
+
+The data comes from the GitHub CLI (`gh`, or the program in COOR_GH) with its
+own login.
+
+--help-wanted lists open, non-draft PRs of other authors that need help, by
+priority and age: an audit of a counted review, a first counted review, or a
+takeover when conflicting or carrying a rework label and idle between N and
+M hours (default N: rules takeover_idle_min_hours or 1h).
+
+  --help-wanted      list PRs of other authors needing review, audit or takeover
+  --kind <kinds>     filter by review, audit or takeover (comma-separated)
+  --idle-min <h>     minimum idle hours N for takeover candidates
+  --idle-max <h>     maximum idle hours M for takeover candidates
+  --agent <id>       caller agent id (skip own PRs and own reviews to audit)
+  --account <login>  caller GitHub login (skip own unlabelled PRs/reviews)
+  --json             print JSON candidates instead of text
+  --jq <expression>  filter --json output (implies --json; refused with --take)
+  --take             take `file:pr/<N>` on the top free candidate (exit 5: none)
+";
+
+/// The parsed options of `coor digest`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DigestArgs {
+    pub repo: String,
+    pub repo_explicit: bool,
+    pub rules: Option<String>,
+    pub post: Option<u64>,
+    /// `--mine` or `--author` (#421): the changes on the PRs of one author.
+    pub mine: bool,
+    /// `--author <login>`; `None` with `--mine` means the login of `gh`.
+    pub author: Option<String>,
+    /// `--home <folder>`: the settings folder that stores the last run.
+    pub home: Option<String>,
+    /// `--help-wanted` (#529): PRs of other authors needing review, audit or takeover.
+    pub help_wanted: bool,
+    pub take: bool,
+    pub kinds: Vec<HelpKind>,
+    pub idle_min_hours: Option<u32>,
+    pub idle_max_hours: Option<u32>,
+    pub agent: Option<String>,
+    pub account: Option<String>,
+    pub json: bool,
+    pub jq: Option<String>,
+    pub overrides: Overrides,
+    pub help: bool,
+}
+
+fn parse_hours(name: &str, value: &str) -> Result<u32, CoorError> {
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|h| *h <= 87_600)
+        .ok_or_else(|| CoorError::Usage(format!("--{name} needs hours from 0 to 87600")))
+}
+
+/// Parse the words after `coor digest`.
+pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
+    let mut parsed = DigestArgs {
+        repo: DEFAULT_REPO.into(),
+        repo_explicit: false,
+        rules: None,
+        post: None,
+        mine: false,
+        author: None,
+        home: None,
+        help_wanted: false,
+        take: false,
+        kinds: Vec::new(),
+        idle_min_hours: None,
+        idle_max_hours: None,
+        agent: None,
+        account: None,
+        json: false,
+        jq: None,
+        overrides: Overrides::default(),
+        help: false,
+    };
+    let mut seen: Vec<String> = Vec::new();
+    let mut words = Words::new(args);
+    while let Some(word) = words.next() {
+        let (name, inline) = match word {
+            Word::Plain(_) => return Err(CoorError::Usage("digest takes no word".into())),
+            Word::Option(name, inline) => (name, inline),
+        };
+        if seen.contains(&name) {
+            return Err(CoorError::Usage(format!("repeated option --{name}")));
+        }
+        seen.push(name.clone());
+        match name.as_str() {
+            "help" => {
+                no_value(&name, &inline)?;
+                parsed.help = true;
+            }
+            "repo" => {
+                parsed.repo = Channel::option(&name, &words.value(&name, inline)?)?
+                    .as_str()
+                    .to_string();
+                parsed.repo_explicit = true;
+            }
+            "rules" => parsed.rules = Some(words.value(&name, inline)?),
+            "post" => {
+                let value = words.value(&name, inline)?;
+                let issue = value.trim_start_matches('#').parse::<u64>().ok();
+                parsed.post = Some(
+                    issue
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| CoorError::Usage("--post needs an issue number".into()))?,
+                );
+            }
+            "mine" => {
+                no_value(&name, &inline)?;
+                parsed.mine = true;
+            }
+            "author" => {
+                let login = words.value(&name, inline)?;
+                if !is_login(&login) {
+                    return Err(CoorError::Usage("--author needs a GitHub login".into()));
+                }
+                parsed.author = Some(login);
+                parsed.mine = true;
+            }
+            "home" => {
+                let value = words.value(&name, inline)?;
+                parsed.overrides.home = Some(value.clone());
+                parsed.home = Some(value);
+            }
+            "help-wanted" => {
+                no_value(&name, &inline)?;
+                parsed.help_wanted = true;
+            }
+            "take" => {
+                no_value(&name, &inline)?;
+                parsed.take = true;
+            }
+            "kind" => parsed.kinds = HelpKind::parse_list(&words.value(&name, inline)?)?,
+            "idle-min" => {
+                parsed.idle_min_hours = Some(parse_hours(&name, &words.value(&name, inline)?)?)
+            }
+            "idle-max" => {
+                parsed.idle_max_hours = Some(parse_hours(&name, &words.value(&name, inline)?)?)
+            }
+            "agent" => {
+                let id = words.value(&name, inline)?;
+                if !crate::message::is_agent_id(&id) {
+                    return Err(CoorError::Usage("--agent needs an agent id".into()));
+                }
+                parsed.agent = Some(id);
+            }
+            "account" => {
+                let login = words.value(&name, inline)?;
+                if !is_login(&login) {
+                    return Err(CoorError::Usage("--account needs a GitHub login".into()));
+                }
+                parsed.account = Some(login);
+            }
+            "json" => {
+                no_value(&name, &inline)?;
+                parsed.json = true;
+            }
+            "jq" => {
+                crate::jq::option(&mut parsed.jq, &mut words, inline)?;
+                parsed.json = true;
+            }
+            _ => {
+                if !settings_option(&mut parsed.overrides, &mut words, &name, inline)? {
+                    return Err(unknown("digest", &name));
+                }
+            }
+        }
+    }
+    validate_args(&parsed)?;
+    Ok(parsed)
+}
+
+fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
+    if parsed.mine && parsed.help_wanted {
+        return Err(CoorError::Usage(
+            "--mine and --help-wanted cannot be used together".into(),
+        ));
+    }
+    if parsed.mine && (parsed.rules.is_some() || parsed.post.is_some()) {
+        return Err(CoorError::Usage(
+            "--mine and --author take no --rules and no --post".into(),
+        ));
+    }
+    if parsed.help_wanted && parsed.post.is_some() {
+        return Err(CoorError::Usage("--help-wanted takes no --post".into()));
+    }
+    let hw_only = parsed.take
+        || !parsed.kinds.is_empty()
+        || parsed.idle_min_hours.is_some()
+        || parsed.idle_max_hours.is_some()
+        || parsed.agent.is_some()
+        || parsed.account.is_some()
+        || parsed.json
+        || parsed.jq.is_some()
+        || parsed.overrides.worker_url.is_some()
+        || parsed.overrides.channel.is_some()
+        || parsed.overrides.agent_id.is_some();
+    if hw_only && !parsed.help_wanted {
+        return Err(CoorError::Usage(
+            "this option requires --help-wanted; run 'coor digest --help'".into(),
+        ));
+    }
+    if parsed.home.is_some() && !parsed.mine && !parsed.take {
+        return Err(CoorError::Usage(
+            "--home needs --mine, --author or --help-wanted --take".into(),
+        ));
+    }
+    if parsed.take && parsed.jq.is_some() {
+        return Err(CoorError::Usage(
+            "--take takes a lease and refuses --jq".into(),
+        ));
+    }
+    if let (Some(min), Some(max)) = (parsed.idle_min_hours, parsed.idle_max_hours) {
+        if min > max {
+            return Err(CoorError::Usage(format!(
+                "--idle-min ({min}) cannot be greater than --idle-max ({max})"
+            )));
+        }
+    }
+    Ok(())
+}

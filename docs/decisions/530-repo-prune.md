@@ -27,9 +27,12 @@ Status: taken by an agent for issue #530. Not an owner decision.
    `restore` cannot read. The user repairs it or names another with `--log`.
    A write that fails can leave a cut last line (#564). `restore` names that
    line and uses the lines before it. Its branch was not deleted, because the
-   delete comes after the write. `prune` still refuses the log. It does not
-   remove the cut line itself: a second run can write to the same log at the
-   same time, and a shorter file can lose its entry.
+   delete comes after the write. A line is cut only when its text ends too
+   early and all before the end is good. A last line with a wrong value (for
+   example, a tip that is not a commit id) is an error, also with no line
+   end: an older tip must not take its place. `prune` still refuses a cut
+   log. It does not remove the cut line itself: a second run can write to the
+   same log at the same time, and a shorter file can lose its entry.
 7. **Only a fork.** A repository that is not a fork is refused: its branches
    can belong to other people.
 8. **Protected patterns** come from `--protect`, from `[repo_prune] protect`

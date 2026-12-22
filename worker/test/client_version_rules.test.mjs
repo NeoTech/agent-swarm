@@ -1,7 +1,7 @@
 // SemVer validation and storage checks for issue #132, with local SQLite only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ClientVersions, clientVersion, userAgentVersion } from "../dist/client_versions.js";
+import { ClientVersions, clientVersion, pinnedVersion, userAgentVersion } from "../dist/client_versions.js";
 import { storage } from "./support/sqlite.mjs";
 
 test("client versions accept bounded SemVer only", () => {
@@ -20,6 +20,12 @@ test("client versions accept bounded SemVer only", () => {
   ])
     assert.equal(userAgentVersion(value), null);
   assert.equal(clientVersion({ version: "1.2.3" }), null);
+});
+
+test("a version pin is a release only (#532)", () => {
+  for (const good of ["0.1.18", "10.20.30"]) assert.equal(pinnedVersion(good), good);
+  for (const bad of [null, undefined, "", "v0.1.18", "0.1", "0.1.18-dev.1", "0.1.18+abc", "0.1.18\n", "01.2.3", 1])
+    assert.equal(pinnedVersion(bad), null, String(bad));
 });
 
 test("equal client versions cause no storage write and changes persist", () => {

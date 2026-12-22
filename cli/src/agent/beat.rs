@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::env_file::valid_limit;
+use super::run::Loop;
 
 /// The default interval of the beat (`SESSION_BEAT_S` not set).
 pub const DEFAULT: Duration = Duration::from_secs(15 * 60);
@@ -50,6 +51,19 @@ impl Beat {
         }
         self.last = now;
         Some(self.body.clone())
+    }
+}
+
+impl Loop<'_> {
+    /// Send the session status again when its interval passed since the last send (#357).
+    pub fn beat_session(&mut self) {
+        if let Some(body) = self
+            .session_beat
+            .as_mut()
+            .and_then(|b| b.due(Instant::now()))
+        {
+            self.set_status(body);
+        }
     }
 }
 

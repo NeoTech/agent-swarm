@@ -116,6 +116,15 @@ pub fn mark(client: Option<&str>, target: Option<&str>) -> Mark {
     }
 }
 
+/// The text for an agent that its `pinned_version` holds back (#532): the pin is older than the
+/// target. `None`: no pin, or a pin that lets the update through. The web console has the same rule.
+pub fn held(pin: Option<&str>, target: Option<&str>) -> Option<String> {
+    let pin = pin.filter(|pin| printable(pin) && !prerelease(pin))?;
+    mark(Some(pin), target)
+        .old()
+        .then(|| format!(" (pinned at v{pin})"))
+}
+
 /// The update target in a `/health` or console `broker` object: `latest_release`, else `version`.
 pub fn target(broker: &serde_json::Value) -> Option<&str> {
     broker["latest_release"]
@@ -175,6 +184,22 @@ mod tests {
         // `-dev` in the build metadata is not a dev build (the web console regex agrees).
         assert_eq!(m(Some("1.2.3+build-dev"), Some("1.2.4")).tone, Tone::Amber);
         assert_eq!(m(Some("0.1.0-dev+abc"), Some("0.2.0")).tone, Tone::Red);
+    }
+
+    #[test]
+    fn only_a_pin_below_the_target_holds_an_agent_back() {
+        let text = held(Some("0.1.18"), Some("0.1.19+abc")).unwrap();
+        assert_eq!(text, " (pinned at v0.1.18)");
+        for (pin, target) in [
+            (None, Some("0.1.19")),
+            (Some("0.1.19"), Some("0.1.19")),
+            (Some("0.2.0"), Some("0.1.19")),
+            (Some("0.1.18"), None),
+            (Some("0.1.18\u{1b}[2J"), Some("0.1.19")),
+            (Some("junk"), Some("0.1.19")),
+        ] {
+            assert_eq!(held(pin, target), None, "{pin:?} {target:?}");
+        }
     }
 
     #[test]

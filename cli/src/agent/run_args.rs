@@ -25,9 +25,11 @@ A missing or bad TOOL_ENV_FILE or FOCUS_FILE refuses the start (exit 2) and
 is a preflight WAIT before each later round. It is never skipped.
 
 These pause the loop (a running session ends normally):
-  the STOP file of the agent folder; HOLD all, HOLD #N of its own work,
-  HOLD <agent id> or FREEZE from a sender (GO / UNFREEZE of the same sender
-  ends it; a HOLD ends after 4 h); DAILY_MAX sessions in this UTC day.
+  the STOP file of the agent folder; the PAUSE file (the same effect, for a
+  tool such as a budget pacer: its first line goes to the status); HOLD all,
+  HOLD #N of its own work, HOLD <agent id> or FREEZE from a sender (GO /
+  UNFREEZE of the same sender ends it; a HOLD ends after 4 h); DAILY_MAX
+  sessions in this UTC day.
 A HOLD without a scope and HOLD merges go to the next session (no merge).
 After 5 fast failures in a row the loop writes the reason to STOP.
 

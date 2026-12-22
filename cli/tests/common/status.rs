@@ -20,6 +20,13 @@ pub fn route(stream: &mut TcpStream, state: &State, method: &str, body: &[u8]) {
         "DELETE" => json!({"cleared": true}),
         _ => return answer(stream, 404, &error_body("not_found", "unknown route")),
     };
+    if value["state"] == "session" {
+        if let Some(file) = state.file_on_session.lock().unwrap().take() {
+            std::fs::write(file, "pacer\n").unwrap();
+            // A slow answer, as in the reproduction of the review at d6076c1.
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    }
     state.statuses.lock().unwrap().push(value.clone());
     answer(stream, 200, &json!({"status": value, "cleared": true}));
 }
