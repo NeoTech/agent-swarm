@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fix: a lease release can name the lease that it means (#566): `DELETE
+  .../leases/<key>?lease_id=<id>`. The broker compares the id and deletes in
+  one step. If a different lease has the key now, nothing is deleted and the
+  answer is `409`, `lease_changed`, also for an admin token. Before, a late or
+  repeated release of an admin token could end the lease that another agent
+  had just taken. `coor digest --help-wanted --take`, `coor agent run`,
+  `coor job run` and `coor monitor --release-on-hold` send the id. With an
+  older broker, `coor` reads the leases again and then releases by key.
+  During a deployment, a channel that still runs the older version refuses
+  such a release with `503`, `unavailable`, and no lease ends.
 - New: `coor agent run` also pauses on a `PAUSE` file in the agent folder
   (#537). It has the same effect as `STOP`, but a tool that is not the
   operator (for example a budget pacer) owns it, so the operator's `STOP`
@@ -25,10 +35,13 @@
   agent, so each agent has its own weekly pace. A later run with other values
   updates them; without the flags the values stay.
 - New: `coor digest --help-wanted` (#529) lists the open PRs of other authors
-  that need a first review, an audit or a takeover. The skip and hold rules
+  that need a first review, an audit or a takeover. A failed audit does not
+  clear a PR, also with `Verdict: rejected` (#563). The skip and hold rules
   come from the digest rules file. With `--take` it also leases the first
   free PR (`file:pr/<N>`), so two agents do not pick the same one; it exits
-  with code 5 when no PR is free.
+  with code 5 when no PR is free. With no configured agent id and no
+  `--account`, `--take` asks the broker for the agent id of the token, so it
+  does not lease a PR of the caller (#562).
 - New: `coor wrap` gives the tool a deny policy (#522). **This changes each
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh
@@ -76,11 +89,26 @@
   `[repo_prune] protect` in `config.toml` and `--protect` keep branches by
   name. A branch that an active ruleset of GitHub covers also stays (#548).
   A headless session cannot run `coor repo`, with any settings folder.
+- Fix: a pause that comes while `coor agent run` reads the prompt file of
+  the clone starts no session (#561). The loop now reads the prompt first,
+  takes the monitor lines until 250 ms pass with no line (5 s at most), and
+  then checks the pause files and the holds one last time. The inbox stays
+  for the next session.
 - Fix: a full web console login can send at most 60 messages in one minute
   to a channel (#525). Each target counts: an agent, a group and `all`.
   Above the limit the broker answers `429` with `Retry-After`. Before, only
   broadcasts to `all` had a limit. A retry of a stored message is not
   refused.
+- New: `coor digest --riders [--author <login>]` (#535). It lists each open
+  PR of one author (default: the login of the GitHub CLI) with the first
+  merge loop condition (1 to 5) that fails on its exact head, or `RIDER <PR>
+  <full head>`. It also reads the "do not ride" list and the stacked rule. A
+  fact that cannot be read is a failed condition. The last line has a set
+  key of the riders (`riders-<16 hex digits>`) for `coor send --nonce`. The
+  command writes nothing on GitHub or the broker, and it is not the merge
+  check. The digest rules have a new optional `[riders]` table. See
+  [docs/digest.md](docs/digest.md) and
+  `docs/decisions/535-digest-riders.md`.
 - New: `coor process` shows the process version of the channel (#517).
   An admin, a channel-admin, a coordinator or the holder of
   `coordinator:main` sets a higher version. The broker appends one

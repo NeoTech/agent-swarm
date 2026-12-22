@@ -12,6 +12,7 @@ use crate::digest_github::{
     diff_check, list_open_prs, parallel, read_collaborators, read_issue_labels, read_notes,
     resolve_overflow_files,
 };
+use crate::digest_help_caller::take_caller;
 use crate::digest_help_eval::{
     evaluate_candidate, pre_skip, sort_wanted, CallerIdentity, HelpKind, WantedEntry, WantedFilter,
 };
@@ -20,7 +21,7 @@ use crate::digest_help_render::{merge_lease_json, render_text, to_json};
 use crate::digest_rules::DigestRules;
 use crate::error::{one_line, CoorError};
 use crate::http::Client;
-use crate::lease_key::percent_encode;
+use crate::lease_key::LeaseKey;
 use crate::settings;
 
 /// Retry budget for broker lease calls, matching `coor next` / `coor lease`.
@@ -238,10 +239,11 @@ fn run_take(
     let leases_answer = LeaseBroker::leases(&client)?;
     let claims = BrokerClaims::parse(&leases_answer)?;
 
-    let caller = CallerIdentity {
-        agent: parsed.agent.clone().or_else(|| settings.agent_id.clone()),
-        account: parsed.account.clone(),
-    };
+    let caller = take_caller(
+        parsed.agent.clone().or_else(|| settings.agent_id.clone()),
+        parsed.account.clone(),
+        || with_retries(|| client.get_json("identity")),
+    )?;
     let (rules, _) = load_rules(&effective, gh)?;
     let (entries, _) = collect(&effective.repo, &rules, &caller, filter, gh, now)?;
     let candidates: Vec<WantedEntry> = entries
@@ -279,7 +281,8 @@ pub(crate) fn take_repo(parsed: &DigestArgs, channel: &str) -> Result<String, Co
 pub(crate) trait LeaseBroker {
     fn leases(&self) -> Result<Value, CoorError>;
     fn take(&self, payload: &Value) -> Result<Value, CoorError>;
-    fn release(&self, key: &str) -> Result<Value, CoorError>;
+    /// Release the lease of `key` only while its id is `lease_id` (#566).
+    fn release(&self, key: &str, lease_id: &str) -> Result<Value, CoorError>;
 }
 
 impl LeaseBroker for Client {
@@ -289,9 +292,9 @@ impl LeaseBroker for Client {
     fn take(&self, payload: &Value) -> Result<Value, CoorError> {
         with_retries(|| self.post_json("leases", payload))
     }
-    fn release(&self, key: &str) -> Result<Value, CoorError> {
-        let tail = format!("leases/{}", percent_encode(key));
-        with_retries(|| self.delete_json(&tail))
+    fn release(&self, key: &str, lease_id: &str) -> Result<Value, CoorError> {
+        let key = LeaseKey::parse(key).map_err(CoorError::Protocol)?;
+        with_retries(|| crate::lease_release::delete(self, &key, lease_id, None))
     }
 }
 

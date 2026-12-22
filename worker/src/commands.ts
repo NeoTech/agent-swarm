@@ -4,7 +4,7 @@ import { parseSendBody, type SendInput } from "./validate.js";
 import { DEV_AUTH_MODE } from "./auth.js";
 import { pinnedVersion } from "./client_versions.js";
 import { type ClientMark, denyPolicy, storedClientKind } from "./client_kind.js";
-import { type TakeInput, isBranch, keyFamily } from "./lease_rules.js";
+import { type TakeInput, isBranch, isLeaseId, keyFamily } from "./lease_rules.js";
 import type { LeaseTimes } from "./lease_table.js";
 import { BUILD_LIMIT_MS, LEASE_KINDS, LEASE_TTL_MS, REVIEW_LIMIT_MS } from "./protocol.js";
 import { type Role, isReason, isRole } from "./token_rules.js";
@@ -59,19 +59,28 @@ export function internalSend(value: unknown): (SendInput & { channel: string }) 
   return checked.ok ? { channel, ...checked.value } : null;
 }
 
+/** A lease command of the Worker. `reason` and `leaseId` belong to a release only. */
+export interface LeaseCommand {
+  channel: string;
+  key: string | null;
+  take: TakeInput | null;
+  reason: string | null;
+  leaseId: string | null;
+}
+
 /** Read a lease command that the Worker made after its validation. It has no agent: the caller of the token is the agent. */
-export function internalLease(
-  value: unknown,
-): { channel: string; key: string | null; take: TakeInput | null; reason: string | null } | null {
+export function internalLease(value: unknown): LeaseCommand | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  const { channel, key, kind, modules, pr, reason, branch } = record;
+  const { channel, key, kind, modules, pr, reason, branch, lease_id: leaseId } = record;
   if (typeof channel !== "string") return null;
-  if (key === undefined) return { channel, key: null, take: null, reason: null };
+  if (key === undefined) return { channel, key: null, take: null, reason: null, leaseId: null };
   if (typeof key !== "string" || keyFamily(key) === null) return null;
   // Only a release has a reason: why a coordinator or an admin ends the lease of a different agent.
   if (reason !== undefined && reason !== null && !isReason(reason)) return null;
-  if (kind === undefined) return { channel, key, take: null, reason: reason ?? null };
+  // Only a release names the lease that it means. A Worker of an older version sends no id.
+  if (leaseId !== undefined && leaseId !== null && !isLeaseId(leaseId)) return null;
+  if (kind === undefined) return { channel, key, take: null, reason: reason ?? null, leaseId: leaseId ?? null };
   const known = LEASE_KINDS.find((item) => item === kind);
   if (
     known === undefined ||
@@ -82,7 +91,7 @@ export function internalLease(
   if (pr !== null && typeof pr !== "number") return null;
   // A Worker of an older version sends no branch.
   if (branch !== undefined && branch !== null && !isBranch(branch)) return null;
-  return { channel, key, take: { key, kind: known, modules, pr, branch: branch ?? null }, reason: null };
+  return { channel, key, take: { key, kind: known, modules, pr, branch: branch ?? null }, reason: null, leaseId: null };
 }
 
 /**

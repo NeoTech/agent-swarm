@@ -56,6 +56,51 @@ pub struct DigestRules {
     /// When true, only safety-floor PRs need an audit after review.
     #[serde(default)]
     pub audit_safety_only: bool,
+    /// The data of `coor digest --riders` (#535). Without this table the
+    /// rules cannot answer `--riders`.
+    #[serde(default)]
+    pub riders: Option<RiderRules>,
+}
+
+/// The data of `coor digest --riders` (NeoTech/agent-swarm#535): the parts
+/// of merge loop conditions 3 to 5 and of the train rules that the wait
+/// rules do not have.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RiderRules {
+    /// The base branch of a train. A PR with a different base does not ride.
+    pub base: String,
+    /// The word that makes a PR body the body of a stacked PR (`stacked`).
+    /// The first `#<number>` after it on the same line is the parent.
+    pub stacked_marker: Option<String>,
+    /// The title text of an open issue that says that the base is red.
+    pub red_main_title: Option<String>,
+    /// Hold labels that only the maintainer account removes.
+    #[serde(default)]
+    pub maintainer_removes: Vec<String>,
+    /// Hold labels that their setter or the maintainer removes.
+    #[serde(default)]
+    pub setter_removes: Vec<String>,
+    /// The name of the audit marker (`<!-- <name>: <full head> -->`).
+    pub audit_marker: String,
+    /// The workflow file whose green run on a head is a quick gate record.
+    pub gate_workflow: Option<String>,
+    /// The command that a quick gate record line names.
+    pub gate_command: Option<String>,
+    #[serde(default)]
+    pub gate_green_words: Vec<String>,
+    #[serde(default)]
+    pub gate_red_words: Vec<String>,
+    /// Words of a plan, not of a result. A line with one is not a record.
+    #[serde(default)]
+    pub gate_intent_words: Vec<String>,
+    /// A changed path with one of these prefixes is under the safety floor:
+    /// the PR needs a review audit of its head.
+    #[serde(default)]
+    pub audit_paths: Vec<String>,
+    /// A changed path with one of these texts waits for the maintainer.
+    #[serde(default)]
+    pub word_paths: Vec<String>,
 }
 
 /// Where the rules came from, for the head line of the digest.
@@ -116,6 +161,30 @@ pub fn parse(text: &str, what: &str) -> Result<DigestRules, CoorError> {
         return Err(CoorError::Config(format!(
             "the digest rules ({what}) have an empty path, word, label or decision"
         )));
+    }
+    if let Some(riders) = &rules.riders {
+        let lists = [
+            &riders.maintainer_removes,
+            &riders.setter_removes,
+            &riders.gate_green_words,
+            &riders.gate_red_words,
+            &riders.gate_intent_words,
+            &riders.audit_paths,
+            &riders.word_paths,
+        ];
+        let blank = |text: &Option<String>| text.as_ref().is_some_and(|t| t.trim().is_empty());
+        if riders.base.trim().is_empty()
+            || riders.audit_marker.trim().is_empty()
+            || lists.iter().any(|list| empty(list))
+            || blank(&riders.stacked_marker)
+            || blank(&riders.red_main_title)
+            || blank(&riders.gate_workflow)
+            || blank(&riders.gate_command)
+        {
+            return Err(CoorError::Config(format!(
+                "the digest rules ({what}) have an empty value in [riders]"
+            )));
+        }
     }
     if let (Some(min), Some(max)) = (rules.takeover_idle_min_hours, rules.takeover_idle_max_hours) {
         if min > max {
