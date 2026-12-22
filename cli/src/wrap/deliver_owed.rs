@@ -147,11 +147,28 @@ impl Deliverer {
         self.direct.len() + self.notice.len() + usize::from(self.nudge && self.nudge_text.is_some())
     }
 
-    /// Take the first direct line, and count it.
-    pub(super) fn take_direct(&mut self) -> Option<(String, i64)> {
-        let line = self.direct.pop_front()?;
-        self.left = self.left.wrapping_add(1);
-        Some(line)
+    /// The place of the direct line that can go now. While the preflight
+    /// gate holds the tasks, only a stop order can go (#541).
+    pub(super) fn next_direct(&self) -> Option<usize> {
+        self.direct
+            .iter()
+            .position(|(_, _, stop)| *stop || !self.hold_tasks)
+    }
+
+    /// Take the direct line that can go now, and count a task.
+    pub(super) fn take_direct(&mut self) -> Option<String> {
+        let (text, _, stop) = self.direct.remove(self.next_direct()?)?;
+        self.left = self.left.wrapping_add(u64::from(!stop));
+        Some(text)
+    }
+
+    /// The first direct line is not typed: it gives a nudge.
+    pub(super) fn first_to_nudge(&mut self) {
+        if let Some((_, _, stop)) = self.direct.pop_front() {
+            self.left = self.left.wrapping_add(u64::from(!stop));
+            self.nudge = true;
+            self.stop_nudge |= stop;
+        }
     }
 
     pub(in crate::wrap) fn set_hold_tasks(&mut self, hold: bool) {
@@ -164,17 +181,19 @@ impl Deliverer {
 
     /// The task that [`Deliverer::step`] types next (#541). `None`: no task
     /// waits, or it cannot go now: a notice goes first, a typed line is not
-    /// done, or the nudge is in its gap or behind a queued line.
+    /// done, or the nudge is in its gap or behind a queued line. A stop order
+    /// is no task: it needs no check.
     pub(in crate::wrap) fn next_task(&mut self, now: Instant, view: &View) -> Option<Task> {
         if self.has_notice() || self.typed.is_some() {
             return None;
         }
         self.drop_old(view.clock);
-        if !self.direct.is_empty() {
+        if self.direct.iter().any(|(_, _, stop)| !stop) {
             return Some(Task::Queued(self.left));
         }
         let quiet = view.quiet >= self.timings.quiet;
         let nudge = self.nudge
+            && !self.stop_nudge
             && self.nudge_text.is_some()
             && !pace::queued(&view.text, self.queued_hint.as_deref())
             && self.pace.ready(now, view.keys_idle, quiet);

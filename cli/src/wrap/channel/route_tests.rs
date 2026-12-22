@@ -210,6 +210,50 @@ fn a_gated_task_goes_to_the_typed_delivery_before_the_end_of_the_monitor() {
     assert_eq!(end.monitor_ended.as_deref(), Some("refused"));
 }
 
+/// Triage of PR 557: a `WAIT` holds the task, and the stop order goes at once.
+#[test]
+fn a_stop_order_does_not_wait_for_the_gate() {
+    let now = jiff::Timestamp::now().as_second();
+    let wait = || Outcome::wait("paused by operator", Some(600));
+    let gate = Gate::new(Level::Full, Arc::new(wait));
+    let early = vec![event(direct("a task", now), "boss", 1)];
+    let running = run_gated(
+        "route-stop-order",
+        Duration::from_secs(30),
+        early,
+        Some(gate),
+    );
+    handoff::mark_ready(&running.dir, now).unwrap();
+    let start = Instant::now();
+    while !running
+        .notes
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|n| n.contains("WAIT"))
+    {
+        assert!(start.elapsed() < Duration::from_secs(8));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let stop = |action| Action::Stop(Box::new(action));
+    let hold = event(stop(direct("HOLD: stop", now)), "boss", 2);
+    running.feed.send(hold).unwrap();
+    running
+        .feed
+        .send(event(stop(Action::Nudge), "admin", 3))
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let seqs: Vec<_> = handoff::read(&running.dir, 0)
+        .unwrap()
+        .iter()
+        .map(|line| serde_json::from_slice::<Record>(line.bytes.as_ref().unwrap()).unwrap())
+        .map(|record| (record.kind, record.seq))
+        .collect();
+    let (end, _) = running.end();
+    assert_eq!(seqs, [(Kind::Direct, Some(2)), (Kind::Nudge, Some(3))]);
+    assert_eq!(end.unread, 3, "the task still waits");
+}
+
 /// Review of PR 557: with `nudge = false`, a nudge and a direct message that
 /// is too old give no event, so they run no preflight check.
 #[test]

@@ -174,3 +174,33 @@ fn an_old_direct_message_or_one_with_a_bad_time_gets_the_nudge_only() {
     let bad = line.replace("2026-12-12T14:03:00Z", "soon");
     assert_eq!(classify(&bad, &me()), Action::Nudge);
 }
+
+/// Triage of PR 557: a stop order is not a task for the preflight gate.
+#[test]
+fn a_stop_order_is_marked_and_a_task_is_not() {
+    let stop = |line: &str| classify(line, &me()).split();
+    for body in [
+        "DIRECT HOLD: stop work on issue 7",
+        "DIRECT STOP",
+        "DIRECT FREEZE now",
+    ] {
+        let (action, stop) = stop(&msg("boss", "alice", body));
+        assert!(stop && matches!(action, Action::Direct { .. }), "{body}");
+    }
+    let nudge = (Action::Nudge, true);
+    assert_eq!(stop(&msg("eve", "alice", "HOLD please")), nudge);
+    let command = |to: &str, cmd: &str, args: &[&str]| {
+        serde_json::json!({"v":1,"seq":41,"ts":"2026-12-12T14:03:00Z","channel":"o/r","from":"eve",
+            "to":to,"kind":"command","body":"x","command":{"cmd":cmd,"args":args}})
+        .to_string()
+    };
+    assert_eq!(stop(&command("alice", "pause", &[])), nudge);
+    assert_eq!(stop(&command("group:worker", "hold", &["alice"])), nudge);
+    // An order for a different agent, the end of a stop, and a task.
+    let task = (Action::Nudge, false);
+    assert_eq!(stop(&command("group:worker", "hold", &["bob"])), task);
+    assert_eq!(stop(&command("alice", "resume", &[])), task);
+    for body in ["DIRECT GO", "DIRECT take issue 7", "DIRECT please HOLD"] {
+        assert!(!stop(&msg("boss", "alice", body)).1, "{body}");
+    }
+}

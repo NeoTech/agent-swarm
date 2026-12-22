@@ -105,6 +105,7 @@ pub fn record(
             ..base(Kind::Direct, classify::direct_body(line))
         }),
         Action::Direct { .. } | Action::Nudge => nudge.map(|text| base(Kind::Nudge, text)),
+        Action::Stop(order) => record(order, envelope, now, nudge),
         Action::Nothing => None,
     }
 }
@@ -159,7 +160,8 @@ impl Router {
             let _ = self.out.send(Feed::Action(action));
             return;
         }
-        if self.gate.is_some() {
+        // A stop order is not a task: it does not wait for the gate (#541).
+        if self.gate.is_some() && !matches!(action, Action::Stop(_)) {
             self.pending_tasks.push_back((action, envelope));
             return;
         }

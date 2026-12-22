@@ -123,11 +123,14 @@ pub struct Deliverer {
     nudge_text: Option<String>,
     /// The lines of coor itself. They go before each other waiting line.
     notice: VecDeque<String>,
-    /// The direct lines, each with the broker time of its message.
-    direct: VecDeque<(String, i64)>,
-    /// The number of direct lines that left the queue (#541).
+    /// The direct lines, each with the broker time of its message, and true
+    /// for a stop order.
+    direct: VecDeque<(String, i64, bool)>,
+    /// The number of direct tasks (no stop order) that left the queue (#541).
     left: u64,
     nudge: bool,
+    /// The waiting nudge is for a stop order: `hold_tasks` does not hold it.
+    stop_nudge: bool,
     /// True: a direct line is typed also while the tool works on a turn.
     when_busy: bool,
     /// The time of the typed line, and the line as the field shows it.
@@ -169,6 +172,7 @@ impl Deliverer {
             direct: VecDeque::new(),
             left: 0,
             nudge: false,
+            stop_nudge: false,
             when_busy: false,
             typed: None,
             owed: false,
@@ -207,28 +211,30 @@ impl Deliverer {
 
     /// Take the action of one monitor line.
     pub fn push(&mut self, action: Action) {
+        let (action, stop) = action.split();
         match action {
             Action::Direct { line, sent } => {
-                self.direct.push_back((line, sent));
+                self.direct.push_back((line, sent, stop));
                 if self.direct.len() > MAX_WAITING {
-                    self.take_direct();
-                    self.nudge = true;
+                    self.first_to_nudge();
                 }
             }
-            Action::Nudge => self.nudge = true,
-            Action::Nothing => {}
+            Action::Nudge => {
+                self.nudge = true;
+                self.stop_nudge |= stop;
+            }
+            Action::Stop(_) | Action::Nothing => {}
         }
     }
 
     /// Remove the direct lines at the front that became too old while they
     /// waited. They are not typed: they give a nudge.
     fn drop_old(&mut self, clock: i64) {
-        while let Some((_, sent)) = self.direct.front() {
+        while let Some((_, sent, _)) = self.direct.front() {
             if classify::recent(*sent, clock) {
                 return;
             }
-            self.take_direct();
-            self.nudge = true;
+            self.first_to_nudge();
         }
     }
 
@@ -315,16 +321,13 @@ impl Deliverer {
         // quiet rule with no limit: its tool can lose input during a turn.
         // The lines that became too old give a nudge, which has the limit.
         self.drop_old(view.clock);
-        if self.hold_tasks {
+        if !quiet && !self.when_busy && self.next_direct().is_some() {
             return Step::Wait;
         }
-        if !quiet && !self.when_busy && !self.direct.is_empty() {
-            return Step::Wait;
-        }
-        if let Some((text, _)) = self.take_direct() {
+        if let Some(text) = self.take_direct() {
             return self.type_line(now, text);
         }
-        if !released {
+        if !released || self.hold_tasks && !self.stop_nudge {
             return Step::Wait;
         }
         // A line waits in the queue of the tool: the model gets it at its
@@ -334,6 +337,7 @@ impl Deliverer {
         }
         if self.nudge && self.pace.ready(now, view.keys_idle, quiet) {
             self.nudge = false;
+            self.stop_nudge = false;
             if let Some(text) = self.nudge_text.clone() {
                 self.pace.typed(now, !quiet);
                 return self.type_line(now, text);

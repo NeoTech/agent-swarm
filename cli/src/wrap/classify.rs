@@ -2,7 +2,9 @@
 
 use serde_json::Value;
 
+use crate::message::{self, Reader};
 pub use crate::send::DIRECT_WORD;
+use crate::status::{self, Signal};
 
 use super::invisible::is_invisible;
 
@@ -37,8 +39,21 @@ pub enum Action {
     },
     /// Type the fixed nudge line.
     Nudge,
+    /// The delivery of a stop order (`HOLD`, `STOP`, `FREEZE` or a typed
+    /// `pause`). It is not a task: the preflight gate does not hold it (#541).
+    Stop(Box<Action>),
     /// A line that needs no keystroke.
     Nothing,
+}
+
+impl Action {
+    /// The delivery, and true for a stop order.
+    pub fn split(self) -> (Action, bool) {
+        match self {
+            Action::Stop(order) => (*order, true),
+            other => (other, false),
+        }
+    }
 }
 
 /// Who the wrapped agent is and whom it trusts.
@@ -113,6 +128,45 @@ pub fn classify(line: &str, me: &Receiver) -> Action {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return Action::Nothing;
     };
+    match delivery(&value, me) {
+        Action::Nothing => Action::Nothing,
+        action if is_stop(value, me) => Action::Stop(Box::new(action)),
+        action => action,
+    }
+}
+
+/// True for a stop order to this agent, by the rule of `status::signal`. The
+/// word [`DIRECT_WORD`] before the text does not count.
+fn is_stop(mut value: Value, me: &Receiver) -> bool {
+    let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
+    let (from, to, body) = (text("from"), text("to"), text("body"));
+    if let Some(rest) = body.strip_prefix(DIRECT_WORD) {
+        value["body"] = rest.into();
+    }
+    let reader = Reader {
+        agent_id: Some(me.agent_id.clone()),
+        // The monitor gives only the lines of the groups of this agent.
+        groups: to
+            .strip_prefix("group:")
+            .map(str::to_string)
+            .into_iter()
+            .collect(),
+        all: false,
+    };
+    let envelope = message::Envelope {
+        seq: 0,
+        from,
+        to,
+        line: String::new(),
+    };
+    matches!(
+        status::signal(&value, &envelope, &reader),
+        Some(Signal::Stop(_))
+    )
+}
+
+/// How the message goes to the tool.
+fn delivery(value: &Value, me: &Receiver) -> Action {
     let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
     let (from, to, body) = (text("from"), text("to"), text("body"));
     if from.is_empty() || from == me.agent_id {
@@ -123,7 +177,7 @@ pub fn classify(line: &str, me: &Receiver) -> Action {
         return Action::Nudge;
     }
     if to == me.agent_id {
-        if let Some(direct) = direct_line(&value, from, body, me) {
+        if let Some(direct) = direct_line(value, from, body, me) {
             return direct;
         }
         return Action::Nudge;

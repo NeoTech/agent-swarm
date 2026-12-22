@@ -179,6 +179,35 @@ fn task_gate_holds_on_wait_then_delivers_review_only_notice_and_task() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// Triage of PR 557: during a `WAIT`, a stop order goes to the tool at once and
+/// the task still waits.
+#[test]
+fn a_typed_stop_order_does_not_wait_for_the_gate() {
+    let (broker, home, dir) = setup("w541e", "10");
+    let wrap = spawn_wrap(&home, &dir);
+    wait("session started", || dir.join("started").exists());
+    wait("monitor connected", || !broker.subscribes().is_empty());
+    std::fs::write(dir.join("pct"), "96").unwrap();
+    broker.push("boss", "w541e", "DIRECT held task");
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
+    let log = home.join("wrap").join("monitor.log");
+    wait("WAIT logged", || read(&log).contains("96% used: next try"));
+    let got = dir.join("got");
+    broker.push("boss", "w541e", "DIRECT HOLD: stop");
+    wait("HOLD typed", || read(&got).contains("HOLD: stop"));
+    assert!(!read(&log).contains("typed: [coor nudge]"));
+    let now = jiff::Timestamp::now().to_string();
+    broker.push_raw(json!({"v": 1, "ts": now, "channel": "NeoTech/Camcraft", "from": "admin",
+        "to": "w541e", "kind": "command", "body": "pause", "command": {"cmd": "pause", "args": []}}));
+    wait("the nudge of pause", || {
+        read(&log).contains("typed: [coor nudge]")
+    });
+    std::fs::write(dir.join("stop"), "").unwrap();
+    let _ = finish(wrap);
+    assert!(!read(&got).contains("held task"), "{}", read(&got));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// A tool with no profile gets no typed line, so review-only holds its start.
 #[test]
 fn review_only_holds_the_start_of_a_tool_with_no_profile() {

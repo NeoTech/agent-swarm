@@ -522,7 +522,9 @@ field of the tool. Not in a session of `coor agent run`.
   when `[wrap] preflight` is true (the default) and the tool is `claude`,
   `agy`, `codex` or `grok`, coor runs `coor preflight --tool <tool>`:
   - `WAIT`: holds the start or task, logs `coor wrap: preflight WAIT ...`,
-    and tries again after `retry`.
+    and tries again after `retry`. A stop order (`HOLD`, `STOP`, `FREEZE` or
+    a typed `pause`) does not wait. A held message can come after it: compare
+    the `seq` before you act on it.
   - `READY review-only`: sends `[coor wrap] Preflight level: review-only.
     With review-only, take no new issue.` so the session takes only reviews
     and train checks. A tool with no profile cannot get this line: coor holds

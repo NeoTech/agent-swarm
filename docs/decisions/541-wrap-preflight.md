@@ -52,6 +52,11 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
    A task that gives no event (a nudge with `nudge = false`) runs no check.
    The gates of the two deliveries share the level that was told and the
    retry time, so a change to the typed delivery does not ask again early.
+   A stop order is not a task and does not wait for the gate: a `HOLD`,
+   `STOP` or `FREEZE`, or a typed `pause`, by the rule of `status::signal`.
+   Else a `pause` would hold its own nudge until the `resume`. It goes before
+   the tasks that the gate holds, so an older task can come after it: the
+   `seq` and the time in its header show the order.
    One run can last 90 s more than the `timeout` of the usage command.
 5. **No profile and review-only: hold the start.** coor types nothing into a
    tool with no profile (`codex`, `agy` and `grok` have none built in), so

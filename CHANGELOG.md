@@ -55,7 +55,8 @@
 - New: `coor wrap` runs `coor preflight --tool <tool>` before the start and
   before each nudge or direct message (#541). **This changes each `coor wrap`
   start** of `claude`, `codex`, `agy` and `grok`. `WAIT` holds the start or
-  the message, with the reason in the log, and coor tries again. `READY
+  the message, with the reason in the log, and coor tries again. A stop
+  order (`HOLD`, `STOP`, `FREEZE` or a typed `pause`) does not wait. `READY
   review-only` gives the tool a line that says to take no new issue, and a
   later `READY full` gives a line that the limit ended. A tool with no
   profile cannot get the line, so review-only holds its start. Turn it off
