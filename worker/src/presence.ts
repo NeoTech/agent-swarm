@@ -53,6 +53,8 @@ export function presence(
   const streams = open.map((state) => ({
     agent_id: state.agent,
     client_version: versions?.get(state.agent) ?? null,
+    // Issue #532: the version pin of this client (display only); null without one.
+    pinned_version: state.pin,
     // Issue #463: the kind of client of this stream (display only); null for an older client.
     ...presenceFields(state.client),
     // Issue #522: the deny policy version of a wrap stream, `none` for a tool with no rules; else null.

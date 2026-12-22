@@ -6,7 +6,7 @@ use std::process::Command;
 use crate::error::CoorError;
 use crate::install::version;
 
-pub const USAGE: &str = "Usage: coor self-update [--to <vX.Y.Z>] [--force]\n\nInstall the release that the configured broker runs, or the selected tag,\nover this executable. The broker URL (worker_url or COOR_WORKER_URL) is\nenough; no channel is needed. A dev broker or no broker URL: the latest\nrelease. Refuse a downgrade unless --force is set. Requires sh and curl on Unix,\nor PowerShell on Windows. If gh is present, require its attestation check.\n";
+pub const USAGE: &str = "Usage: coor self-update [--to <vX.Y.Z>] [--force]\n\nInstall the release that the configured broker runs, or the selected tag,\nover this executable. The broker URL (worker_url or COOR_WORKER_URL) is\nenough; no channel is needed. A dev broker or no broker URL: the latest\nrelease. Never above pinned_version of config.toml (--to with --force can).\nRefuse a downgrade unless --force is set. Requires sh and curl on Unix,\nor PowerShell on Windows. If gh is present, require its attestation check.\n";
 
 pub fn check_tag(tag: &str) -> Result<(), CoorError> {
     let valid = tag.strip_prefix('v').is_some_and(|text| {
@@ -153,6 +153,9 @@ pub fn self_update(
             _ => return Err(CoorError::Usage(USAGE.into())),
         }
     }
+    // Issue #532: the pin of the settings folder is the newest release to install.
+    let pin = crate::pin::of_env(env)?;
+    let asked = tag.is_some();
     // Issue #275: the default target is the broker version, not the newest release.
     let tag = match tag {
         Some(tag) => tag,
@@ -170,6 +173,16 @@ pub fn self_update(
                 }
             }
         }
+    };
+    use crate::pin::{choose, Choice};
+    let tag = match choose(crate::VERSION, tag, asked, force, pin.as_deref())? {
+        Choice::Install { tag, note } => {
+            if let Some(text) = note {
+                crate::release_target::note(&mut std::io::stderr(), &text)?;
+            }
+            tag
+        }
+        Choice::Hold(why) => return crate::release_target::note(&mut std::io::stderr(), &why),
     };
     check_upgrade(crate::VERSION, &tag, force)?;
     let executable =
