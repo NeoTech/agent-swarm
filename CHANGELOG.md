@@ -82,6 +82,16 @@
   Above the limit the broker answers `429` with `Retry-After`. Before, only
   broadcasts to `all` had a limit. A retry of a stored message is not
   refused.
+- New: `coor digest --riders [--author <login>]` (#535). It lists each open
+  PR of one author (default: the login of the GitHub CLI) with the first
+  merge loop condition (1 to 5) that fails on its exact head, or `RIDER <PR>
+  <full head>`. It also reads the "do not ride" list and the stacked rule. A
+  fact that cannot be read is a failed condition. The last line has a set
+  key of the riders (`riders-<16 hex digits>`) for `coor send --nonce`. The
+  command writes nothing on GitHub or the broker, and it is not the merge
+  check. The digest rules have a new optional `[riders]` table. See
+  [docs/digest.md](docs/digest.md) and
+  `docs/decisions/535-digest-riders.md`.
 - New: `coor process` shows the process version of the channel (#517).
   An admin, a channel-admin, a coordinator or the holder of
   `coordinator:main` sets a higher version. The broker appends one
