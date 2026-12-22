@@ -63,9 +63,11 @@ skip_labels = ["blocked", "P?"]
 # cut list"). In `coor digest --help-wanted`, a PR with one of them, or that
 # links an open issue with one, comes after the fix of a red main and before
 # the priority order. A closed issue with the label does not count. The
-# label event is not read: who set it is not checked. The label of the
-# repository is `cutlist`, with no hyphen.
-release_labels = ["cutlist"]
+# label event is not read: who set it is not checked. The rule, the
+# `release-cut` skill and `cargo xtask release-notes` of Camcraft name
+# `cut-list`. On 2026-12-22 the repository had only the label `cutlist`.
+# Both names are read.
+release_labels = ["cut-list", "cutlist"]
 
 # In `coor digest --help-wanted`, only a PR under the safety floor is listed
 # for an audit: a hit of `safety_paths`, of `safety_words` or of

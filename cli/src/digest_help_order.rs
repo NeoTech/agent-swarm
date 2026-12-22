@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn the_built_in_profile_names_the_release_list_label() {
         let rules = camcraft().expect("built-in profile");
-        assert_eq!(rules.release_labels, vec!["cutlist".to_string()]);
+        assert_eq!(rules.release_labels, ["cut-list", "cutlist"]);
     }
 
     #[test]
