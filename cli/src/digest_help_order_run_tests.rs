@@ -161,8 +161,8 @@ fn an_empty_text_in_release_labels_is_refused() {
     let text = include_str!("../../schema/digest-camcraft.toml");
     assert!(parse(text, "test").is_ok());
     let empty = text.replace(
-        "release_labels = [\"cutlist\"]",
-        "release_labels = [\"cutlist\", \" \"]",
+        "release_labels = [\"cut-list\", \"cutlist\"]",
+        "release_labels = [\"cut-list\", \" \"]",
     );
     assert_ne!(empty, text);
     let err = parse(&empty, "test").expect_err("an empty label");

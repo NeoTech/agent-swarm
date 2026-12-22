@@ -8,7 +8,7 @@
   such a line starts with `fix of a red main;` or `release list;`.
   - A PR is on the release list when it, or an open issue that it links,
     has a label of the new rules field `release_labels`. The built-in
-    Camcraft profile names `cutlist`. A rules file without the field reads
+    Camcraft profile names `cut-list` and `cutlist`. A rules file without the field reads
     as before.
   - A PR whose only clean review is for an older head says so in its
     reason: `clean review at old head <id>: classify the later commits
