@@ -187,7 +187,7 @@ pub struct Checked {
     pub outcome: Outcome,
     /// `READY` with no usage reading: the tool has no session file yet.
     pub no_session_yet: bool,
-    /// A line of a passed check that the user must see.
+    /// A line of a check with a valid result that the user must see.
     pub warning: Option<String>,
 }
 
@@ -232,12 +232,15 @@ pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&st
     match wait_bounded(child, limit) {
         Ok(Some((status, stdout, stderr))) => {
             let (outcome, diag) = parse_result(status.code(), &stdout.text, &stderr);
+            // Also with `WAIT`: else the user does not see that the checks of
+            // the broker are off (#579). A failed run shows its stderr.
+            let warning = diag.is_none().then(|| broker_warning(&stderr)).flatten();
             if let Some(line) = diag {
                 note(&line);
             }
             let ready = matches!(outcome, Outcome::Ready(_));
             Checked {
-                warning: ready.then(|| broker_warning(&stderr)).flatten(),
+                warning,
                 no_session_yet: ready && preflight_first_run::is_marked(&stdout.text),
                 outcome,
             }

@@ -113,3 +113,56 @@ fn a_go_or_a_resume_opens_the_gate_at_once() {
         running.end();
     }
 }
+
+/// Case 1: an unread `full` line and a check in flight that gives
+/// `review-only`. The tool must not get `full` after `review-only`.
+#[test]
+fn an_unread_level_line_goes_before_the_level_of_the_check_in_flight() {
+    let now = jiff::Timestamp::now().as_second();
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&count);
+    let checker = move || match seen.fetch_add(1, Ordering::SeqCst) {
+        0 => Outcome::Ready(Level::Full),
+        _ => {
+            std::thread::sleep(Duration::from_millis(1500));
+            Outcome::Ready(Level::ReviewOnly)
+        }
+    };
+    let gate = Gate::new(Level::ReviewOnly, Arc::new(checker));
+    let mut typed = gate.twin();
+    let early = vec![
+        event(direct("one", now), "boss", 1),
+        event(direct("two", now), "boss", 2),
+    ];
+    let running = run_gated(
+        "route-untold",
+        Duration::from_millis(200),
+        early,
+        Some(gate),
+    );
+    handoff::mark_ready(&running.dir, now).unwrap();
+    let start = Instant::now();
+    while count.load(Ordering::SeqCst) < 2 {
+        assert!(start.elapsed() < Duration::from_secs(8));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // No server read the `full` line.
+    handoff::unmark_ready(&running.dir);
+    let mut feeds = Vec::new();
+    while feeds.len() < 2 {
+        feeds.push(running.typed.recv_timeout(Duration::from_secs(8)).unwrap());
+    }
+    let level = |feed: &Feed| matches!(feed, Feed::Notice(text) if preflight::is_level(text));
+    assert!(!feeds.iter().any(level), "{feeds:?}");
+    let mut told = Vec::new();
+    while told.len() < 2 {
+        let task = Some(Task::Queued(0));
+        let decision = typed.poll(Instant::now(), task, &mut |_| {});
+        told.extend(decision.notice);
+        assert!(start.elapsed() < Duration::from_secs(8), "{told:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let want = [preflight::FULL_NOTICE, preflight::REVIEW_ONLY_NOTICE];
+    assert_eq!(told, want);
+    running.end();
+}

@@ -9,7 +9,10 @@ item. The base rules are in [541-wrap-preflight.md](541-wrap-preflight.md).
    channel gate gives its running check to the typed gate before the first
    task goes there. A `WAIT` sets the retry time. A `READY` gives the level
    only: it was run for a task of the channel, so the typed task gets its own
-   check.
+   check. The last level line that no channel server read goes to the typed
+   gate too, not to the typed feed. The typed gate gives it before the level
+   of the check in flight. Else an old `full` can come after a new
+   `review-only`.
 2. **The age of a `READY` starts when its check ends.** The thread of the
    check measures its time. The time of the poll does not count, because the
    gate does not poll while the channel is away. A `READY` that is too old
@@ -48,8 +51,8 @@ item. The base rules are in [541-wrap-preflight.md](541-wrap-preflight.md).
     A change of `config.toml` during the session does not change them. The
     limits of `[preflight]` are still read for each check.
 13. **The warning of a broker with no preflight route is shown**: in the log
-    for each check, and on stderr at the start. The other stderr lines of a
-    passed check are not shown.
+    for each check, and on stderr at the start, also with `WAIT`. The other
+    stderr lines of a check with a valid result are not shown.
 14. **Session files with no usage line: the retry is at most 60 s**, in each
     `coor preflight`. The end of one turn gives the line. The text of a held
     start says to run codex one time by hand.

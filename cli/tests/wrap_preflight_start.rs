@@ -104,6 +104,24 @@ fn a_broker_with_no_preflight_route_does_not_hold_the_start() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// Issue #579: a held start shows the warning too. Usage over the limit
+/// gives `WAIT`, and the broker has no preflight route.
+#[test]
+fn a_held_start_shows_the_broker_with_no_preflight_route() {
+    let (_broker, home, dir) = setup("w579c", "96");
+    let mut wrap = spawn_wrap(&home, &dir);
+    let log = home.join("wrap").join("monitor.log");
+    wait("the ways out", || read(&log).contains("Ctrl-C ends"));
+    let _ = wrap.kill();
+    let run = finish(wrap);
+    assert!(run.stderr.contains("WAIT"), "{}", run.stderr);
+    let warning = "coor wrap: preflight: the broker does not store preflight results";
+    assert!(run.stderr.contains(warning), "{}", run.stderr);
+    assert!(read(&log).contains(warning), "{}", read(&log));
+    assert!(!dir.join("started").exists(), "the tool started");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// Issue #579: the check of a task asks the broker and the channel of the
 /// session, also after a change of config.toml. No broker is at the new address.
 #[test]

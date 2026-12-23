@@ -41,12 +41,14 @@
     Claude Code shell) does not wait with `tool mismatch` any more.
   - A check in flight counts after the change to typed delivery, and the 60 s
     of a `READY` start when its check ends. A `READY` that is too old tells
-    no level.
+    no level. A level line that no channel server read goes through the
+    typed gate: an old level does not come after a new one.
   - Nudges next to each other need one check in the channel delivery.
   - A text `HOLD`, `STOP` or `FREEZE` to a group does not wait for the gate.
   - A level line that gets a late Enter is not typed a second time.
   - The checks keep the broker, the channel and the agent id of the start.
-  - A broker with no preflight route gives a warning in the log and on stderr.
+  - A broker with no preflight route gives a warning in the log and on stderr,
+    also while a `WAIT` holds the start.
 - Fix: `coor preflight` with codex (#579). Session files with no usage line
   give a retry of at most 60 s. Under `coor wrap`, a broken link above the
   session folder, or a `path` that does not exist, is no first run.

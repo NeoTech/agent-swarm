@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::wrap::classify::{self, Action, Envelope};
 use crate::wrap::feed::Feed;
-use crate::wrap::preflight::Gate;
+use crate::wrap::preflight::{self, Gate};
 use crate::wrap::pty::MONITOR_ENDED;
 
 use super::handoff::{self, Kind, Record, Writer};
@@ -253,9 +253,20 @@ impl Router {
         (self.note)(&format!(
             "coor wrap: {why}: typed delivery from now on; {count} waiting line(s) go to it"
         ));
-        // Before the first task: the typed gate must not check too early (#579).
+        // Before the first task: the typed gate must not check too early. An
+        // unread level line goes through the typed gate: else it can come
+        // after the level of the check in flight (#579).
+        let gated = self.gate.is_some();
         if let Some(gate) = self.gate.as_mut() {
-            gate.hand_over();
+            let untold = self
+                .unread
+                .iter()
+                .rev()
+                .find_map(|(_, pending)| match pending {
+                    Pending::Notice(text) => preflight::level_notice(text),
+                    _ => None,
+                });
+            gate.hand_over(untold);
         }
         // The end of the monitor goes last: the pseudo-terminal loop reads no
         // line after it.
@@ -263,6 +274,7 @@ impl Router {
         for (_, pending) in self.unread.drain(..) {
             let _ = self.out.send(match pending {
                 Pending::Action(action) => Feed::Action(action),
+                Pending::Notice(text) if gated && preflight::is_level(&text) => continue,
                 Pending::Notice(text) => Feed::Notice(text),
                 Pending::Ended(why) => {
                     ended = Some(why);

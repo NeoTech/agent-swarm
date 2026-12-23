@@ -28,7 +28,7 @@ fn a_wait_in_flight_counts_for_the_typed_delivery() {
     // The idle typed gate leaves the check of a live channel alone.
     assert_eq!(typed.poll(t0, None, &mut quiet), HOLD);
     assert!(is_checking(&channel) && !is_checking(&typed));
-    channel.hand_over();
+    channel.hand_over(None);
     assert_eq!(typed.poll(t0, DIRECT, &mut quiet), HOLD);
     // One result only: a second check would get this one, and permit the task.
     results
@@ -47,7 +47,7 @@ fn a_ready_in_flight_tells_the_level_and_permits_no_other_task() {
     let mut typed = channel.twin();
     let t0 = Instant::now();
     channel.poll(t0, DIRECT, &mut |_| {});
-    channel.hand_over();
+    channel.hand_over(None);
     results.send(REVIEW).unwrap();
     let decision = loop {
         let decision = typed.poll(t0, DIRECT, &mut |_| {});

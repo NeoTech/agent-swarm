@@ -22,9 +22,16 @@ pub const REVIEW_ONLY_NOTICE: &str =
 pub const FULL_NOTICE: &str =
     "[coor wrap] Preflight level: full. The review-only limit ended: you can take new issues.";
 
+/// The fixed line of a level, or `None` for another text.
+pub fn level_notice(text: &str) -> Option<&'static str> {
+    [REVIEW_ONLY_NOTICE, FULL_NOTICE]
+        .into_iter()
+        .find(|line| *line == text)
+}
+
 /// True for the fixed line of a level: the tool must get it before a task.
 pub fn is_level(text: &str) -> bool {
-    text == REVIEW_ONLY_NOTICE || text == FULL_NOTICE
+    level_notice(text).is_some()
 }
 
 /// Default retry wait in seconds when `WAIT` omits `retry=<s>`.
@@ -74,6 +81,9 @@ struct Shared {
     until: Option<Instant>,
     /// The check that ran when the channel delivery ended (#579).
     handed_over: Option<Running>,
+    /// The last level line that the channel wrote and its server did not
+    /// read: the typed gate gives it before a later level (#579).
+    untold: Option<&'static str>,
 }
 
 /// Asynchronous per-task preflight gate shared by typed and channel delivery.
@@ -94,6 +104,7 @@ impl Gate {
                 waited: false,
                 until: None,
                 handed_over: None,
+                untold: None,
             })),
         }
     }
@@ -108,11 +119,14 @@ impl Gate {
     }
 
     /// The channel delivery ends: its running check goes to the other gate,
-    /// which takes a `WAIT` of it as its own (#579). Call it before a task
-    /// goes to the typed delivery.
-    pub fn hand_over(&mut self) {
-        if let GateState::Checking(running) = std::mem::replace(&mut self.state, GateState::Idle) {
-            self.shared().handed_over = Some(running);
+    /// which takes a `WAIT` of it as its own, and the last level line that
+    /// no server read (#579). Call it before a task goes to the typed delivery.
+    pub fn hand_over(&mut self, untold: Option<&'static str>) {
+        let state = std::mem::replace(&mut self.state, GateState::Idle);
+        let mut shared = self.shared();
+        shared.untold = untold;
+        if let GateState::Checking(running) = state {
+            shared.handed_over = Some(running);
         }
     }
 
@@ -142,7 +156,7 @@ impl Gate {
     ) -> Decision {
         let mut decision = Decision {
             hold: true,
-            notice: None,
+            notice: self.shared().untold.take(),
         };
         if !matches!(self.state, GateState::Checking(..)) {
             let other = self.shared().handed_over.take();
@@ -156,7 +170,9 @@ impl Gate {
             let Some(ended) = running.poll(now) else {
                 return decision;
             };
-            decision.notice = self.finish(now, checked, ended, again, note);
+            if let Some(text) = self.finish(now, checked, ended, again, note) {
+                decision.notice = Some(text);
+            }
         }
         if self.shared().until.is_some_and(|until| now < until) {
             return decision;
