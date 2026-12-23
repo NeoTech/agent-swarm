@@ -87,7 +87,7 @@ test("run_case records FAIL and skips the case when the session is not idle", ()
     return m[0];
   };
   const probe = [
-    'ONLY=""; RESULTS=""; PASSED=0; FAILED=0; STOPPED_PID=""; RAN=0',
+    'ONLY=""; RESULTS=""; PASSED=0; FAILED=0; STOPPED_PID=""; RAN=0; BEGUN=""',
     "wait_for() { return 1; }",
     "mark() { :; }",
     'first_line() { echo "(stub line)"; }',
