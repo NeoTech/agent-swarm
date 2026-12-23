@@ -14,8 +14,7 @@ overrule each entry.
   that line to `pending.jsonl` in the agent folder at once, and the next
   `Loop::pump` (also after a restart) handles it first, then deletes the
   file. When the file cannot be written, the loop handles the line now, with
-  the lookup. `Drain::settle_for` does not change: it still takes no event
-  after its limit.
+  the lookup. `Drain::settle_for` still takes no event after its limit.
 - **Why the disk**: the monitor channel is a rendezvous channel. When the loop
   takes a line, the send of the monitor returns, and the monitor can move its
   cursor past the line. A line kept only in memory is lost when the process
@@ -32,6 +31,13 @@ overrule each entry.
   `a line in pending.jsonl is not handled yet`, so no session starts with
   no listener. Each pump tries the file again; the pause ends when it is
   handled.
+- **A new line that fails** (review 3 of PR #580): each line from the monitor
+  whose holds or inbox write fails goes to `pending.jsonl` too, at the limit
+  and in each pump. `drain` and `settle_for` then take no newer line. A
+  scoped hold goes to the inbox only after a good holds write, so a retry adds
+  it one time. The retry writes the holds table first: a `GO` that ended a hold
+  only in memory is then on the disk. When `pending.jsonl` cannot be written
+  either, the line is lost and the log says so.
 - **Why**: issue #576. A `HOLD all` can wait while a slow lease lookup of an
   earlier broadcast `HOLD #N` runs past the 5 s limit. Decision 561.2 leaves
   that line for the next pump, and the session starts. A line with no lookup

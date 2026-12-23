@@ -19,17 +19,17 @@ use super::super::run::Loop;
 use super::pending::{stops_at_the_limit, PENDING_FILE};
 use super::{Event, NEW_INBOX};
 
-const ME: &str = "bot";
+pub(super) const ME: &str = "bot";
 
 fn no_env(_key: &str) -> Option<String> {
     None
 }
 
-fn line(to: &str, body: &str) -> Event {
+pub(super) fn line(to: &str, body: &str) -> Event {
     line_seq(1, to, body)
 }
 
-fn line_seq(seq: u64, to: &str, body: &str) -> Event {
+pub(super) fn line_seq(seq: u64, to: &str, body: &str) -> Event {
     Event::Line(
         json!({
             "seq": seq,
@@ -42,9 +42,9 @@ fn line_seq(seq: u64, to: &str, body: &str) -> Event {
     )
 }
 
-struct Harness {
+pub(super) struct Harness {
     root: std::path::PathBuf,
-    agent: Loop<'static>,
+    pub(super) agent: Loop<'static>,
 }
 
 impl Drop for Harness {
@@ -53,7 +53,7 @@ impl Drop for Harness {
     }
 }
 
-fn harness(name: &str) -> (Harness, mpsc::SyncSender<Event>) {
+pub(super) fn harness(name: &str) -> (Harness, mpsc::SyncSender<Event>) {
     harness_at(name, "http://127.0.0.1:9")
 }
 
@@ -216,13 +216,13 @@ fn an_ended_monitor_stops_the_start_before_the_inbox_moves() {
     );
 }
 
-fn set_mode(path: &std::path::Path, mode: u32) {
+pub(super) fn set_mode(path: &std::path::Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
 /// Keep a broadcast HOLD on an issue at the limit, in the pending file.
-fn keep_a_hold(h: &mut Harness, tx: &mpsc::SyncSender<Event>) -> std::path::PathBuf {
+pub(super) fn keep_a_hold(h: &mut Harness, tx: &mpsc::SyncSender<Event>) -> std::path::PathBuf {
     tx.send(line("all", "HOLD #123")).unwrap();
     h.agent
         .settle_bounded(Duration::from_millis(250), Duration::ZERO);

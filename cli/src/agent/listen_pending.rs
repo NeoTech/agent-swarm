@@ -86,23 +86,25 @@ impl Loop<'_> {
                 return false;
             }
         };
-        // Review of PR #580: a line whose hold or inbox write failed stays
-        // in the file for the next pump.
-        let mut left = String::new();
-        for line in text.lines().filter(|l| !l.is_empty()) {
-            if !self.on_line(line) {
-                left.push_str(line);
-                left.push('\n');
-            }
+        // The retry of a GO finds no hold in the table and writes nothing, so
+        // the table of the failed try is written first.
+        if !self.save_holds() {
+            return false;
         }
-        let done = if left.is_empty() {
+        // A line whose holds or inbox write failed stays in the file for the
+        // next pump, with each line after it: the order does not change.
+        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+        let done = lines
+            .iter()
+            .position(|line| !self.on_line(line))
+            .unwrap_or(lines.len());
+        let left = &lines[done..];
+        let updated = if left.is_empty() {
             std::fs::remove_file(&path)
         } else {
-            // A new file, then a rename: a crash keeps the old file whole.
-            let new = path.with_extension("jsonl.new");
-            std::fs::write(&new, &left).and_then(|()| std::fs::rename(&new, &path))
+            self.write_pending(&left.join("\n"))
         };
-        if let Err(err) = done {
+        if let Err(err) = updated {
             self.log
                 .line(&format!("cannot update {}: {err}", path.display()));
             return false;
@@ -124,6 +126,8 @@ impl Loop<'_> {
         };
         if let Event::Line(text) = &event {
             if needs_lease_lookup(text, &self.me) && self.keep_pending(text) {
+                self.log
+                    .line("monitor: a HOLD on an issue waits for the next pump");
                 return;
             }
         }
@@ -131,30 +135,44 @@ impl Loop<'_> {
         self.beat();
     }
 
-    /// Write the line to [`PENDING_FILE`]. False when it cannot: the caller
-    /// then handles the line now, with the lookup, so it is not lost.
+    /// Keep a line whose holds or inbox write failed: the monitor can move
+    /// its cursor past it. The loop pauses and takes no newer line until a
+    /// pump handled this one.
+    pub(super) fn keep_failed(&mut self, text: &str) {
+        if self.keep_pending(text) {
+            self.pending_stuck = true;
+            self.log
+                .line("monitor: a line whose write failed waits for the next pump");
+        }
+    }
+
+    /// Write the line to [`PENDING_FILE`]. False when it cannot. The file does
+    /// not exist here: [`Loop::take_pending`] removed it before the loop took
+    /// a line, and the loop takes no line after a kept one.
     fn keep_pending(&self, text: &str) -> bool {
+        let written = self.write_pending(text);
+        if let Err(err) = &written {
+            self.log.line(&format!(
+                "cannot write {}: {err}",
+                self.pending_file().display()
+            ));
+        }
+        written.is_ok()
+    }
+
+    /// A new file, then a rename: a crash keeps the old file whole.
+    fn write_pending(&self, lines: &str) -> std::io::Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
         let path = self.pending_file();
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).append(true);
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let written = options
-            .open(&path)
-            .and_then(|mut file| writeln!(file, "{text}").and_then(|()| file.sync_all()));
-        match written {
-            Ok(()) => {
-                self.log
-                    .line("monitor: a HOLD on an issue waits for the next pump");
-                true
-            }
-            Err(err) => {
-                self.log
-                    .line(&format!("cannot write {}: {err}", path.display()));
-                false
-            }
-        }
+        let new = path.with_extension("jsonl.new");
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&new)?;
+        writeln!(file, "{lines}")?;
+        file.sync_all()?;
+        std::fs::rename(&new, &path)
     }
 }

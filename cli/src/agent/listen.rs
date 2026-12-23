@@ -107,6 +107,11 @@ pub(super) trait Drain {
     fn beat(&self);
     /// End the holds that are too old.
     fn end_old_holds(&mut self);
+    /// True while a line that was taken is not handled: no newer line is
+    /// taken before it (#576).
+    fn blocked(&self) -> bool {
+        false
+    }
 
     /// Handle each waiting event. The heartbeat comes after each event too,
     /// so a stream of events with no pause and no log line still gets a
@@ -120,6 +125,9 @@ pub(super) trait Drain {
         // A short wait for each line: the monitor sends the next one only
         // after the loop took this one (a rendezvous channel).
         for _ in 0..DRAIN_MAX {
+            if self.blocked() {
+                break;
+            }
             let Ok(event) = self.events().recv_timeout(Duration::from_millis(5)) else {
                 break;
             };
@@ -137,7 +145,7 @@ pub(super) trait Drain {
         let end = Instant::now() + max;
         loop {
             let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            if left.is_zero() || self.blocked() {
                 break;
             }
             let Ok(event) = self.events().recv_timeout(quiet.min(left)) else {
@@ -167,7 +175,9 @@ impl Drain for Loop<'_> {
     fn handle(&mut self, event: Event) {
         match event {
             Event::Line(text) => {
-                self.on_line(&text);
+                if !self.on_line(&text) {
+                    self.keep_failed(&text);
+                }
             }
             Event::Note(text) => {
                 let text = text.strip_prefix("coor monitor: ").unwrap_or(&text);
@@ -178,6 +188,10 @@ impl Drain for Loop<'_> {
                 self.monitor_ended = Some(why);
             }
         }
+    }
+
+    fn blocked(&self) -> bool {
+        self.pending_stuck
     }
 
     fn beat(&self) {
@@ -252,7 +266,8 @@ impl Loop<'_> {
     }
 
     /// Handle one message line. False when a write of the holds file or the
-    /// inbox file failed (#576: a kept line then stays on the disk).
+    /// inbox file failed (#576: the line then stays in the pending file and is
+    /// handled again, so the inbox write comes only after a good holds write).
     fn on_line(&mut self, text: &str) -> bool {
         // `ack <seq> by <agent>`: the monitor form of an acknowledgement.
         if text.starts_with("ack ") {
@@ -279,7 +294,7 @@ impl Loop<'_> {
                 self.log.line(&format!(
                     "{label} ({from}): no stop; the next session reads it"
                 ));
-                self.save_holds() & self.add_inbox(text)
+                self.save_holds() && self.add_inbox(text)
             }
             Effect::Ended(labels) => {
                 self.log
@@ -341,3 +356,7 @@ mod tests;
 #[cfg(test)]
 #[path = "listen_limit_tests.rs"]
 mod limit_tests;
+
+#[cfg(test)]
+#[path = "listen_failed_write_tests.rs"]
+mod failed_write_tests;
