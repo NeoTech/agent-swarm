@@ -1162,7 +1162,10 @@ that report (`cli/src/wrap/screen_codex_tests.rs`,
 
   The startup prompt tells Codex to read the new lines of `$COOR_WRAP_LOG`
   at each nudge. A supervisor (for example a service with a restart rule)
-  starts it again when `tmux has-session -t wrap-<name>` fails. A wrapper
+  starts it again when `tmux -L wrap-<name> has-session -t wrap-<name>`
+  fails. The check must name the same tmux server (`-L`): without it, tmux
+  asks the default server, finds no session and the supervisor starts a
+  second agent. A wrapper
   that runs its own `coor monitor` while the agent is stopped must end that
   monitor before it starts `coor wrap`: else `coor wrap` finds a second
   monitor and exits with code 2.
