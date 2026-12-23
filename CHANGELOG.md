@@ -21,6 +21,11 @@
   After the third review: a fence of a list item also ends with its item (a
   text line left of the item, a new item), and a list mark with 5 spaces
   after it (`-     head ...`) starts indented code.
+- A link change on the earlier lease of a stored `issue:<N>` and
+  `file:pr/<N>` pair follows the same rule as a renewal: the earlier lease
+  stays. `coor bridge github` prints the pull request link that the broker
+  kept, not the one that it asked for. The note of a head branch that the
+  broker does not take no longer says that the pull request link stays (#577).
 - `coor digest --help-wanted` has two new settings of the rules file (#601).
   Both are off when the file does not have them: the list is then as in
   0.1.20. The built-in Camcraft profile turns both on.
@@ -35,6 +40,19 @@
   of the same agent after the failed audit counts; the PR is then listed for
   an audit (#604). An audit that says `changes no label` or `changes nothing`
   is no failed audit (#603).
+- Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
+  each Claude Code session in the manual permission mode (#583). The `type`
+  and `hold` sessions allow only `sleep 6` and a read of the wrap log. A
+  permission dialog that no case expects fails the case and is named in the
+  report. No person must accept a warning before the first run. The script
+  presses Enter only on the idle input prompt. It does not answer the folder
+  trust question: a person trusts a parent folder one time. Before the first
+  session, the script runs `coor preflight` with the settings of the
+  sessions and stops with exit 2 when the result is not `READY full`. A
+  `FAIL` line names a change of the preflight level in its case. A case does
+  not start on a numbered menu or a dialog text above a stale input field,
+  also in the `ask` session. The check before an Enter reads one capture of
+  the screen.
 
 ## 0.1.20 (2026-12-22)
 

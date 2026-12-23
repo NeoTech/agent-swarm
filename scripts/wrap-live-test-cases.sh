@@ -5,9 +5,50 @@
 # and the transcript of the tool (transcript_has) second. The reply of the
 # model is not checked.
 
+# --- permissions (#583) ---------------------------------------------------------
+
+# permission_settings <session>: the settings file of Claude Code. The ask
+# session asks for each Bash command. The other sessions allow only what the
+# cases make the model do: the command of TURN, and a read of the wrap log
+# that the nudge line names. A Read rule with // is an absolute path.
+# The path goes into JSON and into a path pattern with no escape: a character
+# that changes the meaning of either one (" \ * ? [ ] and the control
+# characters) stops the run before a session starts.
+permission_settings() {
+  local log
+  if [ "$1" = ask ]; then
+    printf '{"permissions":{"defaultMode":"manual","ask":["Bash","Bash(*)"]}}\n'
+    return 0
+  fi
+  log="$(log_of "$1")"
+  case "$log" in
+    *[!A-Za-z0-9._/+@,~\ -]*)
+      echo "wrap-live-test: the scratch folder $WORK has a character that the settings file cannot hold; use a TMPDIR of letters, digits, spaces and . _ - / + @ , ~" >&2
+      return 1
+      ;;
+  esac
+  printf '{"permissions":{"defaultMode":"manual","allow":["Bash(sleep 6)","Read(/%s)"]}}\n' "$log"
+}
+
+# permission_args <session>: the arguments of Claude Code, in PERMISSION_ARGS.
+# The type and hold sessions do not load the user settings, so an allow rule
+# of the user does not make the list wider.
+permission_args() {
+  PERMISSION_ARGS=(--permission-mode manual --settings "$WORK/$1-settings.json")
+  [ "$1" = ask ] || PERMISSION_ARGS+=(--setting-sources project)
+}
+
+# --- the parts of the cases ------------------------------------------------------
+
 # A turn of several short commands: about 25 s of work with output.
 TURN="Use the Bash tool four times, one call for each command: sleep 6, sleep 6, sleep 6, sleep 6. Then reply with the word DONE."
 OK="Reply with the word OK."
+
+transcripts() { cat "$CLAUDE_DIR"/projects/*"$RUN_ID$1"/*.jsonl 2>/dev/null; }
+# A line of the user, or a line that Claude Code queued during a turn.
+transcript_has() { transcripts "$1" | grep -F -- "$2" | grep -Eq '"type":"(user|queue-operation)"'; }
+queued_has() { transcripts "$1" | grep -F -- "$2" | grep -q '"type":"queue-operation"'; }
+transcript_count() { transcripts "$1" | grep -F -- "$2" | grep -Ec '"type":"(user|queue-operation)"'; }
 
 # The direct message is typed, gets its Enter, and is in the transcript.
 delivered() {
@@ -124,7 +165,9 @@ case_two_direct_2s() {
 case_user_text_held() {
   local t draft
   t="$(tok held)"
-  draft="draft$(tok user)"
+  # Letters only, with no y: no character of it can answer a question (#583).
+  draft="draft$(tok user | tr '0-9' 'a-j')"
+  may_start "$1" || { WHY="the $1 session showed no idle prompt for the text of the user"; return 1; }
   tmux -L "$SOCKET" send-keys -t "$1" -l "$draft"
   sleep 1
   push "$BOSS" "$(agent_of "$1")" "DIRECT $OK ref $t" || return 1

@@ -1,7 +1,7 @@
 // Tests of scripts/wrap-live-test.sh (#482) with no tmux and no Claude login: the options, the case list, and that each case has a function and a row in docs/wrap-test.md.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("wrap-live-test.sh", import.meta.url));
 const casesFile = fileURLToPath(new URL("wrap-live-test-cases.sh", import.meta.url));
+const screenFile = fileURLToPath(new URL("wrap-live-test-screen.sh", import.meta.url));
 const doc = fileURLToPath(new URL("../docs/wrap-test.md", import.meta.url));
 const release = fileURLToPath(new URL("../docs/release.md", import.meta.url));
 
@@ -22,8 +23,8 @@ function caseNames() {
   return out.stdout.split("\n").filter(Boolean);
 }
 
-test("both files are valid bash", () => {
-  for (const file of [script, casesFile]) {
+test("the three files are valid bash", () => {
+  for (const file of [script, screenFile, casesFile]) {
     const out = spawnSync("bash", ["-n", file], { encoding: "utf8" });
     assert.equal(out.status, 0, `${file}: ${out.stderr}`);
   }
@@ -90,6 +91,8 @@ test("run_case records FAIL and skips the case when the session is not idle", ()
     "wait_for() { return 1; }",
     "mark() { :; }",
     'first_line() { echo "(stub line)"; }',
+    "refuse_dialog() { return 1; }",
+    "ended() { return 1; }",
     "case_idle_nudge() { RAN=1; return 0; }",
     fn("record"),
     fn("run_case"),
@@ -158,7 +161,7 @@ test("start_session runs coor wrap in a clean environment", () => {
       extractFn(text, "start_session"),
       "attach_client() { :; }",
       'tmux() { while [ $# -gt 0 ]; do case "$1" in -c) shift 2 ;; -L|-f|-s|-x|-y) shift 2 ;; new-session|-d) shift ;; *) break ;; esac; done; "$@"; }',
-      "start_session type --dangerously-skip-permissions",
+      "start_session type --permission-mode manual",
     ].join("\n");
     const out = spawnSync("bash", ["-c", probe], {
       encoding: "utf8",
@@ -197,78 +200,79 @@ test("start_session runs coor wrap in a clean environment", () => {
 });
 
 test("ask session forces manual permission prompts for Bash", () => {
-  const text = readFileSync(script, "utf8");
-  assert.match(text, /--permission-mode\s+manual/);
-  assert.match(text, /--settings\s+/);
-  assert.match(text, /"ask":\s*\["Bash"/);
+  const [settings, args] = permissionsOf("ask");
+  assert.deepEqual(settings, { permissions: { defaultMode: "manual", ask: ["Bash", "Bash(*)"] } });
+  assert.deepEqual(args, ["--permission-mode", "manual", "--settings", "/s/ask-settings.json"]);
 });
 
-test("stop_sessions sends normal exit before report and wrap_exit_report reads counts", () => {
-  const text = readFileSync(script, "utf8");
-  const stopIdx = text.indexOf("\nstop_sessions\n");
-  const reportIdx = text.indexOf('echo "== coor wrap live test =="');
-  assert.ok(stopIdx !== -1 && reportIdx !== -1 && stopIdx < reportIdx, "stop_sessions must run before report");
+// The settings file and the arguments that the script makes for a session.
+function permissionsOf(session) {
+  const cases = readFileSync(casesFile, "utf8");
+  const probe = [
+    "WORK=/s",
+    'log_of() { echo "/s/$1/monitor.log"; }',
+    extractFn(cases, "permission_settings"),
+    extractFn(cases, "permission_args"),
+    `permission_settings ${session}`,
+    `permission_args ${session}`,
+    'printf "%s\\n" "${PERMISSION_ARGS[@]}"',
+  ].join("\n");
+  const out = spawnSync("bash", ["-c", probe], { encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  const [json, ...args] = out.stdout.trim().split("\n");
+  return [JSON.parse(json), args];
+}
 
-  const dir = mkdtempSync(join(tmpdir(), "wrap-exit-"));
-  try {
-    for (const [name, logBody] of [
-      ["type", "coor wrap: the monitor ended: closed\n"],
-      ["hold", `coor wrap: 2 line(s) were not sent to the program: 1 not typed, 1 typed with no Enter. The messages are in the log ${dir}/broker/homes/gh-1.wrap-hold/wrap/monitor.log\n`],
-    ]) {
-      const logDir = join(dir, "broker", "homes", `gh-1.wrap-${name}`, "wrap");
-      mkdirSync(logDir, { recursive: true });
-      writeFileSync(join(logDir, "monitor.log"), logBody, "utf8");
-    }
-    const keysLog = join(dir, "keys.log");
-    const aliveDir = join(dir, "alive");
-    mkdirSync(aliveDir, { recursive: true });
-    writeFileSync(join(aliveDir, "type"), "1", "utf8");
-    writeFileSync(join(aliveDir, "hold"), "1", "utf8");
+test("type and hold run in the manual mode and allow only the exact commands of the cases (#583)", () => {
+  for (const session of ["type", "hold"]) {
+    const [settings, args] = permissionsOf(session);
+    assert.deepEqual(settings, {
+      permissions: {
+        defaultMode: "manual",
+        allow: ["Bash(sleep 6)", `Read(//s/${session}/monitor.log)`],
+      },
+    });
+    assert.deepEqual(args, [
+      "--permission-mode", "manual", "--settings", `/s/${session}-settings.json`, "--setting-sources", "project",
+    ]);
+  }
+});
 
+test("a scratch path that JSON or the Read rule cannot hold stops the run (#583)", () => {
+  const cases = readFileSync(casesFile, "utf8");
+  for (const work of ['/t/a"b', "/t/a\\b", "/t/a*b", "/t/a?b", "/t/a[b]", "/t/a\tb"]) {
     const probe = [
-      `WORK="${dir}"`,
-      `BROKER_DIR="${dir}/broker"`,
-      'SOCKET="coor-wrap-live-$$"',
-      'STOPPED_PID=""',
-      extractFn(text, "agent_of"),
-      extractFn(text, "home_of"),
-      extractFn(text, "log_of"),
-      extractFn(text, "is_idle"),
-      "field_shows() { return 0; }",
-      "is_busy() { return 1; }",
-      "dialog_shows() { return 1; }",
-      extractFn(text, "wait_for"),
-      extractFn(text, "stop_sessions"),
-      extractFn(text, "wrap_exit_report"),
-      `tmux() {
-        shift 2
-        local sub="$1"; shift
-        case "$sub" in
-          has-session)
-            shift
-            [ -f "${aliveDir}/$1" ]
-            ;;
-          send-keys)
-            shift
-            local t="$1"; shift
-            [ "$1" = "-l" ] && shift
-            printf '%s:%s\\n' "$t" "$1" >> "${keysLog}"
-            if [ "$1" = "Enter" ]; then rm -f "${aliveDir}/$t"; fi
-            ;;
-        esac
-      }`,
-      "stop_sessions",
-      "wrap_exit_report",
+      `WORK='${work}'`,
+      'log_of() { echo "$WORK/$1/monitor.log"; }',
+      extractFn(cases, "permission_settings"),
+      "permission_settings type",
     ].join("\n");
-
     const out = spawnSync("bash", ["-c", probe], { encoding: "utf8" });
-    assert.equal(out.status, 0, out.stderr);
-    const keys = readFileSync(keysLog, "utf8");
-    assert.match(keys, /^type:\/exit$/m);
-    assert.match(keys, /^hold:\/exit$/m);
-    assert.match(out.stdout, /^exit type: 0 not typed, 0 typed with no Enter$/m);
-    assert.match(out.stdout, /^exit hold: .*2 line\(s\) were not sent to the program: 1 not typed, 1 typed with no Enter.*<scratch>/m);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+    assert.equal(out.status, 1, work);
+    assert.equal(out.stdout, "", work);
+    assert.match(out.stderr, /cannot hold; use a TMPDIR of letters/, work);
+  }
+  // A space and the usual folder names stay valid JSON.
+  const probe = [
+    "WORK='/t/My Trust/coor-wrap-live.a_b+c@d,e~f'",
+    'log_of() { echo "$WORK/$1/monitor.log"; }',
+    extractFn(cases, "permission_settings"),
+    "permission_settings type",
+  ].join("\n");
+  const out = spawnSync("bash", ["-c", probe], { encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(
+    JSON.parse(out.stdout).permissions.allow[1],
+    "Read(//t/My Trust/coor-wrap-live.a_b+c@d,e~f/type/monitor.log)",
+  );
+});
+
+test("no file of the live test names a flag or a setting that skips the permission questions (#583)", () => {
+  for (const file of [script, screenFile, casesFile, doc]) {
+    assert.doesNotMatch(
+      readFileSync(file, "utf8"),
+      /dangerously-skip-permissions|bypassPermissions|skipDangerousModePermissionPrompt|dontAsk|acceptEdits/,
+      file,
+    );
   }
 });

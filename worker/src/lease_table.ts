@@ -235,10 +235,12 @@ export class LeaseTable {
    * The older lease that stops a renewal of `held`. A broker of an older version could store two leases that
    * exclude each other: the first one taken stays, and the other one ends at its expiry.
    */
-  private older(held: LeaseRow): LeaseRow | undefined {
-    return this.conflicts(held.holder, held.key, held.pr).find(
-      (other) => other.taken_ms < held.taken_ms || (other.taken_ms === held.taken_ms && other.key < held.key),
-    );
+  private older(held: LeaseRow, link: number | null = held.pr): LeaseRow | undefined {
+    const stored = new Set(this.conflicts(held.holder, held.key, held.pr).map((other) => other.key));
+    const before = (other: LeaseRow): boolean =>
+      other.taken_ms < held.taken_ms || (other.taken_ms === held.taken_ms && other.key < held.key);
+    // A conflict that the lease has already is a stored pair: the older lease stays. A conflict of a new link refuses it.
+    return this.conflicts(held.holder, held.key, link).find((other) => !stored.has(other.key) || before(other));
   }
 
   /**
@@ -251,7 +253,7 @@ export class LeaseTable {
     held?: LeaseRow,
   ): { pr: number | null; conflict: LeaseRow | undefined } {
     const blocker = (link: number | null): LeaseRow | undefined =>
-      held !== undefined && held.pr === link ? this.older(held) : this.conflicts(request.holder, request.key, link)[0];
+      held !== undefined ? this.older(held, link) : this.conflicts(request.holder, request.key, link)[0];
     const conflict = blocker(pr);
     if (conflict !== undefined && request.exactLink === true && pr !== null && blocker(null) === undefined)
       return { pr: null, conflict: undefined };

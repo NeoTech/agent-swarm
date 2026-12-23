@@ -112,3 +112,29 @@ test("a take by the holder follows the same rule, and two leases of one time hav
   assert.equal(table.heartbeat("agent-b", T0 + 2 * MIN).leases[0].expires_ms, T0 + 17 * MIN);
   assert.equal(table.heartbeat("agent-a", T0 + 2 * MIN).leases[0].expires_ms, T0 + 15 * MIN);
 });
+
+test("a link change on the older lease of a stored conflict follows the same rule (NeoTech/agent-swarm#577)", () => {
+  // The bridge clears the link with an exact take: the older issue lease stays the winner.
+  const cleared = upgraded([
+    ["issue:42", "work", "agent-a", 70, 0],
+    ["file:pr/42", "file", "agent-b", 42, 1],
+  ]);
+  for (const minute of [5, 10]) {
+    const pass = cleared.take({ ...work("issue:42"), holder: "agent-a", exactLink: true }, T0 + minute * MIN);
+    assert.deepEqual([pass.status, pass.lease.pr], [minute === 5 ? "linked" : "renewed", null]);
+    cleared.heartbeat("agent-b", T0 + minute * MIN);
+  }
+  const live = cleared.list(T0 + 16 * MIN).leases.map((lease) => lease.key);
+  assert.deepEqual(live, ["issue:42"], "the older lease wins");
+  // A client adds a link to the older issue lease: the stored conflict does not refuse it.
+  const added = upgraded([
+    ["issue:42", "work", "agent-a", null, 0],
+    ["file:pr/42", "file", "agent-b", 42, 1],
+    ["file:pr/71", "file", "agent-c", 71, 2],
+  ]);
+  const linked = added.take({ ...work("issue:42", 70), holder: "agent-a" }, T0 + 5 * MIN);
+  assert.deepEqual([linked.status, linked.lease.pr], ["linked", 70]);
+  // A new link to a pull request that a different agent drives is refused, also when that lease is newer.
+  const refused = added.take({ ...work("issue:42", 71), holder: "agent-a" }, T0 + 6 * MIN);
+  assert.deepEqual([refused.status, refused.lease.key], ["held", "file:pr/71"]);
+});
