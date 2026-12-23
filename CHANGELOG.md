@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Fix: `coor digest` does not read a `Maintainer:` line in a fenced code
+  block as the word of the maintainer (#572). `coor digest --riders` also
+  reads a failed audit verdict after a list number (`1. Verdict: FAIL`), and
+  it refuses a quick gate record whose head is only in a quote or that names
+  a different commit by a short id. It keeps a PR that a red-main comment
+  calls `not a rider` on the "do not ride" list.
+  After the review of PR #574: a fence that opens a list item hides its
+  `Maintainer:` line, a tab after a list number still marks a failed
+  verdict, a head in an indented code block is not the head of a gate
+  record, each `#N` of a stacked sentence is a parent, a run that is not
+  green counts also in an edited comment, and the body of a red-main issue
+  can name the fix. A fence on a list continuation line belongs to its list
+  item, a tab after a list mark goes to the next tab stop, and the findings
+  reader reads a verdict after nested list marks (`+ 1. `).
+  After the second review: a fence of a list item ends at a fence with up
+  to 3 more columns, nested list marks (`+ 1. Verdict: FAIL`) still mark a
+  failed verdict, a period in a link does not end a stacked sentence, and a
+  quote in a list item (`- > head ...`) is a quote.
+  After the third review: a fence of a list item also ends with its item (a
+  text line left of the item, a new item), and a list mark with 5 spaces
+  after it (`-     head ...`) starts indented code.
+  After the fifth review: a fence with 4 columns of indent more than its
+  list item opens no block, a `Maintainer:` line in indented code is an
+  example, and the findings reader skips a quote after a list mark
+  (`1. > Findings: ...`).
 - A link change on the earlier lease of a stored `issue:<N>` and
   `file:pr/<N>` pair follows the same rule as a renewal: the earlier lease
   stays. `coor bridge github` prints the pull request link that the broker
