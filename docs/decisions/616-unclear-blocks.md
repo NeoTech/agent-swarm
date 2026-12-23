@@ -14,7 +14,11 @@ and after tabs are long.
 2. A text is unclear when it has a fence-like line in a different place (a
    list item, a quote, an indent), an end fence with an indent, a fence
    with no end, a tab in the indent or the marks of a line outside a
-   block, or an HTML comment over more than one line.
+   block, or an HTML comment over more than one line. The review of
+   PR #618 added two forms: an end fence with white space other than
+   spaces and tabs after it (a no-break space), and a carriage return with
+   no line feed after it (CommonMark ends a line there; the reader does
+   not split there).
 3. An unclear text gives no positive word: no clean findings
    (`findings unreadable (unclear Markdown blocks)`), no merge line and
    no green quick gate record. Its negative words (a hold, a blocker, a

@@ -141,9 +141,10 @@ Drafts are not listed.
 The readers of `coor digest` and `--riders` read only one block form: a
 fence (```` ``` ```` or `~~~`) at the left edge, with an end fence at the
 left edge. A text is unclear when it has a fence in a list item, in a
-quote or after an indent, an end fence with an indent, a fence with no
-end, a tab in the indent or the marks of a line (outside a block), or an
-HTML comment over more than one line. The CommonMark rules for these
+quote or after an indent, an end fence with an indent or with white space
+other than spaces and tabs after it, a fence with no end, a tab in the
+indent or the marks of a line (outside a block), an HTML comment over more
+than one line, or a carriage return with no line feed after it. The CommonMark rules for these
 forms are long, and a small error can hide a fail or show an example as a
 word (#616). An unclear text gives no clean findings (`findings unreadable
 (unclear Markdown blocks)`), no merge word and no green quick gate record.

@@ -5,7 +5,9 @@
 - Fixed: `coor digest` and `--riders` fail closed on Markdown blocks that
   are not clear (#616). Only a fence at the left edge is read. A fence in a
   list item, in a quote or after an indent, a fence with no end, a tab in
-  the marks of a line or a comment over more than one line makes the text
+  the marks of a line, a comment over more than one line, an end fence with
+  white space other than spaces and tabs after it or a carriage return with
+  no line feed after it makes the text
   unclear: it gives no clean findings (`findings unreadable (unclear
   Markdown blocks)`), no merge word and no green gate record, and its holds
   and fail verdicts count from each line. An indented `Maintainer:` hold

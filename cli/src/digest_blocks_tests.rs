@@ -98,6 +98,10 @@ fn a_text_with_unclear_blocks_is_not_clean_and_says_so() {
         // GitHub does not show a findings line in a comment.
         format!("<!--\n{CLEAN}\n-->"),
         format!("\t{CLEAN}"),
+        // PR #618 review: a no-break space after an end fence, and a
+        // carriage return alone, keep the findings line in a block.
+        format!("~~~\nx\n~~~\u{00A0}\n{CLEAN}"),
+        format!("Example:\r~~~\n{CLEAN}"),
     ] {
         let found = findings(&body);
         assert!(found.unreadable, "{body}");
@@ -106,6 +110,13 @@ fn a_text_with_unclear_blocks_is_not_clean_and_says_so() {
             "findings unreadable (unclear Markdown blocks)",
             "{body}"
         );
+    }
+    // The same two texts give no merge word.
+    for body in [
+        format!("~~~\nx\n~~~\u{00A0}\n{}", merge()),
+        format!("Example:\r~~~\n{}", merge()),
+    ] {
+        assert_ne!(word(&[note(&body, 1)]), Word::Merge, "{body:?}");
     }
     // A fail after a fence with no end still counts.
     let audit = format!("{CLEAN}\n```\nVerdict: FAIL");

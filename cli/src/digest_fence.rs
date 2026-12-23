@@ -130,8 +130,10 @@ fn fence(text: &str) -> Option<(char, usize, &str)> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Blocks<'a> {
     /// True when the place of each line is clear: each fence is at the left
-    /// edge and has an end, no line starts with a tab (also after its list
-    /// and quote marks), and no HTML comment goes over more than one line.
+    /// edge and has an end with only spaces and tabs after it, no line
+    /// starts with a tab (also after its list and quote marks), no HTML
+    /// comment goes over more than one line, and no carriage return stands
+    /// alone.
     /// A fence in a list item, in a quote or after an indent, a tab and a
     /// comment block can hide a line or show one that is code. The readers
     /// read no clean verdict, merge word or green record from an unclear
@@ -146,17 +148,20 @@ pub(crate) struct Blocks<'a> {
 /// Read the blocks of a text ([`Blocks`]).
 pub(crate) fn blocks(text: &str) -> Blocks<'_> {
     let mut open: Option<(char, usize)> = None;
-    let mut sure = true;
+    // A carriage return alone also ends a line in CommonMark ("Characters
+    // and lines"); `str::lines` does not split there.
+    let mut sure = !text.replace("\r\n", "\n").contains('\r');
     let mut out = Vec::new();
     for line in text.lines() {
         let lead = after_marks(line, &['>', ' ', '\t']);
         if let Some((mark, length)) = open {
-            // Only a fence of the same character, as long or longer, with no
-            // text after it can end the block; it must be at the left edge.
+            // Only a fence of the same character, as long or longer, with only
+            // spaces and tabs after it can end the block; it must be at the
+            // left edge. Other white space after it is unclear.
             let end = fence(line.trim_start())
                 .filter(|(m, l, rest)| *m == mark && *l >= length && rest.trim().is_empty());
-            if end.is_some() {
-                if line.starts_with(mark) {
+            if let Some((_, _, rest)) = end {
+                if line.starts_with(mark) && rest.trim_matches([' ', '\t']).is_empty() {
                     open = None;
                 } else {
                     sure = false;
@@ -241,6 +246,10 @@ mod tests {
             "- \tx",
             "a\n~~~\nb",
             "<!--\nb\n-->",
+            // White space other than a space or a tab after an end fence,
+            // and a carriage return alone (PR #618 review).
+            "~~~\nx\n~~~\u{00A0}\nb",
+            "Example:\r~~~\nb",
         ] {
             let read = blocks(text);
             assert!(!read.sure, "{text}");
@@ -249,6 +258,8 @@ mod tests {
         // A tab in a block or later in a line is clear.
         assert_eq!(sure("```\n\tx\n```\na\tb"), vec!["a\tb"]);
         assert_eq!(sure("````\n  ```\n````\nb"), vec!["b"]);
+        // CR LF line ends and spaces or tabs after an end fence are clear.
+        assert_eq!(sure("```\r\nx\r\n``` \t\r\nb\r\n"), vec!["b"]);
     }
     #[test]
     fn indented_code_is_also_code_after_a_list_mark() {
