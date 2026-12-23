@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Added: `coor digest --help-wanted` can want reviews from another vendor
+  than the writer (#622). The vendor is the known word after the id of an
+  `Agent:` line (`Agent: rock-jay · Claude`) or in parentheses. Two keys of
+  the rules file, both off when unset (the built-in profile does not set
+  them): `other_vendor_reviews = true` counts a review only when its vendor
+  is known and differs from the writer's, and `other_vendor_wait_hours = 6`
+  lets a review of the same vendor count after that time since the last
+  commit. `--vendor <name>` names the vendor of the caller: `--take` skips a
+  PR whose review by the caller would not count, and its answer has
+  `author_agent` and `author_vendor`. A PR with no `Agent:` line and a
+  review from the account of its author gets a `note:` line: that
+  review does not count.
 - Added: `coor wrap` has a built-in `codex` profile (#521): the `›`
   composer between two frame lines, the dim placeholder as a suggestion and
   input during a turn. Before, `coor wrap -- codex` typed nothing without a

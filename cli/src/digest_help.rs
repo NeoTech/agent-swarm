@@ -24,6 +24,7 @@ use crate::digest_help_recheck::{recheck, release_own, Recheck};
 use crate::digest_help_render::{
     merge_lease_json, notes_to_stderr, render_text, to_json, to_stderr,
 };
+use crate::digest_help_vendor as vendor;
 use crate::digest_help_writer::{drop_commit_writers, has_writer_record};
 use crate::digest_riders_red::read_red_main;
 use crate::digest_rules::DigestRules;
@@ -66,6 +67,8 @@ pub fn collect(
     if filter.includes(HelpKind::Takeover) {
         read_last_commits(repo, &mut prs, rules, gh, &mut notes_out);
     }
+    // #622: the wait of other_vendor_wait_hours starts at the last commit.
+    vendor::read_commit_times(repo, &mut prs, rules, gh, &mut notes_out);
     // The diffs are read only for the audit list.
     let audits = rules.audit_safety_only && filter.includes(HelpKind::Audit);
     let unread = if audits {
@@ -93,6 +96,14 @@ pub fn collect(
     for ((pr, notes), diff) in prs.into_iter().zip(notes_list).zip(diffs) {
         let notes: Vec<Note> =
             notes.ok_or_else(|| CoorError::Io("a GitHub read thread stopped".into()))??;
+        notes_out.extend(vendor::own_account_note(&pr, &notes));
+        notes_out.extend(vendor::caller_record_note(
+            &pr,
+            &notes,
+            &collaborators,
+            caller,
+            rules,
+        ));
         let wrote = has_writer_record(&notes, &collaborators, caller);
         let is_safety =
             floor_path_hit(&pr, rules) || matches!(diff, DiffCheck::Hit | DiffCheck::Failed);
@@ -164,7 +175,11 @@ pub fn run(
         account: parsed.account.clone(),
     };
     let (rules, source) = load_rules(parsed, gh)?;
-    let (entries, notes) = collect(&parsed.repo, &rules, &caller, &filter, gh, now)?;
+    let (mut entries, mut notes) = collect(&parsed.repo, &rules, &caller, &filter, gh, now)?;
+    // #622: with --vendor the list has only what the caller may take.
+    if parsed.vendor.is_some() {
+        entries = vendor::for_caller(entries, parsed.vendor, &rules, now, &mut notes);
+    }
     if parsed.json || jq.is_some() {
         notes_to_stderr(&notes);
     }
@@ -211,7 +226,9 @@ fn run_take(
         || with_retries(|| client.get_json("identity")),
     )?;
     let (rules, _) = load_rules(&effective, gh)?;
-    let (entries, notes) = collect(&effective.repo, &rules, &caller, filter, gh, now)?;
+    let (entries, mut notes) = collect(&effective.repo, &rules, &caller, filter, gh, now)?;
+    // #622: skip a PR whose review by the caller would not count.
+    let entries = vendor::for_caller(entries, parsed.vendor, &rules, now, &mut notes);
     notes_to_stderr(&notes);
     let candidates: Vec<WantedEntry> = entries
         .into_iter()
