@@ -45,19 +45,26 @@ pub(crate) fn run(
         .into_iter()
         .find(|lease| lease.key == key)
         .ok_or_else(not_held)?;
-    // Only a try after a failed try can find its own release done.
+    // The log position before the release: a retry that finds the lease
+    // gone looks there for the line of its own release.
+    let tip = with_retries(|| client.replay(0, 1))?.last_seq;
     let tries = Cell::new(0);
     let released = with_retries(|| {
         tries.set(tries.get() + 1);
-        lease_release::release(&client, &own, Some(reason)).map_err(|failure| match failure {
+        lease_release::release_named(&client, &own, Some(reason)).map_err(|failure| match failure {
             Failure::BadKey => CoorError::Protocol(format!("the lease key {key} is not valid")),
             Failure::Refused(err) => err,
         })
     });
     match released {
         Ok(()) => {}
-        // The answer of the first try was lost: the lease was live above.
-        Err(err) if tries.get() > 1 && lease_release::is_gone(&err) => {}
+        // A failed first try can have released the lease, or not (a `503`
+        // before the work): only the line of the broker says which.
+        Err(err) if tries.get() > 1 && lease_release::is_gone(&err) => {
+            if !released_with_reason(&client, tip, &own.lease_id, reason)? {
+                return Err(not_held());
+            }
+        }
         // A different run released or replaced the lease after the read.
         Err(err) if lease_release::is_gone(&err) => return Err(not_held()),
         Err(err) => return Err(err),
@@ -65,3 +72,33 @@ pub(crate) fn run(
     let answer = json!({"op": "refuse", "pr": pr, "key": key, "reason": reason});
     Ok(format!("{answer}\n"))
 }
+
+/// True when the log after `after` has the release line of the lease
+/// `lease_id` with this reason (docs/protocol.md, section 7): the release
+/// of this run, or of a run with the same reason.
+fn released_with_reason(
+    client: &Client,
+    mut after: u64,
+    lease_id: &str,
+    reason: &str,
+) -> Result<bool, CoorError> {
+    loop {
+        let page = with_retries(|| client.replay(after, PAGE))?;
+        let found = page.messages.iter().any(|m| {
+            let lease = &m["lease"];
+            m["kind"] == "lease"
+                && lease["op"] == "release"
+                && lease["lease_id"] == lease_id
+                && lease["reason"] == reason
+        });
+        let last = page.messages.iter().filter_map(|m| m["seq"].as_u64()).max();
+        match last {
+            _ if found => return Ok(true),
+            Some(seq) if seq > after && seq < page.last_seq => after = seq,
+            _ => return Ok(false),
+        }
+    }
+}
+
+/// The replay page size of the log check.
+const PAGE: u32 = 500;

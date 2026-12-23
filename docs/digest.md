@@ -522,7 +522,12 @@ Four more points decide what the caller gets (#590):
   `uma-agy released file:pr/51 (<reason>)`. coor sends no second line.
   The caller is the agent of the broker token. When it holds no such lease,
   nothing is released, and the exit code is 4. When a different run
-  released the lease after this run read it, the exit code is 4 too. The
+  released the lease after this run read it, the exit code is 4 too. A
+  broker older than 0.1.19 cannot release by `lease_id`: `--refuse` then
+  releases nothing (a release by key could end a newer lease of the key).
+  When the first try fails and a retry finds no lease, coor reads the log:
+  only the release line of that `lease_id` with the reason makes it a done
+  refusal. The
   next `--take` can give the same PR again: add the PR to `--skip`.
 
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile

@@ -241,6 +241,33 @@ mod unix {
         assert_eq!(late.code, Some(4), "{}{}", late.stdout, late.stderr);
         assert!(late.stderr.contains("nothing to refuse"), "{}", late.stderr);
         assert_eq!(bodies().len(), 1);
+
+        // Review of PR 615 at 34fa5eff: the first try gets 503 and does
+        // nothing, a different run releases the lease, and the retry gets
+        // 404. No line has the reason, so the refusal did not happen.
+        put();
+        leases.fail_releases.store(1, Ordering::SeqCst);
+        *leases.before_release.lock().unwrap() = Some(Box::new(|table| {
+            table.remove("file:pr/51");
+        }));
+        let unsaid = refuse(&own);
+        assert_eq!(unsaid.code, Some(4), "{}{}", unsaid.stdout, unsaid.stderr);
+        assert_eq!(bodies().len(), 1);
+
+        // An older broker knows no lease_id: the refusal releases nothing,
+        // and it does not fall back to a release by key.
+        put();
+        leases.no_lease_id.store(true, Ordering::SeqCst);
+        let deletes = || {
+            let calls = leases.calls.lock().unwrap();
+            calls.iter().filter(|c| c.starts_with("DELETE")).count()
+        };
+        let sent = deletes();
+        let old = refuse(&own);
+        assert_ne!(old.code, Some(0), "{}{}", old.stdout, old.stderr);
+        assert!(old.stderr.contains("update the broker"), "{}", old.stderr);
+        assert!(leases.table.lock().unwrap().contains_key("file:pr/51"));
+        assert_eq!(deletes(), sent + 1);
     }
 
     /// Review of PR 611: the note of a failed commit read went to a stderr

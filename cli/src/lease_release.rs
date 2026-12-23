@@ -88,6 +88,28 @@ pub fn release(client: &Client, lease: &Held, reason: Option<&str>) -> Result<()
         .map_err(Failure::Refused)
 }
 
+/// As [`release`], but only by `lease_id` (#590): with an older broker, or
+/// a lease with no `lease_id`, nothing is released. The fallback of
+/// [`delete`] reads and then deletes by key; between the two, a different
+/// lease can take the key, and an admin token would end it.
+pub fn release_named(client: &Client, lease: &Held, reason: Option<&str>) -> Result<(), Failure> {
+    let key = LeaseKey::parse(&lease.key).map_err(|_| Failure::BadKey)?;
+    let old = || {
+        Failure::Refused(CoorError::Version(format!(
+            "the broker cannot release {} by its lease_id; update the broker (0.1.19 or later)",
+            lease.key
+        )))
+    };
+    if lease.lease_id.is_empty() {
+        return Err(old());
+    }
+    match client.delete_json(&route(&key, &lease.lease_id, reason)) {
+        Ok(_) => Ok(()),
+        Err(err) if is_old_broker(&err) => Err(old()),
+        Err(err) => Err(Failure::Refused(err)),
+    }
+}
+
 /// The route of a release. An empty `lease_id` or no `reason` is not sent.
 fn route(key: &LeaseKey, lease_id: &str, reason: Option<&str>) -> String {
     let mut query = Vec::new();

@@ -52,5 +52,9 @@ since #588.
 - A read of more than 250 commits: the GitHub endpoint of the PR commits
   gives at most 250. A writer whose only `Agent:` line is in a later commit
   is not seen. Such a PR is rare; the limit is in `docs/digest.md`.
+- A fallback of `--refuse` to a release by key on a broker older than
+  0.1.19: between the read and the release, a newer lease can take the key,
+  and an admin token would end it. A refusal is not urgent, so it waits for
+  an updated broker.
 - A match of commit authors by GitHub account: many agents share one account,
   and the list would become empty for each of them.

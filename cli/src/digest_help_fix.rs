@@ -22,6 +22,9 @@ const DENY: [&str; 12] = [
 const LINK: [&str; 11] = [
     "is", "was", "will", "would", "should", "can", "could", "must", "may", "does", "also",
 ];
+/// The words after a fix word that make the next number the object of the
+/// fix: in `the fix for #30`, #30 is broken and the fix is a different PR.
+const OBJECT: [&str; 4] = ["for", "of", "to", "against"];
 /// How many words after the number can say that it is the fix: `#30 is the
 /// fix`, `#30 will fix it`.
 const AFTER: usize = 3;
@@ -73,9 +76,29 @@ fn after_says_fix(words: &[&str]) -> bool {
         && says_fix(words)
 }
 
-/// The words before the number, back to the number before it. A list has
-/// one statement: in `the fixes are #29 and #30`, both are the fix.
-fn before(text: &str) -> Vec<&str> {
+/// True when the number after these words is the object of the fix: a word
+/// of [`OBJECT`] comes after the last fix word, and no word of [`LINK`]
+/// comes after it. `the fix for #30` is about #30; `the fix for the red
+/// main is #30` calls #30 the fix.
+fn is_object(words: &[&str]) -> bool {
+    let Some(at) = words.iter().rposition(|w| is_fix(w)) else {
+        return false;
+    };
+    let rest = words.get(at + 1..).unwrap_or(&[]);
+    rest.first().is_some_and(|w| OBJECT.contains(w)) && !rest.iter().any(|w| LINK.contains(w))
+}
+
+/// True when the words before the number call it the fix. In `the fix for
+/// #30 is #31`, [`before`] reads past `#30 is`, and #31 is the fix.
+fn before_says_fix(head: &str) -> bool {
+    let (words, linked) = before(head);
+    says_fix(&words) && (linked || !is_object(&words))
+}
+
+/// The words before the number, back to the number before it, and true when
+/// it read past `<number> <link word>`. A list has one statement: in `the
+/// fixes are #29 and #30`, both are the fix.
+fn before(text: &str) -> (Vec<&str>, bool) {
     let mut words = tokens(text);
     loop {
         while matches!(words.last(), Some(&("pr" | "prs"))) {
@@ -87,11 +110,21 @@ fn before(text: &str) -> Vec<&str> {
         }
         words.truncate(words.len().saturating_sub(2));
     }
+    let links = words.iter().rev().take_while(|w| LINK.contains(w)).count();
+    let linked = links > 0
+        && words
+            .len()
+            .checked_sub(links + 1)
+            .and_then(|at| words.get(at))
+            .is_some_and(|w| is_number(w));
+    if linked {
+        words.truncate(words.len() - links - 1);
+    }
     let from = words
         .iter()
         .rposition(|w| is_number(w))
         .map_or(0, |i| i + 1);
-    words.split_off(from)
+    (words.split_off(from), linked)
 }
 
 /// The words after the number, up to the next number or an opening bracket.
@@ -125,7 +158,7 @@ pub(crate) fn is_called_fix(text: &str, number: u64) -> bool {
                 let head = head.get(..word).unwrap_or("");
                 let after = after(tail);
                 let denied = after.iter().any(|w| DENY.contains(w));
-                (says_fix(&before(head)) && !denied) || after_says_fix(&after)
+                (before_says_fix(head) && !denied) || after_says_fix(&after)
             })
         })
     })
@@ -150,6 +183,8 @@ mod tests {
             "PRs #29 and #30 are open. The fixes are #29 and #30",
             "Broken by #29 (fix: #30)",
             "Unrelated to #30.\nCorrection: #30 is the fix",
+            // Review of PR 615 at 34fa5eff: #30 is the fix of #29.
+            "The fix for #29 is #30",
         ] {
             assert!(is_called_fix(text, 30), "{text}");
         }
@@ -176,6 +211,8 @@ mod tests {
             // Review of PR 615: the fix after #30 is the one of #31.
             "#30 blocks the fix #31",
             "#30 and the fix #31",
+            "The fix for #30 is #31",
+            "The fix for #30 is open",
             "The fix is #300",
             "",
         ] {
@@ -183,5 +220,6 @@ mod tests {
         }
         assert!(is_called_fix("Broken by #30, the fix is #31", 31));
         assert!(is_called_fix("#30 blocks the fix #31", 31));
+        assert!(is_called_fix("The fix for #30 is #31", 31));
     }
 }
