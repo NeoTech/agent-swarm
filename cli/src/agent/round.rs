@@ -26,6 +26,11 @@ use super::signals;
 pub const FAST_SECONDS: i64 = 90;
 /// After this number of fast failures in a row the loop writes STOP.
 pub const FAST_MAX: u32 = 5;
+
+#[path = "round_clock.rs"]
+mod clock;
+#[path = "round_fast.rs"]
+mod fast;
 /// The longest run of `coor preflight`.
 const PREFLIGHT_LIMIT: Duration = Duration::from_secs(120);
 
@@ -216,8 +221,8 @@ impl Loop<'_> {
                 None
             }
         };
-        let start = now();
-        let ts = stamp(start);
+        let opened = now();
+        let ts = stamp(opened);
         let body =
             json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
         self.set_status(body.clone());
@@ -229,7 +234,7 @@ impl Loop<'_> {
         // waits in the monitor until the loop takes it, and the check comes
         // before the inbox moves, so the inbox stays new.
         self.settle();
-        if self.paused() {
+        if self.session_start_stopped() {
             return Ok(None);
         }
         self.released_unshown = 0;
@@ -301,13 +306,15 @@ impl Loop<'_> {
             hide: &hide,
             coor_home: &self.layout.coor_home(),
         };
+        // #576: the fast-failure clock starts when the tool starts.
+        let tool_start = Instant::now();
         let ended = session::run(&run, &mut || {
             self.pump();
             self.beat_session();
         });
         self.session_beat = None;
         let ended = ended?;
-        let seconds = now() - start;
+        let seconds = clock::session_seconds(tool_start, Instant::now());
         let result = ended.result.clone().map(|r| clean(&r));
         let code = match (ended.code, ended.timed_out, ended.stopped) {
             (_, true, _) => "timeout".to_string(),
@@ -340,7 +347,7 @@ impl Loop<'_> {
         if ended.stopped {
             return Ok(Some(Duration::ZERO));
         }
-        if seconds < FAST_SECONDS && result.is_none() && !ended.timed_out {
+        if clock::fast_session(seconds, result.is_some(), ended.timed_out) {
             let detail = format!("see {}", files.log.display());
             if self.fast_failure(&detail) {
                 return Ok(Some(Duration::ZERO));
@@ -362,29 +369,6 @@ impl Loop<'_> {
         }
         self.set_status(body);
         Ok(Some(Duration::from_secs(sleep)))
-    }
-}
-
-impl Loop<'_> {
-    /// Count one fast failure (a session or a round that failed at once).
-    /// True when it was the last one allowed: STOP is written.
-    pub fn fast_failure(&mut self, detail: &str) -> bool {
-        self.fast_failures += 1;
-        self.log.line(&format!(
-            "fast failure {} of {FAST_MAX}: {detail}",
-            self.fast_failures
-        ));
-        if self.fast_failures < FAST_MAX {
-            return false;
-        }
-        self.fast_failures = 0;
-        let why = format!(
-            "{FAST_MAX} sessions in a row ended in less than {FAST_SECONDS} s with no RESULT line or failed to start (last: {detail})"
-        );
-        self.self_stop(&why);
-        let text = status::one_line("text", &why).unwrap_or_else(|_| "fast failures".into());
-        self.set_status(json!({"state": "stopped", "text": text}));
-        true
     }
 }
 

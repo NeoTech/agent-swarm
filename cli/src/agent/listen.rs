@@ -165,7 +165,18 @@ impl Drain for Loop<'_> {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Line(text) => self.on_line(&text),
+            Event::Line(text) => {
+                if self.handled_as_kept(&text) {
+                    return;
+                }
+                // A kept line is not handled: this newer line waits behind
+                // it, and the monitor keeps sending (review 8 of PR #580).
+                if self.kept.stuck {
+                    self.keep_later(text);
+                } else if !self.on_line(&text) {
+                    self.keep_failed(&text);
+                }
+            }
             Event::Note(text) => {
                 let text = text.strip_prefix("coor monitor: ").unwrap_or(&text);
                 self.log.line(&format!("monitor: {text}"));
@@ -195,7 +206,10 @@ impl Drain for Loop<'_> {
 
 impl Loop<'_> {
     /// Handle each event that the monitor sent, and end old holds.
+    /// While a kept line is not handled, the events are still taken: a newer
+    /// line waits behind it in [`Kept::later`] (review 8 of PR #580).
     pub fn pump(&mut self) {
+        self.take_pending();
         self.drain();
         self.end_old_holds();
     }
@@ -203,28 +217,64 @@ impl Loop<'_> {
     /// [`Loop::pump`] for the last pause check before a session (#561): the
     /// monitor keeps its cursor on the disk between two lines, so a hold can
     /// come some time after the line before it. This waits up to [`SETTLE`]
-    /// for each next line, and [`SETTLE_MAX`] in total.
+    /// for each next line, and [`SETTLE_MAX`] in total. One event that already
+    /// waits when the limit ends is taken too (#576).
     pub fn settle(&mut self) {
-        self.settle_for(SETTLE, SETTLE_MAX);
+        self.settle_bounded(SETTLE, SETTLE_MAX);
     }
 
-    fn save_holds(&self) {
-        if let Err(err) = self.holds.write(&self.holds_file()) {
+    /// [`Loop::settle`] with a chosen quiet time and limit. Tests use a limit
+    /// of zero so the waiting line is the one case of #576.
+    fn settle_bounded(&mut self, quiet: Duration, max: Duration) {
+        if !self.take_pending() {
+            // A kept line is not handled: the session does not start, and
+            // the newer lines wait behind it in [`Kept::later`].
+            self.drain();
+            self.end_old_holds();
+            return;
+        }
+        self.settle_for(quiet, max);
+        self.take_one_at_the_limit();
+    }
+
+    /// True when this round must start no session (#576). A hold still goes
+    /// through [`Loop::paused`], so the status leaves `session` and the loop waits.
+    /// An ended monitor ends the loop: the status leaves `session` here.
+    /// The reason goes to the local log only: it can name a local path
+    /// (review 5 of PR #580), and the status goes to the broker.
+    pub(super) fn session_start_stopped(&mut self) -> bool {
+        if let Some(why) = self.monitor_ended.clone() {
+            self.log
+                .line(&format!("no session: the monitor ended ({why})"));
+            let text = "no session: the monitor ended (see the agent log)";
+            self.set_status(serde_json::json!({"state": "stopped", "text": text}));
+            return true;
+        }
+        self.paused()
+    }
+
+    fn save_holds(&self) -> bool {
+        let written = self.holds.write(&self.holds_file());
+        if let Err(err) = &written {
             self.log.line(&format!("cannot keep the holds: {err}"));
         }
+        written.is_ok()
     }
 
-    fn on_line(&mut self, text: &str) {
+    /// Handle one message line. False when a write of the holds file or the
+    /// inbox file failed (#576: the line then stays in the pending file and is
+    /// handled again, so the inbox write comes only after a good holds write).
+    fn on_line(&mut self, text: &str) -> bool {
         // `ack <seq> by <agent>`: the monitor form of an acknowledgement.
         if text.starts_with("ack ") {
-            return;
+            return true;
         }
         let Ok(value) = serde_json::from_str::<Value>(text) else {
             self.log.line("monitor: a line that is not JSON is ignored");
-            return;
+            return true;
         };
         let Some(msg) = holds::parse(&value, &self.me, now()) else {
-            return;
+            return true;
         };
         let mut table = std::mem::take(&mut self.holds);
         let effect = table.apply(&self.me, &msg, &|n| self.holds_lease(n), now());
@@ -234,30 +284,33 @@ impl Loop<'_> {
             Effect::Stop(label) => {
                 self.log
                     .line(&format!("{label} ({from}): no new round until it ends"));
-                self.save_holds();
+                self.save_holds()
             }
             Effect::Scoped(label) => {
                 self.log.line(&format!(
                     "{label} ({from}): no stop; the next session reads it"
                 ));
-                self.save_holds();
-                self.add_inbox(text);
+                self.save_holds() && self.add_inbox(text)
             }
             Effect::Ended(labels) => {
                 self.log
                     .line(&format!("{} ends {}", msg.word, labels.join(", ")));
-                self.save_holds();
+                self.save_holds()
             }
             Effect::Inbox => {
                 self.log.line(&format!("inbox: {from}"));
-                self.add_inbox(text);
+                self.add_inbox(text)
             }
             Effect::NotApplied(why) => {
                 self.log.line(&why);
-                self.add_inbox(text);
+                self.add_inbox(text)
             }
-            Effect::Ignore(why) if !why.is_empty() => self.log.line(&why),
-            Effect::Ignore(_) => {}
+            Effect::Ignore(why) => {
+                if !why.is_empty() {
+                    self.log.line(&why);
+                }
+                true
+            }
         }
     }
 
@@ -266,23 +319,20 @@ impl Loop<'_> {
         self.my_leases().iter().any(|key| key_names(key, n))
     }
 
-    fn add_inbox(&self, line: &str) {
+    fn add_inbox(&self, line: &str) -> bool {
         let path = self.layout.inbox().join(NEW_INBOX);
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).append(true);
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let written = options
-            .open(&path)
-            .and_then(|mut file| writeln!(file, "{line}"));
-        if let Err(err) = written {
+        let written = pending::append_record(&path, line);
+        if let Err(err) = &written {
             self.log
                 .line(&format!("cannot write {}: {err}", path.display()));
         }
+        written.is_ok()
     }
 }
+
+#[path = "listen_pending.rs"]
+mod pending;
+pub use pending::Kept;
 
 #[cfg(test)]
 #[path = "listen_settle_tests.rs"]
@@ -291,3 +341,15 @@ mod settle_tests;
 #[cfg(test)]
 #[path = "listen_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "listen_limit_tests.rs"]
+mod limit_tests;
+
+#[cfg(test)]
+#[path = "listen_failed_write_tests.rs"]
+mod failed_write_tests;
+
+#[cfg(test)]
+#[path = "listen_later_tests.rs"]
+mod later_tests;

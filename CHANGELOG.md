@@ -77,6 +77,28 @@
   of the same agent after the failed audit counts; the PR is then listed for
   an audit (#604). An audit that says `changes no label` or `changes nothing`
   is no failed audit (#603).
+- `coor agent run`: a `HOLD all`, a `FREEZE` or an ended monitor that waits
+  when the five-second settle limit ends stops the session start. A broadcast
+  `HOLD #N` at the limit is kept in `pending.jsonl` of the agent folder until
+  the next pump, also over a restart. Each message whose write to the inbox
+  or holds file fails is kept there too (in memory when that file cannot be
+  written either), and the loop pauses until the message is handled, one
+  time also when the monitor sends it again. An inbox write
+  that fails in the middle leaves no part of the message in the file. An
+  ended monitor at the session start sets the status to `stopped`; the
+  reason stays in the local log. The fast-failure clock starts when the tool
+  starts, not before the prompt read, and uses the monotonic clock (#576).
+  The fast-failure count moves to `cli/src/agent/round_fast.rs` so that
+  `round.rs` stays under 400 lines; the behaviour does not change.
+  The retry of a kept message does not lower the stop of a `HOLD #N` when
+  the lease lookup fails, does not add an inbox line that the inbox file has
+  already (also after a restart), and writes the holds file before an
+  `UNFREEZE` that waited in memory.
+  While a message waits, the loop keeps taking the monitor events, so the
+  monitor heartbeat goes on and the leases do not expire. Each newer message
+  waits in memory behind it (at most 4096; the log names the seq of each
+  message after that limit; a hold message is always kept) and is handled
+  after it, in order.
 - `coor digest --help-wanted` and `--riders`: gaps of the self-service of
   reviews (#590).
   - `--help-wanted --refuse <PR> --reason <text>` releases the own
