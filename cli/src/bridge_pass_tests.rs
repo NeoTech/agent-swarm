@@ -267,7 +267,7 @@ fn outside_values_that_the_broker_refuses_are_left_out_and_each_issue_is_held() 
             &holder["github:".len()..]
         ));
     }
-    assert!(lines.contains(&"note: issue:4: the head branch of pull request 40 is not a branch name that the broker takes: the lease links the pull request only".to_string()));
+    assert!(lines.contains(&"note: issue:4: the head branch of pull request 40 is not a branch name that the broker takes: the bridge asks for the lease without the branch".to_string()));
     assert!(lines.contains(
         &"note: issue:10: 1 claim(s) by a login that the broker does not take are not mirrored"
             .to_string()
@@ -360,4 +360,20 @@ fn the_line_of_a_take_gives_the_link_that_the_broker_kept() {
         "hold issue:7 for github:sam: a comment in the last 48 h (the broker did not keep the link to pull request 70: a lease of a different agent has it)"
     );
     assert!(!lines.iter().any(|l| l.contains("pull request 70 (")));
+}
+
+#[test]
+fn the_note_of_a_left_out_branch_does_not_claim_that_the_link_was_kept() {
+    // NeoTech/agent-swarm#577 (review of PR #608): the branch `fix+7` is left out and a different agent holds file:pr/70.
+    let mut fake = fake(vec![
+        Ok(Value::Null),
+        Ok(json!({"key": "issue:7", "holder": "github:sam"})),
+    ]);
+    fake.prs = json!([pr(70, "sam", "fix+7", "Fixes #7")]);
+    let lines = fake.pass(false).unwrap();
+    assert!(lines.contains(&"note: issue:7: the head branch of pull request 70 is not a branch name that the broker takes: the bridge asks for the lease without the branch".to_string()));
+    assert!(lines.contains(&"hold issue:7 for github:sam: a comment in the last 48 h (the broker did not keep the link to pull request 70: a lease of a different agent has it)".to_string()));
+    assert!(!lines
+        .iter()
+        .any(|l| l.contains("links the pull request only")));
 }

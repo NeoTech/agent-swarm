@@ -2398,7 +2398,9 @@ message body is `github:<login> released issue:<N> (<reason>)`.
   not repeat the value, so it never reaches the `gh` arguments or the output.
 - `coor bridge github` checks each value with the rules of the broker before
   it sends it. A head branch that the broker does not take is left out: the
-  lease links the pull request only, and the pass prints a `note:` line. A
+  bridge asks for the lease without the branch, and the pass prints a
+  `note:` line. The `hold` line of the take gives the pull request link that
+  the broker kept (`NeoTech/agent-swarm#577`). A
   claim by a login that the broker does not take is not mirrored, with a
   `note:` line. Each take and release is independent: a `4xx` answer to one
   step is a `refused` line, and the pass goes on. This includes `403` with
