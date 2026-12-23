@@ -1,9 +1,9 @@
 # Example config.toml: coor wrap with a screen profile for a different tool.
 #
-# Command: coor wrap -- codex
-#          (or: coor wrap --tool codex -- ./start-codex.sh)
+# Command: coor wrap -- grok
+#          (or: coor wrap --tool grok -- ./start-grok.sh)
 #
-# WARNING: THE VALUES OF [wrap.tool.codex] BELOW ARE PLACEHOLDERS. No one
+# WARNING: THE VALUES OF [wrap.tool.grok] BELOW ARE PLACEHOLDERS. No one
 # recorded them from the screen of that tool. They show the form of a
 # profile only. Record the real values before you use this file (see
 # "Record the values" below). With wrong values, coor finds no empty input
@@ -12,12 +12,12 @@
 # A profile tells coor how the input field of one tool looks on the screen.
 # coor types a nudge or a direct message only into an empty, idle input field
 # that the profile finds. The profile name is --tool, else the file name of
-# the program. Only `claude` has a built-in profile; a profile in this file
+# the program. `claude` and `codex` have built-in profiles; a profile in this file
 # replaces the built-in profile of the same name. A tool with no profile
 # gets nothing typed, but coor wrap still runs the monitor and writes the log.
 #
 # Record the values (docs/wrap.md, "Record the screen of a new tool"):
-#   tmux new-session -d -s rec -x 120 -y 40 codex
+#   tmux new-session -d -s rec -x 120 -y 40 grok
 #   tmux attach -t rec                               # detach with Ctrl-b d
 #   tmux capture-pane -p -t rec > idle.txt           # the text of the screen
 #   tmux capture-pane -p -e -t rec > idle-attr.txt   # with the dim codes
@@ -26,6 +26,15 @@
 # menu open. Then set the keys below from what you see. Test the profile:
 # send one message to the agent and look for the `coor wrap: typed:` line
 # in the log.
+#
+# Deny policy (docs/wrap.md, "Deny policy"): coor has a rule format for
+# claude and codex only. With the default policy, coor refuses to start any
+# other tool (exit 2), so this file names grok in `unguarded` of [wrap.deny].
+# WARNING: grok then starts with NO deny rules from coor: it does not refuse
+# `git push --force`, `gh pr merge`, `sudo` or the other baseline commands.
+# The `coor wrap: deny policy none` line in the log and `coor who` show it.
+# Only the limits at GitHub (a branch rule, an account or a token with few
+# rights) then stop such a command. Set them first.
 #
 # An unknown key in [wrap] or [wrap.tool.<name>] is an error (exit 2).
 
@@ -40,8 +49,8 @@ nudge = true
 # Default: [] (no direct message is typed).
 direct_from = []
 
-# The profile of the tool "codex". PLACEHOLDER VALUES: not recorded.
-[wrap.tool.codex]
+# The profile of the tool "grok". PLACEHOLDER VALUES: not recorded.
+[wrap.tool.grok]
 # Needed: the visible text at the left edge of the input line in each idle
 # screen. coor uses the lowest line of the screen that starts with it.
 # No default.
@@ -68,3 +77,9 @@ dim_is_suggestion = false
 # a mark, `paste_mark` must match. Default: false, the line goes as keys (built
 # in for claude: true).
 bracketed_paste = false
+
+# The deny policy. grok has no rule format in coor: it starts only when it is
+# in `unguarded`, and then it gets no deny rules (see the WARNING above).
+[wrap.deny]
+# Default: [] (a tool with no rule format does not start).
+unguarded = ["grok"]

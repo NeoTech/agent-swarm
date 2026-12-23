@@ -299,8 +299,8 @@ fn a_different_text_in_the_field_is_not_the_typed_line() {
 }
 
 #[test]
-fn only_claude_has_a_built_in_profile() {
-    for tool in ["codex", "agy", "pi", "opencode", "run.sh", ""] {
+fn only_claude_and_codex_have_a_built_in_profile() {
+    for tool in ["grok", "agy", "qwen", "pi", "opencode", "run.sh", ""] {
         assert!(Profile::built_in(tool).is_none(), "{tool}");
     }
 }

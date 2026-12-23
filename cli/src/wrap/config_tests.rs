@@ -15,7 +15,20 @@ fn the_defaults_type_no_direct_message() {
     assert!(config.type_when_busy(config.profile("claude").as_ref()));
     assert!(!config.type_when_busy(None));
     assert_eq!(config.profile("claude").unwrap().prompt, "❯");
-    assert!(config.profile("codex").is_none());
+    // codex is built in (#521); grok is not.
+    assert_eq!(config.profile("codex"), Profile::built_in("codex"));
+    assert!(config.profile("grok").is_none());
+}
+
+#[test]
+fn the_live_codex_profile_of_the_file_is_the_built_in_one() {
+    // The hand-written profile of #521 that runs live on codex-cli 0.179.
+    let text = "[tool.codex]\nprompt = \"›\"\nframed = true\ndim_is_suggestion = true\ninput_when_busy = true\n";
+    let config = read(text).unwrap();
+    assert_eq!(
+        config.tools,
+        Profile::built_in("codex").into_iter().collect::<Vec<_>>()
+    );
 }
 
 #[test]

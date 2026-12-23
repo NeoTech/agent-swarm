@@ -1,4 +1,4 @@
-//! The state and the text of the input field of a wrapped tool, read from a screen model (NeoTech/agent-swarm#446, #451, #453, #476, #483); the claude profile is from screens of Claude Code 2.1.346, recorded on 2026-12-12 and 2026-12-13.
+//! The state and the text of the input field of a wrapped tool, read from a screen model (NeoTech/agent-swarm#446, #451, #453, #476, #483, #521); the claude profile is from screens of Claude Code 2.1.346, recorded on 2026-12-12 and 2026-12-13; the codex profile is the one used live on codex-cli 0.179 (#521).
 
 /// How the input field of one tool looks on the screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,28 +39,60 @@ impl Profile {
     /// The built-in profile of a tool. `None`: the tool has no profile, so
     /// `coor wrap` types nothing.
     pub fn built_in(tool: &str) -> Option<Profile> {
-        (tool == "claude").then(|| Profile {
-            name: "claude".into(),
-            prompt: "❯".into(),
-            framed: true,
-            dialog: CLAUDE_DIALOG
-                .iter()
-                .map(|text| (*text).to_string())
-                .collect(),
-            input_when_busy: true,
-            // The two dim hints of the recorded screens (screen_tests.rs).
-            hint: vec![
-                "Try \"*\"".into(),
-                "Press up to edit queued messages".into(),
-            ],
-            paste_mark: Some(CLAUDE_PASTE_MARK.into()),
-            // Recorded on 2026-12-13 (#483): the prompt suggestion is dim, a
-            // typed character replaces it, and Enter does not submit it.
-            dim_is_suggestion: true,
-            // Measured with 2.1.354 to 2.1.356 (#585): fast keys leave old
-            // text behind the paste mark, a bracketed paste does not.
-            bracketed_paste: true,
-        })
+        match tool {
+            "claude" => Some(claude()),
+            "codex" => Some(codex()),
+            _ => None,
+        }
+    }
+}
+
+/// The built-in profile of Claude Code.
+fn claude() -> Profile {
+    Profile {
+        name: "claude".into(),
+        prompt: "❯".into(),
+        framed: true,
+        dialog: CLAUDE_DIALOG
+            .iter()
+            .map(|text| (*text).to_string())
+            .collect(),
+        input_when_busy: true,
+        // The two dim hints of the recorded screens (screen_tests.rs).
+        hint: vec![
+            "Try \"*\"".into(),
+            "Press up to edit queued messages".into(),
+        ],
+        paste_mark: Some(CLAUDE_PASTE_MARK.into()),
+        // Recorded on 2026-12-13 (#483): the prompt suggestion is dim, a
+        // typed character replaces it, and Enter does not submit it.
+        dim_is_suggestion: true,
+        // Measured with 2.1.354 to 2.1.356 (#585): fast keys leave old
+        // text behind the paste mark, a bracketed paste does not.
+        bracketed_paste: true,
+    }
+}
+
+/// The built-in profile of the Codex CLI (#521): the `[wrap.tool.codex]`
+/// profile that runs live on codex-cli 0.179 since 2026-12-19. The composer
+/// is a `›` row between two frame lines, its placeholder is dim, it stays
+/// while Codex works on a turn, and Enter during a turn gives the text to
+/// that turn. No dialog text is known from a recorded screen: a numbered
+/// menu with the `›` cursor holds the lines (`menu_cursor`).
+fn codex() -> Profile {
+    Profile {
+        name: "codex".into(),
+        prompt: "›".into(),
+        framed: true,
+        dialog: Vec::new(),
+        input_when_busy: true,
+        hint: Vec::new(),
+        // The placeholder `Ask Codex to do anything` is dim, and a typed
+        // character replaces it.
+        dim_is_suggestion: true,
+        paste_mark: None,
+        // The live profile types keys; a bracketed paste was not measured.
+        bracketed_paste: false,
     }
 }
 
@@ -350,3 +382,7 @@ mod tests;
 #[cfg(test)]
 #[path = "screen_suggestion_tests.rs"]
 mod suggestion_tests;
+
+#[cfg(test)]
+#[path = "screen_codex_tests.rs"]
+mod codex_tests;

@@ -321,3 +321,7 @@ mod pty_cut_mark_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_suggestion_tests.rs"]
 mod pty_suggestion_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_codex_tests.rs"]
+mod pty_codex_tests;

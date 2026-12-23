@@ -1031,7 +1031,8 @@ name of the profile is `--tool`, else the file name of the program.
 | Tool | Profile |
 | --- | --- |
 | `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). The dim hints are `Try "*"` and `Press up to edit queued messages` (#451). Paste mark: `[Pasted text #` (#476). `dim_is_suggestion = true` (#483). `bracketed_paste = true` (#585). |
-| `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
+| `codex` | Built in (#521). The `[wrap.tool.codex]` profile that runs live on four agents with codex-cli 0.179 since 2026-12-19: the composer line starts with `›` below a line of `─`, and a line of `─` closes it. The placeholder `Ask Codex to do anything` is dim (`dim_is_suggestion = true`). The composer stays during a turn and Enter gives the text to that turn (`input_when_busy = true`). No dialog texts, no paste mark, `bracketed_paste = false`. See [Codex](#codex). |
+| `grok`, `agy`, `qwen`, `pi`, `opencode` | None. No profile is verified for these tools. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
 writes the log, but it types nothing. Thus it cannot give the tool the
@@ -1042,7 +1043,7 @@ Write a profile in `config.toml` to use a different tool. A profile in the
 file replaces the built-in profile of the same name:
 
 ```toml
-[wrap.tool.codex]
+[wrap.tool.grok]
 prompt = "›"                  # the text at the start of the input line
 framed = false                # true: a line of ─ is above the input line and closes the field
 dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is typed
@@ -1107,7 +1108,7 @@ bracketed_paste = false       # true: a line goes as a bracketed paste while the
 Start the tool in tmux and copy its screen in each state:
 
 ```sh
-tmux new-session -d -s rec -x 120 -y 40 codex
+tmux new-session -d -s rec -x 120 -y 40 grok
 tmux attach -t rec                      # use the tool; detach with Ctrl-b d
 tmux capture-pane -p -t rec > idle.txt  # the text of the screen
 tmux capture-pane -p -e -t rec > idle-attr.txt   # with the colour and dim codes
@@ -1132,6 +1133,42 @@ menu open. Then check:
 
 Test the profile in a wrapped session: send one message to the agent and
 look for the `coor wrap: typed:` line in the log.
+
+### Codex
+
+The built-in `codex` profile (#521) comes from a fleet that runs Codex
+under `coor wrap` in tmux. The tests use screens made from the texts of
+that report (`cli/src/wrap/screen_codex_tests.rs`,
+`cli/src/wrap/pty_codex_tests.rs`), not a recorded session.
+
+- Give the window enough columns. In a window of 80 columns the nudge line
+  wrapped and coor held the Enter (`the input field did not show the typed
+  text (field: text, screen: 80x24)`). A detached GNU screen window stays
+  80x24. Use tmux with a size, for example `-x 200 -y 50`.
+- Codex can show a dialog at the start that `-c` does not answer, for
+  example the folder trust question and a one-time notice. Answer them once
+  in `~/.codex/config.toml` (the trust level of the work folder under
+  `[projects."<work folder>"]`). While such a dialog shows a numbered menu
+  with the `›` cursor, coor types nothing.
+- Codex shows `esc to interrupt` while it works on a turn. coor does not
+  read this text: as for each profile, a turn is a screen that changes
+  (see [The quiet limit](#the-quiet-limit)).
+- A headless start in its own tmux server, with the window size:
+
+  ```sh
+  tmux -L wrap-<name> -f /dev/null new-session -d -s wrap-<name> -x 200 -y 50 -c <work folder> \
+    coor wrap --tool codex -- codex -C <work folder> "<startup prompt>"
+  ```
+
+  The startup prompt tells Codex to read the new lines of `$COOR_WRAP_LOG`
+  at each nudge. A supervisor (for example a service with a restart rule)
+  starts it again when `tmux -L wrap-<name> has-session -t wrap-<name>`
+  fails. The check must name the same tmux server (`-L`): without it, tmux
+  asks the default server, finds no session and the supervisor starts a
+  second agent. A wrapper
+  that runs its own `coor monitor` while the agent is stopped must end that
+  monitor before it starts `coor wrap`: else `coor wrap` finds a second
+  monitor and exits with code 2.
 
 ## Limits
 

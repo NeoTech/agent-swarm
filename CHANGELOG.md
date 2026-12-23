@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Added: `coor wrap` has a built-in `codex` profile (#521): the `›`
+  composer between two frame lines, the dim placeholder as a suggestion and
+  input during a turn. Before, `coor wrap -- codex` typed nothing without a
+  `[wrap.tool.codex]` profile in `config.toml`. docs/wrap.md has a headless
+  tmux example for Codex.
+- Changed: the example `examples/config/wrap-other-tool.toml` is for grok
+  and names grok in `unguarded` of `[wrap.deny]`, with a warning: coor has
+  no deny rule format for grok. The example test now refuses an example
+  whose profile tool cannot start under its deny policy.
 - Added: a take of `coor digest --help-wanted --take` that does not start
   in 10 minutes goes back to the list (#589). The broker has the feature
   `take-start`: a `file:pr/<N>` take with `start_within_s` ends at that

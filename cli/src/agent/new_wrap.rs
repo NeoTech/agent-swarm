@@ -264,9 +264,9 @@ fn skill(work: &Path, force: bool, report: &mut Report) -> Result<(), CoorError>
 }
 
 /// The tool has a profile of coor wrap: built in (wrap/screen.rs: claude
-/// only) or `[wrap.tool.<name>]` of config.toml.
+/// and codex, #521) or `[wrap.tool.<name>]` of config.toml.
 pub(super) fn has_profile(home: &Path, tool: Tool) -> bool {
-    tool == Tool::Claude
+    matches!(tool, Tool::Claude | Tool::Codex)
         || wrap_table(home)
             .is_some_and(|wrap| wrap.get("tool").and_then(|t| t.get(tool.name())).is_some())
 }
@@ -329,5 +329,16 @@ mod tests {
             assert!(can_guard(&home, Tool::Codex), "{text}");
         }
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// `has_profile` gives the built-in profiles of coor wrap (#521).
+    #[test]
+    fn has_profile_follows_the_built_in_profiles_of_coor_wrap() {
+        let home = std::env::temp_dir().join(format!("coor-has-profile-{}", std::process::id()));
+        for tool in [Tool::Claude, Tool::Codex, Tool::Grok, Tool::Agy] {
+            let built_in = crate::wrap::screen::Profile::built_in(tool.name()).is_some();
+            assert_eq!(has_profile(&home, tool), built_in, "{}", tool.name());
+        }
+        assert!(has_profile(&home, Tool::Codex));
     }
 }

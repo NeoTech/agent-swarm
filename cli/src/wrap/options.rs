@@ -26,7 +26,7 @@ for a quiet tool: seconds, or false for no limit (the old rule). The default
 is 0: no wait.
 
   --tool <name>   the profile of the input field (default: the file name of
-                  <program>). Built in: claude. Other profiles come from
+                  <program>). Built in: claude, codex. Other profiles come from
                   [wrap.tool.<name>]. With no profile, coor types nothing
   --deliver <type|channel>
                   how a line reaches the tool (default: 'deliver' of
