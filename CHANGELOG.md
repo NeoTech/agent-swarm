@@ -46,6 +46,10 @@
   of the same agent after the failed audit counts; the PR is then listed for
   an audit (#604). An audit that says `changes no label` or `changes nothing`
   is no failed audit (#603).
+- Fix: `coor digest --help-wanted` says when the commits of a possible
+  takeover could not be read (#598). The idle time is then from the last
+  update of the PR, and the PR could be missing in the list with no sign.
+  With `--json`, `--jq` and `--take`, the notes go to stderr.
 - Tests: the mock server of the Windows installer test waits until its
   PowerShell client ends, with no 10 s limit. A slow PowerShell start does not
   fail the test (#575).
