@@ -10,17 +10,27 @@ struct Open {
     item: usize,
 }
 
-/// The indent of a line in columns (a tab counts as 4).
-pub(crate) fn columns(line: &str) -> usize {
-    line.chars()
+/// The column after the spaces and tabs at the start of `text`, when `text`
+/// starts at column `start`. A tab goes to the next tab stop, a multiple of
+/// 4 (CommonMark, "Tabs").
+fn column_after(start: usize, text: &str) -> usize {
+    text.chars()
         .take_while(|c| matches!(c, ' ' | '\t'))
-        .map(|c| if c == '\t' { 4 } else { 1 })
-        .sum()
+        .fold(
+            start,
+            |at, c| if c == '\t' { at + 4 - at % 4 } else { at + 1 },
+        )
 }
 
-/// The first list mark at the start of `text` (`-`, `*`, `+`, `1.`, `2)`):
-/// its length and the columns of the gap after it. A mark needs a gap.
-fn list_mark(text: &str) -> Option<(usize, usize)> {
+/// The indent of a line in columns ([`column_after`] column 0).
+pub(crate) fn columns(line: &str) -> usize {
+    column_after(0, line)
+}
+
+/// The first list mark at the start of `text`, which starts at column `at`
+/// (`-`, `*`, `+`, `1.`, `2)`): its length and the columns of the gap after
+/// it. A mark needs a gap.
+fn list_mark(text: &str, at: usize) -> Option<(usize, usize)> {
     let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let mark = if text.starts_with(['-', '*', '+']) {
         1
@@ -33,23 +43,35 @@ fn list_mark(text: &str) -> Option<(usize, usize)> {
     } else {
         return None;
     };
-    let gap = text.get(mark..).map(columns)?;
+    let gap = text
+        .get(mark..)
+        .map(|rest| column_after(at + mark, rest) - at - mark)?;
     (gap > 0).then_some((mark, gap))
 }
 
 /// The text of a line after its list marks (`- `, `* `, `+ `, `1. `, `2) `,
-/// also nested), and the width of those marks in columns. A fence can open
-/// a list item (CommonMark, "List items").
-pub(crate) fn after_list_marks(line: &str) -> (&str, usize) {
+/// also nested), and the content column of each list item that the marks
+/// open, in order. A fence can open a list item (CommonMark, "List items").
+fn list_items(line: &str) -> (&str, Vec<usize>) {
     let mut text = line.trim_start_matches([' ', '\t']);
-    let mut width = 0;
-    while let Some((mark, gap)) = list_mark(text) {
-        width += mark + gap;
+    let mut at = columns(line);
+    let mut items = Vec::new();
+    while let Some((mark, gap)) = list_mark(text, at) {
+        at += mark + gap;
+        items.push(at);
         text = text
             .get(mark..)
             .unwrap_or("")
             .trim_start_matches([' ', '\t']);
     }
+    (text, items)
+}
+
+/// The text of a line after its list marks ([`list_items`]), and the width
+/// of those marks in columns.
+pub(crate) fn after_list_marks(line: &str) -> (&str, usize) {
+    let (text, items) = list_items(line);
+    let width = items.last().map_or(0, |item| item - columns(line));
     (text, width)
 }
 
@@ -58,13 +80,15 @@ pub(crate) fn after_list_marks(line: &str) -> (&str, usize) {
 /// starts with an indented code block (CommonMark, "List items").
 pub(crate) fn indented_code(line: &str) -> bool {
     let mut text = line.trim_start_matches([' ', '\t']);
-    if columns(line) >= 4 {
+    let mut at = columns(line);
+    if at >= 4 {
         return true;
     }
-    while let Some((mark, gap)) = list_mark(text) {
+    while let Some((mark, gap)) = list_mark(text, at) {
         if gap >= 5 {
             return true;
         }
+        at += mark + gap;
         text = text
             .get(mark..)
             .unwrap_or("")
@@ -101,10 +125,24 @@ pub(crate) fn first_sentence(text: &str) -> &str {
         .unwrap_or(text)
 }
 
+/// Keep the content columns of the open list items up to date with an
+/// own line: a text line left of an item ends it, and the list marks of the
+/// line open new items. A blank line ends no item.
+fn track_items(items: &mut Vec<usize>, line: &str) {
+    if line.trim().is_empty() {
+        return;
+    }
+    let at = columns(line);
+    while items.last().is_some_and(|item| *item > at) {
+        items.pop();
+    }
+    items.extend(list_items(line).1);
+}
+
 /// The fence at the start of a line, and the text after it. An opening
-/// fence can follow list marks (`- ~~~text`); a fence that ends a block
-/// cannot.
-fn fence(line: &str, opening: bool) -> Option<(Open, &str)> {
+/// fence can follow list marks (`- ~~~text`) or be in the list item whose
+/// content column is `item` (0 for none); a fence that ends a block cannot.
+fn fence(line: &str, opening: bool, item: usize) -> Option<(Open, &str)> {
     let (text, marks) = if opening {
         after_list_marks(line)
     } else {
@@ -115,7 +153,7 @@ fn fence(line: &str, opening: bool) -> Option<(Open, &str)> {
     let rest = text.trim_start_matches(mark);
     let length = text.len() - rest.len();
     let indent = columns(line) + marks;
-    let item = if marks > 0 { indent } else { 0 };
+    let item = if marks > 0 { indent } else { item };
     (length >= 3).then_some((
         Open {
             mark,
@@ -131,15 +169,20 @@ fn fence(line: &str, opening: bool) -> Option<(Open, &str)> {
 /// fence. A block with no end goes to the end of the text.
 pub(crate) fn unfenced(text: &str) -> Vec<&str> {
     let mut open: Option<Open> = None;
+    let mut items = Vec::new();
     let mut out = Vec::new();
     for line in text.lines() {
-        // A text line left of the list item that a fence opened ends the
-        // item and the block with it (CommonMark, "List items"); the line is
-        // then read again outside the block.
+        // A text line left of the list item of a block ends the item and
+        // the block with it (CommonMark, "List items"); the line is then
+        // read again outside the block.
         if open.is_some_and(|o| o.item > 0 && !line.trim().is_empty() && columns(line) < o.item) {
             open = None;
         }
-        match (open, fence(line, open.is_none())) {
+        if open.is_none() {
+            track_items(&mut items, line);
+        }
+        let item = items.last().copied().unwrap_or(0);
+        match (open, fence(line, open.is_none(), item)) {
             (Some(first), Some((this, rest))) => {
                 // An end fence can have up to 3 columns more than the list
                 // item of the block (CommonMark, "Fenced code blocks"); more
@@ -198,6 +241,22 @@ mod tests {
             ("- ~~~\n  x\n- b", vec!["- b"]),
             ("- ~~~\n  x\n~~~\nb\n~~~\nc", vec!["c"]),
             ("- ~~~\n  x\n\n  y\n  ~~~\nb", vec!["b"]),
+            // A fence on a continuation line of a list item belongs to the
+            // item (fourth review of PR #574).
+            ("- step\n  ~~~\n  x\n    ~~~\nb", vec!["- step", "b"]),
+            ("- step\n  ~~~\n  x\n\nb", vec!["- step", "b"]),
+            (
+                "- a\n  - b\n  ~~~\n  x\n     ~~~\nc",
+                vec!["- a", "  - b", "c"],
+            ),
+            (
+                "- step\n\nb\n  ~~~\n  x\n    ~~~\nc",
+                vec!["- step", "", "b"],
+            ),
+            // A tab after a list mark goes to the next tab stop (fourth
+            // review of PR #574).
+            ("-\t~~~\n    x\n    ~~~\nb", vec!["b"]),
+            ("1.\t~~~text\n    x\n    ~~~\nb", vec!["b"]),
             // A list mark with no space after it is text.
             ("-```\nb", vec!["-```", "b"]),
             // Inline code is not a fence; a block with no end hides the rest.
@@ -213,7 +272,7 @@ mod tests {
         for line in ["    x", "\tx", "-     x", "2.      x", "- -     x"] {
             assert!(indented_code(line), "{line}");
         }
-        for line in ["x", "- x", "-    x", "1. x", "   x", "-"] {
+        for line in ["x", "- x", "-    x", "1. x", "   x", "-", "-\tx", "1.\tx"] {
             assert!(!indented_code(line), "{line}");
         }
     }

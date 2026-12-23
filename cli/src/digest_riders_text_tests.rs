@@ -270,6 +270,8 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         // of PR #574).
         "- ~~~text\n  example\n\nVerdict: FAIL",
         "- ~~~\n  example\n- Verdict: FAIL",
+        // A fence on a list continuation line (fourth review of PR #574).
+        "- step\n  ~~~\n  example\n    ~~~\n\nVerdict: FAIL",
     ] {
         let text = format!("{clean}\n{fail}");
         assert_eq!(audit_not_passed(&text), verdict, "{fail}");

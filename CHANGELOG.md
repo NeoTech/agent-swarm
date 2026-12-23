@@ -13,7 +13,9 @@
   verdict, a head in an indented code block is not the head of a gate
   record, each `#N` of a stacked sentence is a parent, a run that is not
   green counts also in an edited comment, and the body of a red-main issue
-  can name the fix.
+  can name the fix. A fence on a list continuation line belongs to its list
+  item, a tab after a list mark goes to the next tab stop, and the findings
+  reader reads a verdict after nested list marks (`+ 1. `).
   After the second review: a fence of a list item ends at a fence with up
   to 3 more columns, nested list marks (`+ 1. Verdict: FAIL`) still mark a
   failed verdict, a period in a link does not end a stacked sentence, and a

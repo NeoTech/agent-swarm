@@ -145,6 +145,10 @@ fn a_maintainer_line_in_a_code_block_or_a_quote_is_not_his_word() {
         // A fence at the left edge after a list fence opens a new block
         // (third review of PR #574).
         format!("- ~~~\n  example\n~~~\n{line}\n~~~"),
+        // A tab after a list mark goes to the next tab stop (fourth review
+        // of PR #574).
+        format!("-\t~~~\n    {line}\n    ~~~"),
+        format!("1.\t~~~text\n    {line}\n    ~~~"),
     ] {
         assert_eq!(
             eval(pr(), &[note("NeoTech", &body, 1)]).word,

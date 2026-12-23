@@ -245,6 +245,16 @@ fn exactly_one_own_findings_line_counts() {
     assert!(!findings(quoted).any(), "{:?}", findings(quoted));
     let listed = "- Verdict: changes requested\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT";
     assert_eq!(findings(listed).blockers, 1);
+    // Nested list marks (fourth review of PR #574).
+    for listed in [
+        "+ 1. Verdict: changes requested",
+        "* 2) Verdict: changes requested",
+        "- - Verdict: changes requested",
+        "1. + **Verdict:** changes requested",
+    ] {
+        let text = format!("Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\n{listed}");
+        assert_eq!(findings(&text).blockers, 1, "{listed}");
+    }
     let quoted = "> Verdict: changes requested\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT";
     assert_eq!(findings(quoted).blockers, 0);
 }
