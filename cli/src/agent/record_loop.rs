@@ -116,7 +116,10 @@ impl Loop<'_> {
             return;
         }
         let path = self.layout.root.join(rr::PENDING_FILE);
-        let mut all = rr::read_owed(&path).unwrap_or_default();
+        let mut all = rr::read_owed(&path).unwrap_or_else(|err| {
+            self.log.line(&format!("{err}; it is written again"));
+            Vec::new()
+        });
         for item in failed {
             if all.iter().all(|o| o.number != item.number) {
                 all.push(item);
@@ -143,15 +146,16 @@ impl Loop<'_> {
                 Vec::new()
             }
         };
-        if let Err(err) = rr::write_owed(&path, &[]) {
-            self.log.line(&format!("{err}"));
-            return;
-        }
+        // The file goes only after the try: a kill during the try keeps it,
+        // and the next try reads the thread first, so it never posts twice.
         for item in self.run_owed(owed) {
             self.log.line(&format!(
                 "gave up the ownership record release on #{}: post it by hand",
                 item.number
             ));
+        }
+        if let Err(err) = rr::write_owed(&path, &[]) {
+            self.log.line(&format!("{err}"));
         }
     }
 }

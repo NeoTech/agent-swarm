@@ -90,13 +90,28 @@ fn owner_is(owner: &str, me: &str) -> bool {
     worker.split_whitespace().next() == Some(me)
 }
 
-/// True when a line of the body releases the record of this URL.
+/// The `issuecomment-<id>` part of a comment URL.
+fn comment_id(url: &str) -> Option<&str> {
+    let id = &url[url.rfind("#issuecomment-")? + 1..];
+    let digits = &id["issuecomment-".len()..];
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+/// True when an `Ownership released:` line of the body names the record of
+/// this URL. A release written by hand counts in any form that holds the
+/// comment id: a plain or `<...>` URL, a markdown link, text after the URL,
+/// or the `/issues/<N>` form of a PR comment URL.
 fn releases(body: &str, url: &str) -> bool {
     body.lines().any(|line| {
-        line.trim()
-            .strip_prefix("Ownership released:")
-            .map(|rest| rest.trim().trim_start_matches('<').trim_end_matches('>'))
-            == Some(url)
+        let Some(rest) = line.trim().strip_prefix("Ownership released:") else {
+            return false;
+        };
+        match comment_id(url) {
+            Some(id) => rest
+                .match_indices(id)
+                .any(|(at, _)| !rest[at + id.len()..].starts_with(|c: char| c.is_ascii_digit())),
+            None => rest.contains(url),
+        }
     })
 }
 
@@ -161,7 +176,12 @@ pub fn release_text(open: &Open, head: Option<&str>, owed: &Owed, me: &str) -> S
     format!(
         "Ownership released: {}\nRole: {}\nOwner: {}\nFinal head: {head}\nResult: stopped ({}); {result}. \
          coor agent run released the left lease {} of this agent.\n\nAgent: {me} (coor agent run)",
-        open.url, open.role, open.owner, owed.reason, owed.key
+        open.url,
+        // references/ownership.md names two roles; a takeover is a writer.
+        if open.role == "reviewer" { "reviewer" } else { "writer" },
+        open.owner,
+        owed.reason,
+        owed.key
     )
 }
 

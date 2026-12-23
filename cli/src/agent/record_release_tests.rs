@@ -196,6 +196,41 @@ fn a_record_released_by_a_person_is_not_released_again() {
 }
 
 #[test]
+fn a_release_by_hand_in_another_form_counts_and_a_longer_id_does_not() {
+    let forms = [
+        "Ownership released: [the record](https://github.com/a/b/pull/7#issuecomment-1)",
+        "Ownership released: https://github.com/a/b/pull/7#issuecomment-1 (by hand)",
+        "Ownership released: https://github.com/a/b/issues/7#issuecomment-1",
+    ];
+    for form in forms {
+        let fake = Fake::new(vec![
+            comment(1, "bot", &record("reviewer", "bot / w1")),
+            comment(2, "owner", form),
+        ]);
+        assert!(run(&fake).expect("the thread is read").is_empty(), "{form}");
+        assert_eq!(fake.posts(), 0, "{form}");
+    }
+    let other = "Ownership released: https://github.com/a/b/pull/7#issuecomment-12";
+    let fake = Fake::new(vec![
+        comment(1, "bot", &record("reviewer", "bot / w1")),
+        comment(2, "owner", other),
+    ]);
+    assert_eq!(
+        run(&fake).expect("posted").len(),
+        1,
+        "issuecomment-12 is not -1"
+    );
+}
+
+#[test]
+fn a_takeover_record_is_released_as_a_writer() {
+    let fake = Fake::new(vec![comment(1, "bot", &record("takeover", "bot / w1"))]);
+    run(&fake).expect("posted");
+    let text = fake.thread.borrow()[1].body.clone();
+    assert!(text.contains("\nRole: writer\n"), "{text}");
+}
+
+#[test]
 fn a_failed_post_is_tried_again_and_a_lost_answer_is_not_posted_twice() {
     let fake = Fake::new(vec![comment(1, "bot", &record("reviewer", "bot / w1"))]);
     fake.post_mode.set(1);
