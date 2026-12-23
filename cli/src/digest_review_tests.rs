@@ -130,6 +130,55 @@ fn a_posted_digest_with_filled_lines_is_not_his_word() {
     assert_eq!(eval(pr(), &[posted]).word, Word::None);
 }
 
+/// NeoTech/agent-swarm#572: an example of a line is not his word.
+#[test]
+fn a_maintainer_line_in_a_code_block_or_a_quote_is_not_his_word() {
+    let line = format!("Maintainer: #5831 · {HEAD} · merge · \"yes\" · 2026-12-06");
+    for body in [
+        format!("Write this line:\n```\n{line}\n```\n"),
+        format!("~~~text\n{line}\n~~~"),
+        format!("> {line}"),
+        format!("- step\n  ```\n  {line}\n  ```"),
+        // A fence that opens a list item (review of PR #574).
+        format!("- ~~~text\n  {line}\n  ~~~"),
+        format!("1. ```\n   {line}\n   ```"),
+        // A fence at the left edge after a list fence opens a new block
+        // (third review of PR #574).
+        format!("- ~~~\n  example\n~~~\n{line}\n~~~"),
+        // A tab after a list mark goes to the next tab stop (fourth review
+        // of PR #574).
+        format!("-\t~~~\n    {line}\n    ~~~"),
+        format!("1.\t~~~text\n    {line}\n    ~~~"),
+        // An indented code block is an example (fifth review of PR #574).
+        format!("Example:\n\n    {line}"),
+        format!("\t{line}"),
+    ] {
+        assert_eq!(
+            eval(pr(), &[note("NeoTech", &body, 1)]).word,
+            Word::None,
+            "{body}"
+        );
+    }
+    let after = format!("```\nexample\n```\n{line}");
+    assert_eq!(eval(pr(), &[note("NeoTech", &after, 1)]).word, Word::Merge);
+    // A list fence with no end ends with its list item: a newer hold after
+    // the list is his word (third review of PR #574).
+    let hold = format!("- ~~~text\n  example\n\nMaintainer: #5831 · {HEAD} · hold for the cut");
+    let notes = [note("NeoTech", &line, 1), note("NeoTech", &hold, 2)];
+    assert_eq!(
+        eval(pr(), &notes).word,
+        Word::ForHead("hold for the cut".into())
+    );
+    // A fence with 4 columns of indent is indented code: it opens no block,
+    // so the newer hold after it is his word (fifth review of PR #574).
+    let hold = format!("    ~~~\n\nMaintainer: #5831 · {HEAD} · hold for the cut");
+    let notes = [note("NeoTech", &line, 1), note("NeoTech", &hold, 2)];
+    assert_eq!(
+        eval(pr(), &notes).word,
+        Word::ForHead("hold for the cut".into())
+    );
+}
+
 #[test]
 fn a_comment_review_with_a_blocker_count_stops_the_mark() {
     let clean = review(HEAD, "r1", "0 BLOCKER, 0 SHOULD-FIX, 1 NIT", 1);

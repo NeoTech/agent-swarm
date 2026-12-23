@@ -8,15 +8,21 @@ mod common;
 mod unix {
     use std::sync::atomic::Ordering;
 
-    use super::common::agent_run::{term, Agent};
+    use super::common::agent_run::{term, term_session_pid, Agent};
     use super::common::{run, wait_for};
 
-    /// Start a loop that the STOP file pauses, and wait for its monitor.
+    /// Start a loop that the STOP file pauses, and wait for its monitor and
+    /// for the end of the pause step. The loop writes the log line first, then
+    /// releases the leases, then sends the status: a lease that a test takes
+    /// before the status can be released by this first pause (#613).
     fn paused(agent: &Agent) -> std::process::Child {
         std::fs::write(agent.root().join("STOP"), "by hand\n").unwrap();
         let child = agent.spawn(&[], "ok");
         agent.wait_log("pause: the STOP file", 10);
         wait_for("the subscribe", || !agent.f.broker.subscribes().is_empty());
+        wait_for("the status of the STOP file", || {
+            !stopped_texts(agent).is_empty()
+        });
         child
     }
 
@@ -74,13 +80,8 @@ mod unix {
         take(&agent, "7");
         hold_all(&agent);
         // The session ends: its end releases the lease, then the loop pauses.
-        for pid in [&tool, &sleeper] {
-            let status = std::process::Command::new("kill")
-                .args(["-TERM", pid.trim()])
-                .status()
-                .unwrap();
-            assert!(status.success());
-        }
+        term_session_pid(&tool);
+        term_session_pid(&sleeper);
         agent.wait_log("released the lease issue:7 after the session", 10);
         agent.wait_log("pause: HOLD all from lead", 10);
         wait_for("the status with the count", || {
@@ -88,6 +89,15 @@ mod unix {
         });
         term(&child);
         assert!(child.wait().unwrap().success());
+    }
+
+    /// The case of #595: the process ended and was reaped before the signal.
+    #[test]
+    fn a_signal_to_a_session_process_that_is_gone_is_no_failure() {
+        let mut gone = std::process::Command::new("true").spawn().unwrap();
+        let pid = gone.id().to_string();
+        assert!(gone.wait().unwrap().success());
+        term_session_pid(&pid);
     }
 
     #[test]

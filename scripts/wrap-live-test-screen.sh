@@ -137,12 +137,24 @@ dialog_text() {
     tr -s ' ' | sed -e "s|$WORK|<scratch>|g" -e 's/^ //' | cut -c 1-300
 }
 
-# refuse_dialog <session>: when an unexpected dialog shows, name it in WHY and
-# press Escape (no), so that the next case can run. When Escape cannot be sent
-# or the prompt does not come back, the session ends. Fails when none shows.
-refuse_dialog() {
+# see_dialog <session>: an unexpected dialog shows. Its text, from the same
+# capture, goes into SEEN and stays there for refuse_dialog (#607).
+see_dialog() {
+  [ "${SHOT_OF:-}" = "$1" ] || { one_screen "$1" see_dialog "$1"; return; }
   unexpected_dialog "$1" || return 1
-  WHY="an unexpected permission dialog showed in the $1 session: $(dialog_text "$1")${WHY:+ (also: $WHY)}"
+  SEEN="$(dialog_text "$1")"
+  SEEN="${SEEN:-(no text)}"
+}
+
+# refuse_dialog <session>: when an unexpected dialog shows, or settle saw one,
+# name it in WHY and press Escape (no), so that the next case can run. A dialog
+# that is gone from an idle session gets no key. When Escape cannot be sent or
+# the prompt does not come back, the session ends. Fails when none showed.
+refuse_dialog() {
+  [ -n "$SEEN" ] || see_dialog "$1" || return 1
+  WHY="an unexpected permission dialog showed in the $1 session: $SEEN${WHY:+ (also: $WHY)}"
+  SEEN=""
+  may_start "$1" && return 0
   if ! tmux -L "$SOCKET" send-keys -t "$1" Escape; then
     WHY="$WHY; the refusal could not be sent, the script stopped the session"
     end_session "$1"
@@ -153,13 +165,27 @@ refuse_dialog() {
   return 0
 }
 
+# dialog_or_idle <session>: on one capture, 0 for an unexpected dialog (its text
+# is in SEEN), 1 for an idle session, 2 for each other screen.
+dialog_or_idle() {
+  [ "${SHOT_OF:-}" = "$1" ] || { one_screen "$1" dialog_or_idle "$1"; return; }
+  see_dialog "$1" && return 0
+  is_idle "$1" && return 1
+  return 2
+}
+
 # settle <session>: wait until the session is idle in two reads, or an
-# unexpected dialog shows. Fails when neither comes in 120 s.
+# unexpected dialog shows (SEEN). Fails when neither comes in 120 s.
 settle() {
   local idle=0 end=$(($(date +%s) + 120))
+  SEEN=""
   while [ "$(date +%s)" -lt "$end" ]; do
-    unexpected_dialog "$1" && return 0
-    if is_idle "$1"; then idle=$((idle + 1)); else idle=0; fi
+    dialog_or_idle "$1"
+    case $? in
+      0) return 0 ;;
+      1) idle=$((idle + 1)) ;;
+      *) idle=0 ;;
+    esac
     [ "$idle" -ge 2 ] && return 0
     sleep 1
   done

@@ -13,13 +13,10 @@
 # that the nudge line names. A Read rule with // is an absolute path.
 # The path goes into JSON and into a path pattern with no escape: a character
 # that changes the meaning of either one (" \ * ? [ ] and the control
-# characters) stops the run before a session starts.
+# characters) stops the run before a session starts. The check is for each
+# session: sed also gets the path, to hide it in the report (#607).
 permission_settings() {
   local log
-  if [ "$1" = ask ]; then
-    printf '{"permissions":{"defaultMode":"manual","ask":["Bash","Bash(*)"]}}\n'
-    return 0
-  fi
   log="$(log_of "$1")"
   case "$log" in
     *[!A-Za-z0-9._/+@,~\ -]*)
@@ -27,6 +24,10 @@ permission_settings() {
       return 1
       ;;
   esac
+  if [ "$1" = ask ]; then
+    printf '{"permissions":{"defaultMode":"manual","ask":["Bash","Bash(*)"]}}\n'
+    return 0
+  fi
   printf '{"permissions":{"defaultMode":"manual","allow":["Bash(sleep 6)","Read(/%s)"]}}\n' "$log"
 }
 

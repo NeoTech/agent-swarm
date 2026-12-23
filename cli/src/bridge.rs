@@ -215,8 +215,12 @@ pub fn pass(
             lines.push(format!("would {line}"));
             continue;
         }
+        let mut line = line;
         match ((ends.post)(&bridge_plan::request(&action)), &action) {
-            (Ok(_), Action::Take(_)) => taken += 1,
+            (Ok(answer), Action::Take(hold)) => {
+                taken += 1;
+                line = bridge_plan::describe_taken(hold, &answer);
+            }
             (Ok(_), Action::Release { .. }) => released += 1,
             (Err(err), _) if stops_run(&err) => return Err(err),
             // A refusal of one step (a coor agent holds the issue, a value the

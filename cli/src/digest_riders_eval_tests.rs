@@ -345,6 +345,19 @@ fn condition_3_a_removal_by_the_maintainer_needs_his_line_newer_than_the_hold() 
         push(&mut f, line);
         assert_eq!(fails(f), want.into_iter().collect::<Vec<_>>(), "{at}");
     }
+    // An old merge line and a newer one in a code block: the example does
+    // not make the word newer than the hold (NeoTech/agent-swarm#572).
+    let mut f = rider();
+    held("NeoTech", "NeoTech")(&mut f);
+    let mut old = word(HEAD, "merge");
+    old.at = 100;
+    push(&mut f, old);
+    let mut example = word(HEAD, "merge");
+    example.body = format!("```\n{}\n```", example.body);
+    example.url = "u/example".into();
+    example.at = 900;
+    push(&mut f, example);
+    assert_eq!(fails(f), [NEEDS_WORD]);
     // A merge line that is older than the hold lifts no removal of a
     // different account.
     let mut f = rider();

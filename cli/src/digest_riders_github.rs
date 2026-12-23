@@ -7,7 +7,7 @@ use crate::digest_eval::{self, DiffCheck, Note, Pr};
 use crate::digest_github as github;
 use crate::digest_riders_eval::{Ctx, Edits, Facts, LabelEvent};
 use crate::digest_riders_red::names_fix;
-use crate::digest_riders_text::{run_ids, stacked_parents, GateRun};
+use crate::digest_riders_text::{run_green, run_ids, stacked_parents, GateRun};
 use crate::error::CoorError;
 use crate::pick_issue::parse_time;
 
@@ -170,8 +170,11 @@ fn read_files(repo: &str, pr: &Pr, gh: Gh<'_>) -> Option<Vec<String>> {
 }
 
 /// The workflow runs that the PR body and the comments of collaborators
-/// name, when no different account edited them, and `true` when a named run
-/// was not read: its read failed, or more than `RUNS_LIMIT` are named.
+/// name, and `true` when a named run was not read: its read failed, or more
+/// than `RUNS_LIMIT` are named. A text that a different account edited is
+/// not a record: a green run that only such a text names is dropped, but a
+/// run that is not green stays (NeoTech/agent-swarm#572: in doubt, a red run
+/// is red).
 fn read_runs(
     pr: &Pr,
     notes: &[Note],
@@ -180,29 +183,43 @@ fn read_runs(
     repo: &str,
     gh: Gh<'_>,
 ) -> (Vec<GateRun>, bool) {
-    let mut ids = Vec::new();
-    if !edits.body_by_other {
-        ids.extend(run_ids(&pr.body, repo));
-    }
+    let mut ids: Vec<(u64, bool)> = Vec::new();
+    let clean_body = !edits.body_by_other;
+    ids.extend(
+        run_ids(&pr.body, repo)
+            .into_iter()
+            .map(|id| (id, clean_body)),
+    );
     for note in notes {
-        if edits.clean(&note.url) && ctx.collaborator(&note.author) {
-            ids.extend(run_ids(&note.body, repo));
+        if ctx.collaborator(&note.author) {
+            let clean = edits.clean(&note.url);
+            ids.extend(run_ids(&note.body, repo).into_iter().map(|id| (id, clean)));
         }
     }
     let mut newest: Vec<u64> = Vec::new();
-    for id in ids.into_iter().rev() {
-        if !newest.contains(&id) {
-            newest.push(id);
+    for (id, _) in ids.iter().rev() {
+        if !newest.contains(id) {
+            newest.push(*id);
         }
     }
+    let trusted = |id: u64| ids.iter().any(|(each, clean)| *each == id && *clean);
     let cut = newest.len() > RUNS_LIMIT;
-    let read: Vec<Option<GateRun>> = newest
+    let read: Vec<(u64, Option<GateRun>)> = newest
         .into_iter()
         .take(RUNS_LIMIT)
-        .map(|id| read_run(repo, id, gh))
+        .map(|id| (id, read_run(repo, id, gh)))
         .collect();
-    let unread = cut || read.iter().any(Option::is_none);
-    (read.into_iter().flatten().collect(), unread)
+    let unread = cut || read.iter().any(|(_, run)| run.is_none());
+    let head = pr.head.to_ascii_lowercase();
+    let runs = read
+        .into_iter()
+        .filter_map(|(id, run)| {
+            let run = run?;
+            let green = run_green(&run, pr.number, &head, ctx.riders);
+            (trusted(id) || !green).then_some(run)
+        })
+        .collect();
+    (runs, unread)
 }
 
 /// One PR of the list, with what `parse_prs` does not keep.
