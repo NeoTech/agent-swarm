@@ -16,6 +16,9 @@
   of the same agent after the failed audit counts; the PR is then listed for
   an audit (#604). An audit that says `changes no label` or `changes nothing`
   is no failed audit (#603).
+- Tests: the mock server of the Windows installer test waits until its
+  PowerShell client ends, with no 10 s limit. A slow PowerShell start does not
+  fail the test (#575).
 
 ## 0.1.20 (2026-12-22)
 
