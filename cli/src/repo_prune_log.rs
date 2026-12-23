@@ -41,6 +41,26 @@ fn failed(what: &str, path: &Path, err: &std::io::Error) -> CoorError {
     CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
 }
 
+/// Hold the deletes of this log until the returned file closes (#578). One
+/// run at a time reads a branch again, writes its entry and deletes it. If
+/// not, a slow run can add an old tip after the entry of a real delete, and
+/// `restore` takes the newest entry. The lock is a file of its own, because a
+/// locked log cannot be read on Windows. It stays on the disk: a second run
+/// can wait for it.
+pub fn hold_deletes(log: &Path) -> Result<std::fs::File, CoorError> {
+    let mut path = log.as_os_str().to_owned();
+    path.push(".lock");
+    let path = Path::new(&path);
+    let file = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(|err| failed("open", path, &err))?;
+    file.lock().map_err(|err| failed("lock", path, &err))?;
+    Ok(file)
+}
+
 /// The text of the open log.
 fn read_all(file: &mut std::fs::File) -> std::io::Result<String> {
     let mut text = String::new();
@@ -132,33 +152,45 @@ pub fn newest(path: &Path, fork: &str) -> Result<Newest, CoorError> {
 /// True when the line is only the first part of an entry: the text ends too
 /// early, and all before the end is good. The cut can be inside a character.
 fn is_cut(line: &[u8]) -> bool {
-    let whole = match std::str::from_utf8(line) {
-        Ok(_) => line,
-        Err(err) if err.error_len().is_none() => &line[..err.valid_up_to()],
+    let text = match std::str::from_utf8(line) {
+        Ok(text) => text.to_string(),
+        // The first bytes of a character count as one that is not ASCII, so
+        // that they are seen in a tip (#578).
+        Err(err) if err.error_len().is_none() => {
+            let good = String::from_utf8_lossy(&line[..err.valid_up_to()]);
+            format!("{good}{}", char::REPLACEMENT_CHARACTER)
+        }
         Err(_) => return false,
     };
-    !line.trim_ascii().is_empty()
-        && serde_json::from_slice::<Entry>(whole).is_err_and(|err| err.is_eof())
-        && tip_can_be_cut(whole)
+    !text.trim().is_empty()
+        && serde_json::from_str::<Entry>(&text).is_err_and(|err| err.is_eof())
+        && can_become_an_entry(&text)
 }
 
-/// False when the line stops inside a tip that is already not the start of a
-/// commit id. The check of `Entry` sees a tip only when its text has an end,
-/// so this gives the text an end first.
-fn tip_can_be_cut(line: &[u8]) -> bool {
-    // The line can stop after a backslash or inside `\u0000`.
-    ["\"}", "\\\"}", "0\"}", "00\"}", "000\"}", "0000\"}"]
-        .iter()
-        .find_map(|end| {
-            let whole = [line, end.as_bytes()].concat();
-            serde_json::from_slice::<BTreeMap<String, serde_json::Value>>(&whole).ok()
+/// The texts that end a cut line, one for each place where a write can stop:
+/// in a value, in a name, after a name, after a colon, after a comma, and
+/// after a value or the first brace. `append` writes only strings, so a value
+/// that starts in a different way (`n` of `null`, `-`) has no end (#578).
+const ENDS: [&str; 6] = ["\"}", "\":\"\"}", ":\"\"}", "\"\"}", "\"\":\"\"}", "}"];
+/// In a string, the line can also stop after a backslash or inside `\u0000`.
+const ESCAPES: [&str; 6] = ["", "\\", "0", "00", "000", "0000"];
+
+/// False when no end makes the line an object, or when the line stops inside
+/// a tip that is already not the start of a commit id. The check of `Entry`
+/// sees a tip only when its text has an end, so this gives it one first.
+fn can_become_an_entry(line: &str) -> bool {
+    let ended = ENDS.iter().find_map(|end| {
+        ESCAPES.iter().find_map(|escape| {
+            let whole = format!("{line}{escape}{end}");
+            serde_json::from_str::<BTreeMap<String, String>>(&whole).ok()
         })
-        .and_then(|fields| fields.get("tip").cloned())
-        .is_none_or(|tip| {
-            tip.as_str().is_some_and(|tip| {
-                tip.len() <= 64 && tip.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-            })
+    });
+    ended.is_some_and(|fields| {
+        fields.get("tip").is_none_or(|tip| {
+            tip.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                && (tip.len() < 64 || is_commit(tip))
         })
+    })
 }
 
 /// Each entry of the log text. A line that cannot be read is an error: a

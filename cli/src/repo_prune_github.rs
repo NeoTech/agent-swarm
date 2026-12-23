@@ -59,9 +59,11 @@ pub struct Fork {
     pub bases_cut: bool,
 }
 
-/// True for a full commit id (SHA-1 or SHA-256, lower case hex).
+/// True for a full commit id (SHA-1 or SHA-256, lower case hex). An id with
+/// only zeros is no commit: git uses it for "no object" (#578).
 pub fn is_commit(text: &str) -> bool {
     (text.len() == 40 || text.len() == 64)
+        && text.bytes().any(|b| b != b'0')
         && text
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
