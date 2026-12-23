@@ -1,0 +1,165 @@
+//! The strict reader of "this PR is the fix of the red main" for the order of `coor digest --help-wanted` (NeoTech/agent-swarm#590). `names_fix` of crate::digest_riders_red takes each named PR in doubt, which is the safe side for `--riders`; here a wrong hit puts a wrong PR first, so a comment must call the PR the fix.
+
+/// Words that make a statement about a fix a different one: `not the fix`,
+/// `reverted the fix #30`, `#30 needs a fix`.
+const DENY: [&str; 12] = [
+    "broke",
+    "needs",
+    "no",
+    "not",
+    "old",
+    "previous",
+    "revert",
+    "reverted",
+    "reverts",
+    "unrelated",
+    "without",
+    "wrong",
+];
+/// How many words after the number can say that it is the fix: `#30 is the
+/// fix`, `#30 will fix it`.
+const AFTER: usize = 3;
+
+/// True for `#29` and `camcraft#29`. A bare number (`run 512`) is no PR.
+fn is_number(word: &str) -> bool {
+    word.rsplit_once('#')
+        .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn tokens(text: &str) -> Vec<&str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '#'))
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// The clauses of a text. A mark ends a clause only before a space or the
+/// end, so that `github.com` stays whole.
+fn clauses(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (at, c) in text.char_indices() {
+        let next = at + c.len_utf8();
+        let after = text.get(next..).unwrap_or("");
+        let open = after.chars().next().is_none_or(char::is_whitespace);
+        if c == '\n' || (matches!(c, '.' | ',' | ';' | '!' | '?') && open) {
+            out.push(text.get(start..at).unwrap_or(""));
+            start = next;
+        }
+    }
+    out.push(text.get(start..).unwrap_or(""));
+    out
+}
+
+fn says_fix(words: &[&str]) -> bool {
+    let fix = |w: &&str| matches!(*w, "fix" | "fixes" | "fixed" | "fixing" | "hotfix");
+    words.iter().any(fix) && !words.iter().any(|w| DENY.contains(w))
+}
+
+/// The words before the number, back to the number before it. A list has
+/// one statement: in `the fixes are #29 and #30`, both are the fix.
+fn before(text: &str) -> Vec<&str> {
+    let mut words = tokens(text);
+    loop {
+        while matches!(words.last(), Some(&("pr" | "prs"))) {
+            words.pop();
+        }
+        let joined = matches!(words.as_slice(), [.., n, "and" | "or"] if is_number(n));
+        if !joined {
+            break;
+        }
+        words.truncate(words.len().saturating_sub(2));
+    }
+    let from = words
+        .iter()
+        .rposition(|w| is_number(w))
+        .map_or(0, |i| i + 1);
+    words.split_off(from)
+}
+
+/// The words after the number, up to the next number or an opening bracket.
+fn after(text: &str) -> Vec<&str> {
+    let text = text.split('(').next().unwrap_or("");
+    tokens(text)
+        .into_iter()
+        .take_while(|w| !is_number(w))
+        .take(AFTER)
+        .collect()
+}
+
+/// True when a clause of the text calls this PR (`#<number>` or
+/// `/pull/<number>`) the fix, before or after the number.
+pub(crate) fn is_called_fix(text: &str, number: u64) -> bool {
+    let text = text.to_ascii_lowercase();
+    let keys = [format!("#{number}"), format!("/pull/{number}")];
+    clauses(&text).into_iter().any(|clause| {
+        keys.iter().any(|key| {
+            clause.match_indices(key.as_str()).any(|(at, _)| {
+                let head = clause.get(..at).unwrap_or("");
+                let tail = clause.get(at + key.len()..).unwrap_or("");
+                if tail.starts_with(|c: char| c.is_ascii_digit()) {
+                    return false;
+                }
+                // The address in front of `/pull/<number>` or of
+                // `<owner>/<repo>#<number>` is no statement.
+                let word = head
+                    .rfind(|c: char| c.is_whitespace() || c == '(')
+                    .map_or(0, |i| i + 1);
+                let head = head.get(..word).unwrap_or("");
+                let after = after(tail);
+                let denied = after.iter().any(|w| DENY.contains(w));
+                (says_fix(&before(head)) && !denied) || says_fix(&after)
+            })
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_comment_that_calls_the_pr_the_fix_counts() {
+        for text in [
+            "The fix is #30.",
+            "Fix: #30",
+            "fix: https://github.com/o/r/pull/30",
+            "The fix for the red main is PR #30",
+            "The fix of run 512 is NeoTech/Camcraft#30.",
+            "The fix (#30) is open",
+            "Unrelated to the flake, #30 fixes it",
+            "#30 is the fix",
+            "#30 will fix it",
+            "PRs #29 and #30 are open. The fixes are #29 and #30",
+            "Broken by #29 (fix: #30)",
+            "Unrelated to #30.\nCorrection: #30 is the fix",
+        ] {
+            assert!(is_called_fix(text, 30), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_comment_that_only_names_the_pr_does_not_count() {
+        // The text of NeoTech/Camcraft#7876 in the report of #590.
+        let real = "the posted NC change is the intended one of #7372 (#7381, reverted by #7611, back with #7397)";
+        for number in [7372, 7381, 7611, 7397] {
+            assert!(!is_called_fix(real, number), "{number}");
+        }
+        for text in [
+            "PR #30 opened",
+            "Do not merge others before #30",
+            "The fix is not #30, #31 is",
+            "#30 is not the fix",
+            "#30 does not fix it",
+            "#30 needs a fix",
+            "Broken by #30 (fix: #31)",
+            "Broken by #30, the fix is #31",
+            "The fix #29 comes after #30",
+            "We reverted the fix #30",
+            "The fix is #300",
+            "",
+        ] {
+            assert!(!is_called_fix(text, 30), "{text}");
+        }
+        assert!(is_called_fix("Broken by #30, the fix is #31", 31));
+    }
+}

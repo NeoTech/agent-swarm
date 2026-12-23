@@ -1,6 +1,5 @@
 //! GitHub collection and broker PR-lease selection for `coor digest --help-wanted` (NeoTech/agent-swarm#529); GitHub reads reuse crate::digest_github, and PR leases use `file:pr/<N>` (`--pr <N>`) per NeoTech/agent-swarm#425.
 
-use std::collections::HashSet;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -14,6 +13,7 @@ use crate::digest_github::{
 };
 use crate::digest_help_audit::floor_path_hit;
 use crate::digest_help_caller::take_caller;
+use crate::digest_help_claims::BrokerClaims;
 use crate::digest_help_eval::{
     pre_skip, sort_wanted, CallerIdentity, HelpKind, WantedEntry, WantedFilter,
 };
@@ -21,6 +21,7 @@ use crate::digest_help_order::front;
 use crate::digest_help_outside::{self as outside, read_notes_checked};
 use crate::digest_help_recheck::{recheck, release_own, Recheck};
 use crate::digest_help_render::{merge_lease_json, render_text, to_json};
+use crate::digest_help_writer::{drop_commit_writers, has_writer_record};
 use crate::digest_riders_red::read_red_main;
 use crate::digest_rules::DigestRules;
 use crate::error::{one_line, CoorError};
@@ -32,7 +33,7 @@ use crate::settings;
 const ATTEMPTS: u32 = 3;
 const RETRY_WAIT: Duration = Duration::from_millis(500);
 
-fn with_retries(call: impl Fn() -> Result<Value, CoorError>) -> Result<Value, CoorError> {
+pub(crate) fn with_retries<T>(call: impl Fn() -> Result<T, CoorError>) -> Result<T, CoorError> {
     let mut wait = RETRY_WAIT;
     let mut attempt = 1;
     loop {
@@ -63,69 +64,6 @@ fn check_pr_lease(answer: &Value, expected_key: &str) -> Result<(), CoorError> {
     }
 }
 
-/// Live PR and issue locks returned by `GET .../leases`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BrokerClaims {
-    pub taken_prs: HashSet<u64>,
-    pub taken_issues: HashSet<u64>,
-}
-
-impl BrokerClaims {
-    pub fn parse(answer: &Value) -> Result<Self, CoorError> {
-        let leases = answer
-            .get("leases")
-            .and_then(Value::as_array)
-            .ok_or_else(|| CoorError::Protocol("the answer has no valid 'leases' list".into()))?;
-        let mut claims = BrokerClaims::default();
-        for lease in leases {
-            let Some(key) = lease.get("key").and_then(Value::as_str) else {
-                continue;
-            };
-            if let Some(n) = key
-                .strip_prefix("file:pr/")
-                .and_then(crate::lease_key::parse_number)
-            {
-                claims.taken_prs.insert(n);
-            } else if let Some(n) = key
-                .strip_prefix("issue:")
-                .and_then(crate::lease_key::parse_number)
-            {
-                claims.taken_issues.insert(n);
-                claims.taken_prs.insert(n);
-            }
-            if let Some(pr) = lease.get("pr").and_then(Value::as_u64) {
-                claims.taken_prs.insert(pr);
-            }
-        }
-        if let Some(entries) = answer
-            .get("queue")
-            .and_then(|q| q.get("entries"))
-            .and_then(Value::as_array)
-        {
-            for entry in entries {
-                if let Some(pr) = entry.get("pr").and_then(Value::as_u64) {
-                    claims.taken_prs.insert(pr);
-                }
-            }
-        }
-        Ok(claims)
-    }
-
-    pub fn blocks(&self, entry: &WantedEntry) -> bool {
-        self.taken_prs.contains(&entry.pr.number) || self.blocks_linked(entry)
-    }
-
-    /// True for a takeover whose linked issue has a lease.
-    pub fn blocks_linked(&self, entry: &WantedEntry) -> bool {
-        entry.kind == HelpKind::Takeover
-            && entry
-                .pr
-                .linked
-                .iter()
-                .any(|issue| self.taken_issues.contains(issue))
-    }
-}
-
 /// Collect and sort help-wanted PR entries for `repo`.
 pub fn collect(
     repo: &str,
@@ -140,7 +78,7 @@ pub fn collect(
     let mut prs = list_open_prs(repo, gh, &mut notes_out)?;
     let collaborators = read_collaborators(repo, gh)?;
     let (issue_labels, open) = read_issue_labels_open(repo, &prs, rules, gh, &mut notes_out)?;
-    prs.retain(|pr| !pre_skip(pr, rules, caller));
+    prs.retain(|pr| !filter.skip.contains(&pr.number) && !pre_skip(pr, rules, caller));
     // #592: the PR list has no commits. Only a PR that can be a takeover
     // needs the time of its last commit: one small read for each.
     if filter.includes(HelpKind::Takeover) {
@@ -186,6 +124,7 @@ pub fn collect(
     for ((pr, notes), diff) in prs.into_iter().zip(notes_list).zip(diffs) {
         let notes: Vec<Note> =
             notes.ok_or_else(|| CoorError::Io("a GitHub read thread stopped".into()))??;
+        let wrote = has_writer_record(&notes, &collaborators, caller);
         let is_safety =
             floor_path_hit(&pr, rules) || matches!(diff, DiffCheck::Hit | DiffCheck::Failed);
         if let Some(entry) = outside::evaluate(
@@ -199,9 +138,13 @@ pub fn collect(
             is_safety,
             now,
         )? {
-            entries.push(entry);
+            // #590: a writer of the PR gets no review and no audit of it.
+            if !wrote || entry.kind == HelpKind::Takeover {
+                entries.push(entry);
+            }
         }
     }
+    let mut entries = drop_commit_writers(repo, entries, caller, gh, &mut notes_out);
     // #588: the fix of a red main and the release list come first.
     let red_title = rules
         .riders
@@ -226,10 +169,15 @@ pub fn run(
     now: i64,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, CoorError> {
+    if let (Some(pr), Some(reason)) = (parsed.refuse, parsed.reason.as_deref()) {
+        return crate::digest_help_refuse::run(parsed, pr, reason, env);
+    }
     let filter = WantedFilter {
         kinds: parsed.kinds.clone(),
         idle_min_hours: parsed.idle_min_hours,
         idle_max_hours: parsed.idle_max_hours,
+        skip: parsed.skip.clone(),
+        capacity: parsed.capacity.unwrap_or_default(),
     };
     let jq = crate::jq::compile_option(parsed.jq.as_deref())?;
     if parsed.take {
@@ -268,6 +216,11 @@ fn run_take(
     now: i64,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, CoorError> {
+    if !filter.any() {
+        return Err(CoorError::NoWork(
+            "--capacity permits none of the kinds that you ask for".into(),
+        ));
+    }
     let settings = settings::load(&parsed.overrides, env)?;
     let mut effective = parsed.clone();
     effective.repo = take_repo(parsed, settings.channel.as_str())?;

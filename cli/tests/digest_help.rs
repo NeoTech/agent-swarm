@@ -161,6 +161,75 @@ mod unix {
         assert_eq!(table["file:pr/51"]["lease_id"], "new-lease-000001");
     }
 
+    /// NeoTech/agent-swarm#590: a refusal releases the own lease and sends one
+    /// line with the reason. The lease of a different agent stays, also with an
+    /// admin token, and nothing is sent.
+    #[test]
+    fn a_refusal_releases_the_own_lease_and_sends_the_reason() {
+        let broker = Broker::start();
+        let own = broker.agent_home("uma-agy");
+        let other = broker.agent_home("m3-grok");
+        let lease = json!({"key": "file:pr/51", "kind": "file", "holder": "uma-agy",
+            "lease_id": "own-lease-0000001", "pr": 51});
+        let leases = &broker.state.leases;
+        leases
+            .table
+            .lock()
+            .unwrap()
+            .insert("file:pr/51".into(), lease);
+        let refuse = |home: &Path| {
+            let args = [
+                "digest",
+                "--help-wanted",
+                "--refuse",
+                "51",
+                "--reason",
+                "I wrote a commit of it",
+            ];
+            finish(coor_command(home, &args).spawn().unwrap())
+        };
+        let bodies = || -> Vec<String> {
+            let log = broker.state.log.lock().unwrap();
+            log.iter()
+                .filter_map(|m| m["body"].as_str().map(str::to_string))
+                .collect()
+        };
+
+        *broker.state.identity_role.lock().unwrap() = Some("admin");
+        let foreign = refuse(&other);
+        assert_eq!(
+            foreign.code,
+            Some(4),
+            "{}{}",
+            foreign.stdout,
+            foreign.stderr
+        );
+        assert!(leases.table.lock().unwrap().contains_key("file:pr/51"));
+        assert_eq!(bodies(), Vec::<String>::new());
+        *broker.state.identity_role.lock().unwrap() = None;
+
+        // The answer of the release is lost: the retry finds no lease.
+        let lost = broker.state.clone();
+        *leases.on_release.lock().unwrap() = Some(Box::new(move |_| {
+            lost.leases.drop_answers.store(1, Ordering::SeqCst);
+        }));
+        let done = refuse(&own);
+        assert_eq!(done.code, Some(0), "{}{}", done.stdout, done.stderr);
+        let answer: Value = serde_json::from_str(done.stdout.trim()).unwrap();
+        assert_eq!(answer["op"], "refuse");
+        assert_eq!(answer["pr"], 51);
+        assert!(answer["seq"].is_u64(), "{answer}");
+        assert!(leases.table.lock().unwrap().is_empty());
+        assert_eq!(
+            bodies(),
+            ["PR #51 refused, lease file:pr/51 released: I wrote a commit of it"]
+        );
+
+        let again = refuse(&own);
+        assert_eq!(again.code, Some(4), "{}{}", again.stdout, again.stderr);
+        assert_eq!(bodies().len(), 1);
+    }
+
     /// Remove `agent_id` from config.toml, so only the token names the agent.
     fn forget_agent_id(home: &Path) {
         let file = home.join("config.toml");

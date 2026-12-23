@@ -21,6 +21,20 @@
   of the same agent after the failed audit counts; the PR is then listed for
   an audit (#604). An audit that says `changes no label` or `changes nothing`
   is no failed audit (#603).
+- `coor digest --help-wanted` and `--riders`: gaps of the self-service of
+  reviews (#590).
+  - `--help-wanted --refuse <PR> --reason <text>` releases the own
+    `file:pr/<PR>` lease and sends one line with the reason to the channel.
+    `--skip <PR[,PR]>` leaves PRs out of the list and of `--take`.
+  - `--capacity review-only` lists only reviews, for a host that cannot
+    build. `--capacity none` lists nothing.
+  - `--riders --all-authors` reads the open PRs of each author in one run.
+  - Changed: an agent with a writer record on a PR, or with its `Agent:` line
+    in a commit message of the PR, does not get that PR for a review or an
+    audit.
+  - Changed: a PR comes first as the fix of a red main only when a comment
+    calls it the fix. A comment that only names the PR is not enough.
+    `--riders` still holds each named PR.
 - Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
   each Claude Code session in the manual permission mode (#583). The `type`
   and `hold` sessions allow only `sleep 6` and a read of the wrap log. A

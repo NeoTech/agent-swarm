@@ -3,7 +3,7 @@
 use crate::args::{no_value, settings_option, unknown, Word, Words};
 use crate::channel::Channel;
 use crate::digest::is_login;
-use crate::digest_help_eval::HelpKind;
+use crate::digest_help_eval::{Capacity, HelpKind};
 use crate::error::CoorError;
 use crate::settings::Overrides;
 
@@ -13,11 +13,15 @@ pub const DEFAULT_REPO: &str = "NeoTech/Camcraft";
 pub const USAGE: &str = "\
 Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
        coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
-       coor digest --riders [--author <login>] [--repo <owner/repo>] [--rules <file>]
+       coor digest --riders [--author <login> | --all-authors]
+                   [--repo <owner/repo>] [--rules <file>]
        coor digest --help-wanted [--kind <review|audit|takeover>] [--idle-min <h>]
                    [--idle-max <h>] [--agent <id>] [--account <login>]
+                   [--skip <PR[,PR]>] [--capacity <level>]
                    [--repo <owner/repo>] [--rules <file>]
                    [--json [--jq <expression>] | --take [settings]]
+       coor digest --help-wanted --refuse <PR> --reason <text>
+                   [--repo <owner/repo>] [settings]
 
 List each open PR that waits for the maintainer's word, REVIEWED PRs first,
 then by priority and age. For each PR: the reasons that it waits, the full
@@ -55,24 +59,36 @@ condition. The last line has a set key of the riders for `coor send --nonce
 it writes nothing on GitHub or the broker.
 
   --riders             the riders among the PRs of the author
+  --all-authors        with --riders: the open PRs of each author in one run
+                       (about 6 GitHub calls for each PR)
 
 The data comes from the GitHub CLI (`gh`, or the program in COOR_GH) with its
 own login.
 
---help-wanted lists open, non-draft PRs of other authors that need help, by
+--help-wanted lists open, non-draft PRs of other agents that need help, by
 priority and age: an audit of a counted review, a first counted review, or a
 takeover when conflicting or carrying a rework label and idle between N and
-M hours (default N: rules takeover_idle_min_hours or 1h).
+M hours (default N: rules takeover_idle_min_hours or 1h). With an agent id, a
+PR of a different agent of your account is listed. A PR that you wrote on (a
+writer record on the PR, or your Agent: line in a commit message) is not
+listed for a review or an audit.
 
-  --help-wanted      list PRs of other authors needing review, audit or takeover
+  --help-wanted      list PRs of other agents needing review, audit or takeover
   --kind <kinds>     filter by review, audit or takeover (comma-separated)
   --idle-min <h>     minimum idle hours N for takeover candidates
   --idle-max <h>     maximum idle hours M for takeover candidates
   --agent <id>       caller agent id (skip own PRs and own reviews to audit)
   --account <login>  caller GitHub login (skip own unlabelled PRs/reviews)
+  --skip <PRs>       leave out these PRs (comma-separated), for example the PRs
+                     that you refused
+  --capacity <level> what your host can take: none, review-only (no local
+                     build: only the kind review), one-build or full
   --json             print JSON candidates instead of text
   --jq <expression>  filter --json output (implies --json; refused with --take)
   --take             take `file:pr/<N>` on the top free candidate (exit 5: none)
+  --refuse <PR>      release your `file:pr/<PR>` lease and send one line with
+                     the reason to the channel (exit 4: you hold no such lease)
+  --reason <text>    why you refuse the PR, one line of at most 200 characters
 ";
 
 /// The parsed options of `coor digest`.
@@ -90,9 +106,16 @@ pub struct DigestArgs {
     pub home: Option<String>,
     /// `--riders` (#535): the PRs of one author that can ride a train.
     pub riders: bool,
-    /// `--help-wanted` (#529): PRs of other authors needing review, audit or takeover.
+    /// `--all-authors` (#590): `--riders` for the PRs of each author.
+    pub all_authors: bool,
+    /// `--help-wanted` (#529): PRs of other agents needing review, audit or takeover.
     pub help_wanted: bool,
     pub take: bool,
+    /// `--refuse <PR>` with its `--reason <text>` (#590).
+    pub refuse: Option<u64>,
+    pub reason: Option<String>,
+    pub skip: Vec<u64>,
+    pub capacity: Option<Capacity>,
     pub kinds: Vec<HelpKind>,
     pub idle_min_hours: Option<u32>,
     pub idle_max_hours: Option<u32>,
@@ -112,6 +135,12 @@ fn parse_hours(name: &str, value: &str) -> Result<u32, CoorError> {
         .ok_or_else(|| CoorError::Usage(format!("--{name} needs hours from 0 to 87600")))
 }
 
+fn parse_pr(name: &str, value: &str) -> Result<u64, CoorError> {
+    let value = value.trim();
+    crate::lease_key::parse_number(value.strip_prefix('#').unwrap_or(value))
+        .ok_or_else(|| CoorError::Usage(format!("--{name} needs a PR number")))
+}
+
 /// Parse the words after `coor digest`.
 pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
     let mut parsed = DigestArgs {
@@ -123,8 +152,13 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
         author: None,
         home: None,
         riders: false,
+        all_authors: false,
         help_wanted: false,
         take: false,
+        refuse: None,
+        reason: None,
+        skip: Vec::new(),
+        capacity: None,
         kinds: Vec::new(),
         idle_min_hours: None,
         idle_max_hours: None,
@@ -195,6 +229,20 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
                 no_value(&name, &inline)?;
                 parsed.take = true;
             }
+            "all-authors" => {
+                no_value(&name, &inline)?;
+                parsed.all_authors = true;
+            }
+            "refuse" => parsed.refuse = Some(parse_pr(&name, &words.value(&name, inline)?)?),
+            "reason" => {
+                parsed.reason = Some(crate::args::reason(words.value(&name, inline)?)?);
+            }
+            "skip" => {
+                let value = words.value(&name, inline)?;
+                let prs = value.split(',').map(|part| parse_pr(&name, part));
+                parsed.skip = prs.collect::<Result<_, _>>()?;
+            }
+            "capacity" => parsed.capacity = Some(Capacity::parse(&words.value(&name, inline)?)?),
             "kind" => parsed.kinds = HelpKind::parse_list(&words.value(&name, inline)?)?,
             "idle-min" => {
                 parsed.idle_min_hours = Some(parse_hours(&name, &words.value(&name, inline)?)?)
@@ -242,8 +290,40 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
         // `--author` without `--riders` implies `--mine`.
         parsed.mine |= parsed.author.is_some();
     }
+    if parsed.all_authors && (!parsed.riders || parsed.author.is_some()) {
+        return Err(CoorError::Usage(
+            "--all-authors needs --riders and takes no --author".into(),
+        ));
+    }
+    validate_refuse(&parsed, &seen)?;
     validate_args(&parsed)?;
     Ok(parsed)
+}
+
+/// `--refuse` ends one lease and reads no PR, so it takes no option that
+/// selects or prints PRs.
+fn validate_refuse(parsed: &DigestArgs, seen: &[String]) -> Result<(), CoorError> {
+    const WITH: [&str; 9] = [
+        "agent-id",
+        "channel",
+        "help",
+        "help-wanted",
+        "home",
+        "reason",
+        "refuse",
+        "repo",
+        "worker-url",
+    ];
+    if parsed.refuse.is_some() != parsed.reason.is_some() {
+        return Err(CoorError::Usage(
+            "--refuse <PR> and --reason <text> go together".into(),
+        ));
+    }
+    let other = seen.iter().find(|name| !WITH.contains(&name.as_str()));
+    match (parsed.refuse, other) {
+        (Some(_), Some(other)) => Err(CoorError::Usage(format!("--refuse takes no --{other}"))),
+        _ => Ok(()),
+    }
 }
 
 fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
@@ -261,6 +341,9 @@ fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
         return Err(CoorError::Usage("--help-wanted takes no --post".into()));
     }
     let hw_only = parsed.take
+        || parsed.refuse.is_some()
+        || parsed.capacity.is_some()
+        || !parsed.skip.is_empty()
         || !parsed.kinds.is_empty()
         || parsed.idle_min_hours.is_some()
         || parsed.idle_max_hours.is_some()
@@ -276,9 +359,9 @@ fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
             "this option requires --help-wanted; run 'coor digest --help'".into(),
         ));
     }
-    if parsed.home.is_some() && !parsed.mine && !parsed.take {
+    if parsed.home.is_some() && !parsed.mine && !parsed.take && parsed.refuse.is_none() {
         return Err(CoorError::Usage(
-            "--home needs --mine, --author or --help-wanted --take".into(),
+            "--home needs --mine, --author, or --help-wanted with --take or --refuse".into(),
         ));
     }
     if parsed.take && parsed.jq.is_some() {
