@@ -137,6 +137,28 @@ test("a numbered menu with no selection above a stale field is not idle: no case
   );
 });
 
+test("a dialog text above a stale field with no numbered option fails the case and gets Escape", () => {
+  const ask = `Bash command\n Do you want to proceed?\n Esc to cancel\n${STALE}`;
+  const code = `case_idle_nudge() { SCREEN="$ASK"; }\nASK='${ask}'\n${RUN}`;
+  assert.equal(
+    probe(code, { afterEscape: IDLE }),
+    "KEY:Escape\n0|1\nFAIL idle-nudge: an unexpected permission dialog showed in the type session: " +
+      "Bash command Do you want to proceed? | log: (stub line)\n",
+  );
+});
+
+test("no case of the ask session starts on a menu or a dialog text above a stale field", () => {
+  const entry = `case_idle_nudge() { echo RAN; }\nrun_case ask idle-nudge 2>/dev/null; printf "%s|%s\\n%s" "$PASSED" "$FAILED" "$RESULTS"`;
+  for (const screen of [`   2. No\n   3. Other\n${STALE}`, `Bash command\n Do you want to proceed?\n${STALE}`]) {
+    assert.equal(
+      probe(entry, { screen, session: "ask" }),
+      "0|1\nFAIL idle-nudge: the ask session was not idle in 180 s | log: (stub line)\n",
+      screen,
+    );
+  }
+  assert.equal(probe(entry, { session: "ask" }), "RAN\n1|0\nPASS idle-nudge\n");
+});
+
 test("a case that times out before it starts names only its own preflight lines", () => {
   const work = mkdtempSync(join(tmpdir(), "wrap-mark-"));
   try {
@@ -261,6 +283,19 @@ test("a menu, a busy session or an unknown screen gets no Enter at the end: the 
 test("a menu that opens after /exit was typed gets no Enter", () => {
   const code = `sleep() { NOW=$((NOW + $1)); [ "$1" = 1 ] && SCREEN="$MENU"; return 0; }\nMENU='${BARE_MENU}'\nstop_sessions`;
   assert.equal(probe(code), "KEY:Escape\nKEY:C-u\nKEY:/exit\nKILL:4242\n");
+});
+
+test("the check before the Enter of /exit reads one capture of the screen", () => {
+  // Count the captures after /exit was typed. Two captures could see two
+  // different screens: no menu in the first, a field with /exit in the second.
+  const code = [
+    // A capture runs in a subshell: the count goes into a file.
+    'COUNT="$(mktemp)"',
+    'eval "real_$(declare -f tmux)"',
+    'tmux() { case "$3" in capture-pane) echo >>"$COUNT" ;; send-keys) [ "${!#}" = /exit ] && : >"$COUNT" ;; esac; real_tmux "$@"; }',
+    'stop_sessions; echo "captures=$(wc -l <"$COUNT" | tr -d " ")"; rm -f "$COUNT"',
+  ].join("\n");
+  assert.equal(probe(code), "KEY:Escape\nKEY:C-u\nKEY:/exit\nKEY:Enter\ncaptures=1\n");
 });
 
 test("ready presses no key: the trust question, the bypass warning and a menu stop the run", () => {

@@ -26,7 +26,9 @@
   session, the script runs `coor preflight` with the settings of the
   sessions and stops with exit 2 when the result is not `READY full`. A
   `FAIL` line names a change of the preflight level in its case. A case does
-  not start on a numbered menu above a stale input field.
+  not start on a numbered menu or a dialog text above a stale input field,
+  also in the `ask` session. The check before an Enter reads one capture of
+  the screen.
 
 ## 0.1.20 (2026-12-22)
 

@@ -212,6 +212,13 @@ broker output and the screen of a session that did not start.
   selection. In `type` and `hold` the case then fails, and the `FAIL` line
   has the rows. The script cannot tell the two apart, so it takes the safe
   side: it sends no Enter and records no `PASS`.
+- A dialog text (`Do you want to`, `Esc to cancel`, `Enter to confirm`)
+  in a reply of the model also fails a case of `type` and `hold`. A
+  case of each session starts only on the idle prompt with no numbered
+  row and no dialog text.
+- Each check before a key reads one capture of the screen. A menu that
+  opens after that capture and before the key is not seen. The
+  script cannot close this gap: tmux sends a key with no check.
 - The transcripts of the run stay in the Claude Code configuration folder,
   in project folders named after the scratch folder.
 - Not run on Windows. `script(1)` of util-linux and of macOS are supported.

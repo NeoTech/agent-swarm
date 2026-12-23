@@ -10,7 +10,33 @@
 NBSP="$(printf '\302\240')"
 
 # The rows of the screen. A no-break space (after the prompt) is a space.
-screen() { tmux -L "$SOCKET" capture-pane -p -t "$1" 2>/dev/null | LC_ALL=C sed "s/$NBSP/ /g"; }
+# Inside one_screen, the rows of its one capture.
+screen() {
+  if [ "${SHOT_OF:-}" = "$1" ]; then
+    printf '%s\n' "$SHOT"
+    return 0
+  fi
+  tmux -L "$SOCKET" capture-pane -p -t "$1" 2>/dev/null | LC_ALL=C sed "s/$NBSP/ /g"
+}
+
+# one_screen <session> <check> <args>: run the check on one capture of the
+# screen. A check of several parts then cannot see two different screens, for
+# example no menu in one part and a field with /exit in the next (#584 review).
+one_screen() {
+  local s="$1" rc
+  shift
+  if [ "${SHOT_OF:-}" = "$s" ]; then
+    "$@"
+    return
+  fi
+  SHOT="$(screen "$s")"
+  SHOT_OF="$s"
+  "$@"
+  rc=$?
+  SHOT_OF=""
+  SHOT=""
+  return "$rc"
+}
 
 # field_text <session>: the rows of the input field: a prompt at the left edge
 # below a frame line, down to the closing frame line. Fails when none shows.
@@ -37,9 +63,16 @@ dialog_shows() { screen "$1" | grep -Eq 'Do you want to|Esc to cancel|Enter to c
 menu_shows() { screen "$1" | grep -Eq '^[ │]*❯ *[0-9]+\.'; }
 # A row that starts with a number: an option of a menu, or a list of the model.
 numbered_row() { screen "$1" | grep -Eq '^[ │]*(❯ *)?[0-9]+\.'; }
-is_idle() { field_shows "$1" && ! is_busy "$1" && ! dialog_shows "$1" && ! menu_shows "$1"; }
+# The checks of several parts read one capture (one_screen).
+is_idle() {
+  [ "${SHOT_OF:-}" = "$1" ] || { one_screen "$1" is_idle "$1"; return; }
+  field_shows "$1" && ! is_busy "$1" && ! dialog_shows "$1" && ! menu_shows "$1"
+}
 # The check before Enter. It also refuses a numbered row with no selection.
-may_enter() { is_idle "$1" && ! numbered_row "$1"; }
+may_enter() {
+  [ "${SHOT_OF:-}" = "$1" ] || { one_screen "$1" may_enter "$1"; return; }
+  is_idle "$1" && ! numbered_row "$1"
+}
 
 # --- the start -------------------------------------------------------------------
 
@@ -74,19 +107,23 @@ ready() {
 
 # --- a dialog that no case expects -------------------------------------------------
 
-# A numbered menu, or a dialog text in place of the input field. A numbered
-# row with no selection counts too: the field below it can be a stale one. A
-# numbered list of the model then also fails the case, and the FAIL line
-# names it (docs/wrap-test.md, Limits).
+# A numbered menu, or a dialog text. A numbered row with no selection counts
+# too, and so does a dialog text above a field: the field can be a stale one.
+# A numbered list of the model, or a reply with such a text, then also fails
+# the case, and the FAIL line names it (docs/wrap-test.md, Limits).
 unexpected_dialog() {
   [ "$1" != ask ] || return 1
-  menu_shows "$1" || numbered_row "$1" || { dialog_shows "$1" && ! field_shows "$1"; }
+  [ "${SHOT_OF:-}" = "$1" ] || { one_screen "$1" unexpected_dialog "$1"; return; }
+  menu_shows "$1" || numbered_row "$1" || dialog_shows "$1"
 }
 
-# may_start <session>: idle, and no dialog that the session does not expect. The
-# check at the start of a case and after a refusal: is_idle alone accepts a
-# numbered menu with no selection above a stale field (#584 review).
-may_start() { is_idle "$1" && ! unexpected_dialog "$1"; }
+# may_start <session>: the idle prompt with no numbered row and no dialog text.
+# The check at the start of a case and after a refusal, in each session: the
+# ask session expects its dialog only during its case (#584 review).
+may_start() {
+  [ "${SHOT_OF:-}" = "$1" ] || { one_screen "$1" may_start "$1"; return; }
+  may_enter "$1" && ! unexpected_dialog "$1"
+}
 
 # dialog_text <session>: the text of the dialog: from the frame line above it to
 # its question, or to the next frame line when no question shows.
@@ -153,6 +190,12 @@ end_session() {
   wait_for 10 session_gone "$1" || tmux -L "$SOCKET" kill-session -t "$1" 2>/dev/null
 }
 
+# exit_typed <session>: on one capture, the idle prompt with only /exit in it.
+exit_typed() {
+  [ "${SHOT_OF:-}" = "$1" ] || { one_screen "$1" exit_typed "$1"; return; }
+  may_enter "$1" && [ "$(field_text "$1" | tr -d ' ')" = "❯/exit" ]
+}
+
 # exit_session <session>: Escape first, then /exit with Enter, only when the
 # screen shows the idle prompt, and the Enter only when the field has /exit.
 exit_session() {
@@ -162,7 +205,7 @@ exit_session() {
   tmux -L "$SOCKET" send-keys -t "$1" C-u 2>/dev/null || return 1
   tmux -L "$SOCKET" send-keys -t "$1" -l /exit 2>/dev/null || return 1
   sleep 1
-  may_enter "$1" && [ "$(field_text "$1" | tr -d ' ')" = "❯/exit" ] || return 1
+  exit_typed "$1" || return 1
   tmux -L "$SOCKET" send-keys -t "$1" Enter 2>/dev/null || return 1
   wait_for 15 session_gone "$1"
 }

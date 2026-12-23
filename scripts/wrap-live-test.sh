@@ -84,6 +84,8 @@ BROKER_PID=""
 STOPPED_PID=""
 # The sessions whose program the script ended (end_session).
 ENDED=""
+SHOT_OF=""
+SHOT=""
 SEQ=0
 RESULTS=""
 PASSED=0
