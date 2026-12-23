@@ -101,12 +101,17 @@ impl Loop<'_> {
             command.env_remove(key);
         }
         // The usage check reads the login of this agent, not the default one
-        // (#377): the same variable as the session (`Tool::config_folder`).
+        // (#377): the same variable and folder as the session, which runs in
+        // the clone (#579).
         if let (Some(var), Some(dir)) = (
             self.tool.config_folder().0,
             self.value(keys::TOOL_CONFIG_DIR),
         ) {
-            command.env(var, dir);
+            let clone = self.value(keys::CLONE).unwrap_or_default();
+            command.env(
+                var,
+                tool_session::login_folder(std::path::Path::new(&clone), &dir),
+            );
         }
         let out = self.layout.runs().join("preflight.out");
         let err_path = self.layout.runs().join("preflight.err");

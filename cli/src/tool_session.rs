@@ -335,6 +335,15 @@ fn is_program(path: &Path) -> bool {
     }
 }
 
+/// The login folder that the session sees: it runs in the clone, so a
+/// relative TOOL_CONFIG_DIR starts there (#579). An empty value stays empty.
+pub fn login_folder(clone: &Path, config_dir: &str) -> String {
+    match config_dir {
+        "" => String::new(),
+        dir => clone.join(dir).display().to_string(),
+    }
+}
+
 /// Check that the tool is installed and has a login. The answer is the
 /// reason of a refusal.
 pub fn check_tool(tool: Tool, config_dir: &str, path: Option<&str>) -> Result<(), String> {

@@ -184,6 +184,13 @@ impl Gate {
         note: &mut dyn FnMut(&str),
     ) -> Option<&'static str> {
         match ended.outcome {
+            // Too old at the first poll: it permits no task and tells no
+            // level. The next check decides both (#579).
+            Outcome::Ready(_) if now.saturating_duration_since(ended.at) >= READY_LIMIT => {
+                note("coor wrap: preflight READY is too old: a new check runs");
+                self.state = GateState::Idle;
+                None
+            }
             Outcome::Ready(level) => {
                 self.state = task.map_or(GateState::Idle, |task| GateState::Ready(task, ended.at));
                 let review = level == Level::ReviewOnly;

@@ -8,6 +8,10 @@ mod common;
 mod unix {
     use std::os::unix::fs::PermissionsExt;
 
+    use std::path::PathBuf;
+
+    use coor::agent::env_file::AgentEnv;
+
     use super::common::agent_run::{term, Agent};
     use super::common::run;
 
@@ -197,6 +201,16 @@ mod unix {
     /// session, so the loop starts that session.
     #[test]
     fn a_new_codex_folder_gets_its_first_session() {
+        let agent = codex_with_preflight();
+        let mut child = agent.spawn(&["--rounds", "1"], "ok");
+        agent.wait_log("the usage of codex is not known yet", 30);
+        agent.wait_log("done: 1 sessions", 30);
+        assert!(child.wait().unwrap().success());
+        assert_eq!(agent.calls().len(), 1);
+    }
+
+    /// A codex agent with preflight on and no host limits.
+    fn codex_with_preflight() -> Agent {
         let agent = Agent::new("codex", &[("PREFLIGHT", "on")]);
         let config = agent.root().join("coor/config.toml");
         let mut text = std::fs::read_to_string(&config).unwrap();
@@ -204,10 +218,40 @@ mod unix {
             "\n[preflight]\nmin_disk_gb = 0\nmax_load = 1e9\nmin_memory_mb = 0\nmax_swap_percent = 100\n",
         );
         std::fs::write(&config, text).unwrap();
-        let mut child = agent.spawn(&["--rounds", "1"], "ok");
-        agent.wait_log("the usage of codex is not known yet", 30);
-        agent.wait_log("done: 1 sessions", 30);
+        agent
+    }
+
+    /// Issue #579: the session runs in the clone, so a relative
+    /// TOOL_CONFIG_DIR is the folder in the clone for the usage check too.
+    /// An empty folder of that name in the launch folder does not count.
+    #[test]
+    fn a_relative_login_folder_is_checked_in_the_clone() {
+        let agent = codex_with_preflight();
+        let env = AgentEnv::read(&agent.root().join("agent.env"))
+            .unwrap()
+            .unwrap();
+        let login = PathBuf::from(env.get("CLONE").unwrap()).join("login");
+        std::fs::create_dir_all(login.join("sessions/2026/12/22")).unwrap();
+        std::fs::write(login.join("auth.json"), "{}").unwrap();
+        std::fs::write(
+            login.join("sessions/2026/12/22/a.jsonl"),
+            "{\"type\":\"x\"}\n",
+        )
+        .unwrap();
+        agent.set_env(&[("TOOL_CONFIG_DIR", "login")]);
+        let launch = agent.root().join("launch");
+        std::fs::create_dir_all(launch.join("login")).unwrap();
+        let mut child = agent
+            .command(&["--rounds", "1"], "ok")
+            .current_dir(&launch)
+            .spawn()
+            .unwrap();
+        agent.wait_log("preflight WAIT ", 30);
+        term(&child);
         assert!(child.wait().unwrap().success());
-        assert_eq!(agent.calls().len(), 1);
+        let log = agent.log();
+        assert!(log.contains("no rate_limits"), "{log}");
+        assert!(!log.contains("not known yet"), "{log}");
+        assert!(agent.calls().is_empty(), "a session started");
     }
 }

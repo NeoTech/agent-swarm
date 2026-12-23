@@ -12,7 +12,10 @@ item. The base rules are in [541-wrap-preflight.md](541-wrap-preflight.md).
    check.
 2. **The age of a `READY` starts when its check ends.** The thread of the
    check measures its time. The time of the poll does not count, because the
-   gate does not poll while the channel is away.
+   gate does not poll while the channel is away. A `READY` that is too old
+   at its first poll permits no task and tells no level: the next check
+   decides both. Else a `WAIT` can follow the notice that the agent can take
+   new issues.
 3. **Nudges next to each other are one task** in the channel delivery. The
    event has the envelope of the newest one. The same is true for the nudge
    that replaces the held tasks before a stop order.
@@ -53,6 +56,10 @@ item. The base rules are in [541-wrap-preflight.md](541-wrap-preflight.md).
 15. **`coor agent run` gives `--allow-no-session` too.** Its first session of
     a new Codex folder makes the first session file. The loop log says that
     the usage is not known yet. Each other check stays.
+16. **A relative `TOOL_CONFIG_DIR` starts in the clone**, for the preflight
+    and the tool check of `coor agent run`. The session runs in the clone, so
+    the checks read the login that the session uses. Before, they read a
+    folder of that name in the start folder of the loop.
 
 ## Dropped
 

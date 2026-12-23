@@ -75,6 +75,29 @@ fn the_age_of_a_ready_starts_when_its_check_ends() {
     assert_eq!(late, HOLD, "a READY of 75 s ago needs a new check");
 }
 
+/// A `READY full` that is too old tells no level: the next check gives a
+/// `WAIT`, and the tool must not hear that it can take new issues.
+#[test]
+fn a_ready_that_is_too_old_tells_no_level() {
+    let wait = Outcome::wait("usage: 96%", Some(5));
+    let mut gate = Gate::new(Level::ReviewOnly, seq_checker(vec![FULL, wait]));
+    let t0 = Instant::now();
+    assert_eq!(gate.poll(t0, DIRECT, &mut |_| {}), HOLD);
+    let mut notices = Vec::new();
+    for _ in 0..1000 {
+        let decision = gate.poll(t0 + secs(75), DIRECT, &mut |_| {});
+        notices.extend(decision.notice);
+        assert!(decision.hold);
+        if gate.shared().until.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(gate.shared().until, Some(t0 + secs(80)));
+    assert_eq!(notices, Vec::<&str>::new());
+    assert!(gate.shared().told_review, "the level stays review-only");
+}
+
 /// After a `resume`, the next check decides, not the retry time of the pause.
 #[test]
 fn a_go_ends_the_retry_time() {

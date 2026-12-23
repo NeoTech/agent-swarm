@@ -359,6 +359,8 @@ keys. With `--check`, a model that the tool does not take or a missing or
 bad file is a setting problem, and the exit is 1.
 
 `--tool-config-dir <dir>` sets `TOOL_CONFIG_DIR` to the real path of `<dir>`.
+A relative `TOOL_CONFIG_DIR` that you write by hand starts in the clone, where
+the session runs.
 It replaces the value in `agent.env`, also for a tool that did not change. The
 usage check of the preflight reads that login: `init` gives the folder to the
 tool in its own variable (`CLAUDE_CONFIG_DIR` for claude, `CODEX_HOME` for

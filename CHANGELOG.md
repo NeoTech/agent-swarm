@@ -40,7 +40,8 @@
   - A start from the shell of a different tool (for example codex from a
     Claude Code shell) does not wait with `tool mismatch` any more.
   - A check in flight counts after the change to typed delivery, and the 60 s
-    of a `READY` start when its check ends.
+    of a `READY` start when its check ends. A `READY` that is too old tells
+    no level.
   - Nudges next to each other need one check in the channel delivery.
   - A text `HOLD`, `STOP` or `FREEZE` to a group does not wait for the gate.
   - A level line that gets a late Enter is not typed a second time.
@@ -50,6 +51,8 @@
   give a retry of at most 60 s. Under `coor wrap`, a broken link above the
   session folder, or a `path` that does not exist, is no first run.
 - `coor agent run` starts the first session of a new Codex folder (#579).
+  A relative `TOOL_CONFIG_DIR` starts in the clone for its checks, as for the
+  session.
 - Fix: three rare cases of the live test of `coor wrap` (#607). A dialog that
   shows in one capture only fails the case and is named. The first case of a
   session names the preflight lines of the session start. A scratch path with
