@@ -83,6 +83,11 @@ unexpected_dialog() {
   menu_shows "$1" || numbered_row "$1" || { dialog_shows "$1" && ! field_shows "$1"; }
 }
 
+# may_start <session>: idle, and no dialog that the session does not expect. The
+# check at the start of a case and after a refusal: is_idle alone accepts a
+# numbered menu with no selection above a stale field (#584 review).
+may_start() { is_idle "$1" && ! unexpected_dialog "$1"; }
+
 # dialog_text <session>: the text of the dialog: from the frame line above it to
 # its question, or to the next frame line when no question shows.
 dialog_text() {
@@ -104,7 +109,7 @@ refuse_dialog() {
   if ! tmux -L "$SOCKET" send-keys -t "$1" Escape; then
     WHY="$WHY; the refusal could not be sent, the script stopped the session"
     end_session "$1"
-  elif ! wait_for 15 is_idle "$1"; then
+  elif ! wait_for 15 may_start "$1"; then
     WHY="$WHY; the prompt did not come back after Escape, the script stopped the session"
     end_session "$1"
   fi

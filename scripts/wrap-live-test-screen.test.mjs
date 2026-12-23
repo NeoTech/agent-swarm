@@ -121,6 +121,46 @@ test("a numbered menu with no selection above a stale field fails the case and i
   );
 });
 
+test("a numbered menu with no selection above a stale field is not idle: no case runs on it, and no recovery ends on it", () => {
+  const menu = `   2. No\n   3. Other\n${STALE}`;
+  // At the start of a case: the case does not run, and the menu gets Escape.
+  const entry = `case_idle_nudge() { echo RAN; }\n${RUN}`;
+  assert.match(
+    probe(entry, { screen: menu, afterEscape: IDLE }),
+    /^KEY:Escape\n0\|1\nFAIL idle-nudge: an unexpected permission dialog showed in the type session: 2\. No 3\. Other \(also: the type session was not idle in 180 s\) \|/,
+  );
+  // After Escape: the same menu is not the prompt, so the session stops.
+  const code = `case_idle_nudge() { SCREEN="$DIALOG"; }\nDIALOG='${DIALOG}'\n${RUN}`;
+  assert.match(
+    probe(code, { afterEscape: menu }),
+    /^KEY:Escape\nKILL:4242\n0\|1\nFAIL idle-nudge: .*the prompt did not come back after Escape/,
+  );
+});
+
+test("a case that times out before it starts names only its own preflight lines", () => {
+  const work = mkdtempSync(join(tmpdir(), "wrap-mark-"));
+  try {
+    const dir = join(work, "broker", "homes", "gh-1.wrap-type", "wrap");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "monitor.log"), "", "utf8");
+    // The first case logs a changed level and leaves the session busy, so the
+    // second case does not start.
+    const code = [
+      "log_of() { echo \"$BROKER_DIR/homes/gh-1.wrap-$1/wrap/monitor.log\"; }",
+      "mark() { MARK=$(wc -c <\"$(log_of \"$1\")\"); }",
+      `case_idle_nudge() { printf 'coor wrap: preflight READY review-only\\n' >>"$(log_of "$1")"; SCREEN="$BUSY"; WHY=boom; return 1; }`,
+      `BUSY='${BUSY}'`,
+      "run_case type idle-nudge 2>/dev/null",
+      RUN,
+    ].join("\n");
+    const out = probe(code, { work });
+    assert.match(out, /\nFAIL idle-nudge: .*boom\) \(the preflight level changed: preflight READY review-only\) \|/);
+    assert.match(out, /\nFAIL idle-nudge: the type session was not idle in 180 s \| log: \(stub line\)\n$/);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test("a preflight line of coor wrap in the case is named in the FAIL line", () => {
   const work = mkdtempSync(join(tmpdir(), "wrap-level-"));
   try {

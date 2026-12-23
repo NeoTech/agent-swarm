@@ -269,9 +269,12 @@ run_case() {
     record "FAIL $name: the script stopped the $session session after an earlier failure | log: $(first_line "$session")"
     return 0
   fi
+  # The preflight lines of the wait belong to this case, not to the last one.
+  mark "$session"
+  CASE_MARK="$MARK"
   # A case starts only on an idle session: no idle field in 180 s is a FAIL
   # of this case, and the case does not run (#489 review).
-  if ! wait_for 180 is_idle "$session"; then
+  if ! wait_for 180 may_start "$session"; then
     WHY="the $session session was not idle in 180 s"
     refuse_dialog "$session"
     FAILED=$((FAILED + 1))
@@ -279,7 +282,6 @@ run_case() {
     return 0
   fi
   mark "$session"
-  CASE_MARK="$MARK"
   WHY=""
   "$fn" "$session"
   status=$?

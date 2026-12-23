@@ -167,7 +167,7 @@ case_user_text_held() {
   t="$(tok held)"
   # Letters only, with no y: no character of it can answer a question (#583).
   draft="draft$(tok user | tr '0-9' 'a-j')"
-  is_idle "$1" || { WHY="the $1 session showed no idle prompt for the text of the user"; return 1; }
+  may_start "$1" || { WHY="the $1 session showed no idle prompt for the text of the user"; return 1; }
   tmux -L "$SOCKET" send-keys -t "$1" -l "$draft"
   sleep 1
   push "$BOSS" "$(agent_of "$1")" "DIRECT $OK ref $t" || return 1
