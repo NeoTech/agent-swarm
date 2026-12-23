@@ -69,9 +69,10 @@ overrule each entry.
 - **Why**: issue #576. `Drain::handle` records `Event::Ended`. `Loop::round`
   checked only `paused`. One session could start with no live monitor.
 - **Status**: the round already set the `session` status. The loop ends
-  after this round, so the check sets the status to `stopped` with the
-  reason (review 2 of PR #580). The broker does not show a session that
-  never started.
+  after this round, so the check sets the status to `stopped` (review 2 of
+  PR #580). The broker does not show a session that never started. The
+  status text is fixed. The reason goes to the local log only, because a
+  monitor error can name a local path (review 5 of PR #580).
 - **Dropped**: end the process inside `settle`. The main loop already ends
   when `monitor_ended` is set. The round only has to start no session.
 
@@ -79,9 +80,10 @@ overrule each entry.
 
 - **Status**: proposed.
 - **Chosen**: the seconds of a session are the time from the call of
-  `session::run` to its return. The stamp of the inbox file stays the time
-  before the prompt read. When the tool time is before that open time, the
-  clock uses the open time.
+  `session::run` to its return, on the monotonic clock (`Instant`). The
+  stamp of the inbox file stays the wall-clock time before the prompt read.
+  A step of the wall clock does not change the session length (review 5 of
+  PR #580: a step back made a 95 s session look like 75 s).
 - **Why**: issue #576. A prompt read of 90 s or more, then a fast crash with
   no RESULT line, is not a fast failure today. The fast-failure rule is about
   the tool, not the prompt read.

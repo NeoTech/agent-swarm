@@ -26,10 +26,11 @@
   `HOLD #N` at the limit is kept in `pending.jsonl` of the agent folder until
   the next pump, also over a restart. Each message whose write to the inbox
   or holds file fails is kept there too, and the loop pauses until the message
-  is handled, one time also when the monitor sends it again. An ended monitor
-  at the session start sets the status to
-  `stopped`. The fast-failure clock starts when the tool starts, not before
-  the prompt read (#576).
+  is handled, one time also when the monitor sends it again. An inbox write
+  that fails in the middle leaves no part of the message in the file. An
+  ended monitor at the session start sets the status to `stopped`; the
+  reason stays in the local log. The fast-failure clock starts when the tool
+  starts, not before the prompt read, and uses the monotonic clock (#576).
 - Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
   each Claude Code session in the manual permission mode (#583). The `type`
   and `hold` sessions allow only `sleep 6` and a read of the wrap log. A

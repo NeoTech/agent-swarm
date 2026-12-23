@@ -288,14 +288,14 @@ impl Loop<'_> {
             coor_home: &self.layout.coor_home(),
         };
         // #576: the fast-failure clock starts when the tool starts.
-        let tool_start = now();
+        let tool_start = Instant::now();
         let ended = session::run(&run, &mut || {
             self.pump();
             self.beat_session();
         });
         self.session_beat = None;
         let ended = ended?;
-        let seconds = clock::session_seconds(opened, tool_start, now());
+        let seconds = clock::session_seconds(tool_start, Instant::now());
         let result = ended.result.clone().map(|r| clean(&r));
         let code = match (ended.code, ended.timed_out, ended.stopped) {
             (_, true, _) => "timeout".to_string(),

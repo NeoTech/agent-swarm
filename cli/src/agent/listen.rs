@@ -9,7 +9,6 @@ use serde_json::Value;
 use crate::credentials::Token;
 use crate::monitor::{self, MonitorOptions};
 use crate::settings::Settings;
-use crate::status;
 
 use super::holds::{self, Effect};
 use super::record::now;
@@ -249,11 +248,13 @@ impl Loop<'_> {
     /// True when this round must start no session (#576). A hold still goes
     /// through [`Loop::paused`], so the status leaves `session` and the loop waits.
     /// An ended monitor ends the loop: the status leaves `session` here.
+    /// The reason goes to the local log only: it can name a local path
+    /// (review 5 of PR #580), and the status goes to the broker.
     pub(super) fn session_start_stopped(&mut self) -> bool {
         if let Some(why) = self.monitor_ended.clone() {
-            let why = format!("no session: the monitor ended ({why})");
-            self.log.line(&why);
-            let text = status::one_line("text", &why).unwrap_or_else(|_| "stopped".into());
+            self.log
+                .line(&format!("no session: the monitor ended ({why})"));
+            let text = "no session: the monitor ended (see the agent log)";
             self.set_status(serde_json::json!({"state": "stopped", "text": text}));
             return true;
         }
@@ -328,15 +329,7 @@ impl Loop<'_> {
 
     fn add_inbox(&self, line: &str) -> bool {
         let path = self.layout.inbox().join(NEW_INBOX);
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).append(true);
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let written = options
-            .open(&path)
-            .and_then(|mut file| writeln!(file, "{line}"));
+        let written = pending::append_record(&path, line);
         if let Err(err) = &written {
             self.log
                 .line(&format!("cannot write {}: {err}", path.display()));

@@ -244,3 +244,44 @@ impl Loop<'_> {
         std::fs::rename(&new, &path)
     }
 }
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the next inbox write writes this many bytes, then fails (a full
+    /// disk or a file size limit, review 5 of PR #580).
+    pub(super) static PART_WRITE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Write `record` to `file`, or only a part of it when a test asks for that.
+fn write_record(file: &mut std::fs::File, record: &[u8]) -> std::io::Result<()> {
+    #[cfg(test)]
+    if let Some(part) = PART_WRITE.with(std::cell::Cell::take) {
+        file.write_all(&record[..part.min(record.len())])?;
+        return Err(std::io::Error::other("the test stops the write"));
+    }
+    file.write_all(record)
+}
+
+/// Append `line` and a newline to `path` as one whole record (#576). A write
+/// that fails after a part of the record (a full disk, a file size limit) is
+/// cut back to the old length, so a retry does not add the line after a part
+/// of it (review 5 of PR #580).
+pub(super) fn append_record(path: &std::path::Path, line: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(path)?;
+    let before = file.metadata()?.len();
+    let Err(err) = write_record(&mut file, format!("{line}\n").as_bytes()) else {
+        return Ok(());
+    };
+    match file.set_len(before) {
+        Ok(()) => Err(err),
+        Err(cut) => Err(std::io::Error::new(
+            err.kind(),
+            format!("{err}; the part of the line stays in the file: {cut}"),
+        )),
+    }
+}

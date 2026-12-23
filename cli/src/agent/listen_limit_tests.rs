@@ -316,10 +316,16 @@ fn one_status_answer() -> (String, std::thread::JoinHandle<String>) {
 fn an_ended_monitor_at_the_start_sets_the_status_to_stopped() {
     let (broker, server) = one_status_answer();
     let (mut h, _tx) = harness_at("ended-status", &broker);
-    h.agent.monitor_ended = Some("cursor error".into());
+    // Review 5 of PR #580, finding 2: the reason can name a local path. It
+    // stays in the local log and does not go to the broker.
+    h.agent.monitor_ended = Some("cannot write /private/agent-folder/cursor".into());
     assert!(h.agent.session_start_stopped());
     let request = server.join().unwrap();
     assert!(request.starts_with("POST "), "{request}");
     assert!(request.contains("\"state\":\"stopped\""), "{request}");
     assert!(request.contains("the monitor ended"), "{request}");
+    assert!(!request.contains("agent-folder"), "{request}");
+    let log = std::fs::read_to_string(h.agent.layout.root.join(super::super::record::LOG_FILE))
+        .unwrap_or_default();
+    assert!(log.contains("agent-folder/cursor"), "{log}");
 }

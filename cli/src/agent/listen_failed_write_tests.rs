@@ -129,6 +129,28 @@ fn a_kept_order_whose_file_update_fails_is_one_time_in_the_inbox() {
     );
 }
 
+/// Review 5 of PR #580, finding 1: only a part of the order fits in the
+/// inbox file. The retry must not add the whole order after that part.
+#[test]
+fn a_kept_order_whose_inbox_write_stops_in_the_middle_is_one_whole_line() {
+    let (mut h, tx) = harness("part-write");
+    super::pending::PART_WRITE.with(|p| p.set(Some(10)));
+    tx.send(line(ME, "ORDER review #5")).unwrap();
+    h.agent
+        .settle_bounded(Duration::from_millis(250), Duration::ZERO);
+    assert!(h.agent.layout.root.join(PENDING_FILE).exists());
+    assert_eq!(inbox(&h), "", "the part of the line stays");
+
+    h.agent.pump();
+    let text = inbox(&h);
+    assert_eq!(text.lines().count(), 1, "{text}");
+    for record in text.lines() {
+        serde_json::from_str::<serde_json::Value>(record).expect(record);
+    }
+    assert!(text.contains("ORDER review #5"), "{text}");
+    assert!(!h.agent.layout.root.join(PENDING_FILE).exists());
+}
+
 /// Review 4 of PR #580, finding 2: the monitor did not keep its cursor past
 /// the kept order, so after a restart it sends the same seq again.
 #[test]

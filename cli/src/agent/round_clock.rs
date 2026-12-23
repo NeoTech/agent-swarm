@@ -1,17 +1,15 @@
 //! The session clock of `coor agent run` (NeoTech/agent-swarm#576). The prompt read is not part of the session time.
 
+use std::time::Instant;
+
 use super::FAST_SECONDS;
 
-/// The seconds of one session. `opened` is the time before the prompt read.
-/// The duration starts at `tool_start`. When `tool_start` is before `opened`,
-/// the clock uses `opened`: a clock step back must not make the session look shorter.
-pub(super) fn session_seconds(opened: i64, tool_start: i64, ended: i64) -> i64 {
-    let start = if tool_start >= opened {
-        tool_start
-    } else {
-        opened
-    };
-    ended.saturating_sub(start)
+/// The seconds of one session, from the start of the tool to its end. Both
+/// times are monotonic: a step of the wall clock (back or forward) does not
+/// change the length (review 5 of PR #580). The prompt read is not part of it.
+pub(super) fn session_seconds(tool_start: Instant, ended: Instant) -> i64 {
+    let elapsed = ended.saturating_duration_since(tool_start).as_secs();
+    i64::try_from(elapsed).unwrap_or(i64::MAX)
 }
 
 /// True when the session is a fast failure: short, no RESULT line, and not a timeout.
@@ -23,16 +21,17 @@ pub(super) fn fast_session(seconds: i64, has_result: bool, timed_out: bool) -> b
 mod tests {
     use super::super::FAST_SECONDS;
     use super::{fast_session, session_seconds};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn a_slow_prompt_then_a_fast_crash_is_a_fast_failure() {
-        let opened = 1_700_000_000;
-        let tool_start = opened + 100;
-        let ended = tool_start + 1;
-        let seconds = session_seconds(opened, tool_start, ended);
+        let opened = Instant::now();
+        let tool_start = opened + Duration::from_secs(100);
+        let ended = tool_start + Duration::from_secs(1);
+        let seconds = session_seconds(tool_start, ended);
         assert_eq!(seconds, 1);
         assert!(fast_session(seconds, false, false));
-        let old = ended - opened;
+        let old = session_seconds(opened, ended);
         assert!(old >= FAST_SECONDS);
         assert!(!fast_session(old, false, false));
     }
@@ -46,8 +45,9 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_that_steps_back_uses_the_open_time() {
-        assert_eq!(session_seconds(100, 90, 101), 1);
+    fn an_end_before_the_start_is_zero_seconds() {
+        let start = Instant::now() + Duration::from_secs(10);
+        assert_eq!(session_seconds(start, start - Duration::from_secs(5)), 0);
     }
 
     /// `Loop::round` must call the clock. A helper that the round does not call
@@ -55,10 +55,14 @@ mod tests {
     #[test]
     fn the_round_starts_the_clock_when_the_tool_starts() {
         let src = include_str!("round.rs");
-        let tool = src.find("let tool_start = now()").expect("tool clock");
+        // Review 5 of PR #580: the session time is monotonic. A wall-clock
+        // step back made a 95 s session look like a fast failure of 75 s.
+        let tool = src
+            .find("let tool_start = Instant::now()")
+            .expect("tool clock");
         let run = src.find("session::run(").expect("tool run");
         let seconds = src
-            .find("clock::session_seconds(opened, tool_start")
+            .find("clock::session_seconds(tool_start, Instant::now())")
             .expect("seconds");
         assert!(tool < run && run < seconds, "{tool} {run} {seconds}");
     }
