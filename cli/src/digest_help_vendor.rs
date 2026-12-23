@@ -263,5 +263,9 @@ pub(crate) fn own_account_note(pr: &Pr, notes: &[Note]) -> Option<String> {
 mod tests;
 
 #[cfg(test)]
+#[path = "digest_help_vendor_take_tests.rs"]
+mod take_tests;
+
+#[cfg(test)]
 #[path = "digest_help_vendor_run_tests.rs"]
 mod run_tests;
