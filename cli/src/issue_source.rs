@@ -134,10 +134,11 @@ pub fn run_with_hint(
             Err(err) => return Err(failed(format!("cannot wait for it ({err})"))),
         }
     };
-    // A process that the child started can hold the pipe open after the child
-    // ended: the read has the rest of the time limit, not more (#623).
+    // A process that the child started can hold the pipes open after the child
+    // ended: the two reads share the rest of the time limit (#623).
+    let end = (start + timeout).max(Instant::now() + PIPE_GRACE);
     let joined = |answer: Option<Receiver<Result<String, CoorError>>>| {
-        let left = timeout.saturating_sub(start.elapsed()).max(PIPE_GRACE);
+        let left = end.saturating_duration_since(Instant::now());
         match answer.map(|answer| answer.recv_timeout(left)) {
             Some(Ok(result)) => result,
             Some(Err(RecvTimeoutError::Timeout)) => Err(failed(format!(
@@ -161,7 +162,7 @@ pub fn run_with_hint(
     text
 }
 
-/// The least time for the read of a pipe after the child ended.
+/// The least time for the read of the pipes after the child ended.
 const PIPE_GRACE: Duration = Duration::from_millis(500);
 
 /// Read on a thread; the answer comes on the channel.

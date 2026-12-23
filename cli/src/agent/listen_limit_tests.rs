@@ -96,6 +96,7 @@ fn open_at(root: &std::path::Path, broker: &str) -> (Loop<'static>, mpsc::SyncSe
         status_failed: false,
         fast_failures: 0,
         released_unshown: 0,
+        gh_login: None,
         session_beat: None,
     };
     (agent, tx)

@@ -4,19 +4,20 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use crate::bisect::agent_of;
 use crate::error::CoorError;
+use crate::message::is_agent_id;
 
-use super::record_owed::{Cover, Owed};
+use super::record_owed::Owed;
 
-/// The longest time that the record step of one stop takes: a stop must
-/// not wait for GitHub (#623).
-pub const BUDGET: Duration = Duration::from_secs(6);
+/// The time limit of all GitHub calls that release the records of one stop.
+pub const BUDGET: Duration = Duration::from_secs(4);
+/// The time limit of a login read before the lease release.
+pub const LOGIN_BUDGET: Duration = Duration::from_secs(2);
 
 /// One call of the GitHub CLI with its arguments and its time limit.
 pub type GhCall<'a> = &'a dyn Fn(&[String], Duration) -> Result<String, CoorError>;
 
-/// The GitHub side of one record step: the CLI, the repository, this agent and the time limit.
+/// The GitHub side of one record step.
 pub struct Ctx<'a> {
     pub gh: GhCall<'a>,
     pub repo: &'a str,
@@ -24,38 +25,21 @@ pub struct Ctx<'a> {
     pub deadline: Instant,
 }
 
-/// One comment of a thread.
+/// One comment of a thread; `created` is for example `2026-12-23T13:00:00Z`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Comment {
     pub url: String,
     pub author: String,
-    /// The `created_at` time of GitHub, for example `2026-12-23T13:00:00Z`.
     pub created: String,
     pub body: String,
 }
 
-/// What the comments after a record say about its result.
+/// Is a comment of this agent? More than one agent can use one login.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Later {
-    /// No later comment can be of this agent.
-    None,
-    /// A comment of this login names no agent: it can be of this agent.
-    Unclear,
-    /// This agent wrote a later comment (it can hold a verdict).
-    Own,
-}
-
-/// An active ownership record of this agent with no release.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Open {
-    pub url: String,
-    pub role: String,
-    pub owner: String,
-    pub created: String,
-    pub later: Later,
-    /// The last full head that this agent named in the record or after it;
-    /// `None` when a later head has no clear author.
-    pub head: Option<String>,
+enum Own {
+    Yes,
+    No,
+    Unsure,
 }
 
 /// The issue or PR number of a lease key: `issue:<N>` and `file:pr/<N>`.
@@ -69,11 +53,15 @@ pub fn thread_of(key: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-/// The value of the first line that starts with `name`.
-fn field<'t>(body: &'t str, name: &str) -> Option<&'t str> {
-    body.lines()
-        .find_map(|line| line.trim().strip_prefix(name))
+/// The values of the lines that start with `name`; equal neighbours count once.
+fn fields<'t>(body: &'t str, name: &str) -> Vec<&'t str> {
+    let mut values: Vec<&str> = body
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(name))
         .map(str::trim)
+        .collect();
+    values.dedup();
+    values
 }
 
 /// The text of a marker line: `<!-- ownership: <text> -->`.
@@ -84,226 +72,99 @@ fn marker(body: &str) -> Option<&str> {
     })
 }
 
-/// Does the `Owner:` line (`<login> / <session> / <worker>`) name this agent?
-/// `None` with no such line. The worker part counts. Agents also write
-/// `<login> / <agent id> / <agent id>-<task>` (NeoTech/Camcraft#7797): the
-/// session part counts when the `Agent:` line, or without one the worker part,
-/// names this agent too. Thus the record of a worker of this session is not
-/// its own. A text in parentheses never counts.
-fn owner_is(body: &str, me: &str) -> Option<bool> {
-    let mut depth = 0usize;
-    let mut plain = String::new();
-    for c in field(body, "Owner:")?.chars() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            _ if depth == 0 => plain.push(c),
-            _ => {}
+/// The `Agent: <id> · <human>` line decides. Only with no such line, the last
+/// part of `Owner: <login> / <session> / <worker>` decides. The id must be the
+/// exact text: a list, or a text in parentheses, is not sure.
+fn own(body: &str, me: &str) -> Own {
+    let agents = fields(body, "Agent:");
+    let owners = fields(body, "Owner:");
+    let id = match (agents.as_slice(), owners.as_slice()) {
+        ([agent], _) => agent.split('·').next(),
+        ([], [owner]) if !owner.contains([',', ';', '&', '+']) && !owner.contains(" and ") => {
+            owner.rsplit('/').next()
         }
-    }
-    let parts: Vec<&str> = plain.split('/').map(str::trim).collect();
-    let (worker, before) = parts.split_last()?;
-    if worker.split_whitespace().next() == Some(me) {
-        return Some(true);
-    }
-    let named = match agent_of(body) {
-        Some(id) => id == me,
-        None => worker.starts_with(&format!("{me}-")),
+        _ => None,
     };
-    Some(named && before.iter().skip(1).any(|part| *part == me))
+    // `<login> / <agent id> / <task>` with no `Agent:` line can be ours.
+    let in_owner = |owner: &&str| owner.split('/').skip(1).any(|part| part.trim() == me);
+    match id.map(str::trim) {
+        Some(id) if id == me => Own::Yes,
+        Some(id) if is_agent_id(id) && !(agents.is_empty() && owners.iter().any(in_owner)) => {
+            Own::No
+        }
+        _ => Own::Unsure,
+    }
 }
 
-/// The `issuecomment-<id>` part of a comment URL.
-fn comment_id(url: &str) -> Option<&str> {
-    let id = &url[url.rfind("#issuecomment-")? + 1..];
-    let digits = &id["issuecomment-".len()..];
-    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+/// True when the text holds the comment id of the record URL, in any URL form.
+fn names_record(text: &str, url: &str) -> bool {
+    let id = url.rfind("#issuecomment-").map_or(url, |at| &url[at..]);
+    text.match_indices(id)
+        .any(|(at, _)| !text[at + id.len()..].starts_with(|c: char| c.is_ascii_digit()))
 }
 
-/// The text after the start of a release line. `Ownership released:` always
-/// counts. `Release of <URL>` and `Ownership release: ...` count in a comment
-/// with a release marker or `State: released`.
-fn release_lines(body: &str) -> impl Iterator<Item = &str> {
-    let marked = marker(body).is_some_and(|text| text.ends_with("-release"))
-        || field(body, "State:").is_some_and(|state| state.starts_with("released"));
-    body.lines().filter_map(move |line| {
-        let line = line.trim_start_matches(|c: char| c.is_whitespace() || "-*".contains(c));
-        let other = || {
-            line.strip_prefix("Release of")
-                .or_else(|| line.strip_prefix("Ownership release:"))
-                .filter(|_| marked)
-        };
-        line.strip_prefix("Ownership released:").or_else(other)
+/// True for an `Ownership released:` line that names the record.
+fn releases(body: &str, url: &str) -> bool {
+    body.lines().any(|line| {
+        line.trim_start_matches(|c: char| c.is_whitespace() || "-*".contains(c))
+            .strip_prefix("Ownership released:")
+            .is_some_and(|rest| names_record(rest, url))
     })
 }
 
-/// True when a release line of the body names the record of this URL. A
-/// release written by hand counts in any form that holds the comment id: a
-/// plain or `<...>` URL, a markdown link, text after the URL, or the
-/// `/issues/<N>` form of a PR comment URL.
-fn releases(body: &str, url: &str) -> bool {
-    release_lines(body).any(|rest| names_record(rest, url))
+/// True for a comment that can be a release of the record in other words: a
+/// line with `release` and the record, or a release marker with no record.
+fn may_release(body: &str, url: &str, me: &str) -> bool {
+    body.lines()
+        .any(|line| line.to_lowercase().contains("releas") && names_record(line, url))
+        || (marker(body).is_some_and(|text| text.ends_with("-release"))
+            && !body.contains("#issuecomment-")
+            && own(body, me) != Own::No)
 }
 
-/// True for a comment of this agent with the release marker of the role and
-/// no release line: it releases the earlier records of that role.
-fn releases_role(body: &str, role: &str, me: &str) -> bool {
-    marker(body).and_then(|text| text.strip_suffix("-release")) == Some(role)
-        && release_lines(body).next().is_none()
-        && owner_is(body, me) == Some(true)
-}
-
-/// True when the text holds the comment id of the record URL.
-fn names_record(text: &str, url: &str) -> bool {
-    match comment_id(url) {
-        Some(id) => text
-            .match_indices(id)
-            .any(|(at, _)| !text[at + id.len()..].starts_with(|c: char| c.is_ascii_digit())),
-        None => text.contains(url),
-    }
-}
-
-/// A full commit SHA (40 hexadecimal digits).
-fn full_sha(text: &str) -> Option<String> {
-    let word = text.split_whitespace().next()?;
-    (word.len() == 40 && word.bytes().all(|b| b.is_ascii_hexdigit())).then(|| word.to_string())
-}
-
-/// The last full head that one comment names.
-fn head_in(body: &str) -> Option<String> {
-    ["Published head:", "Expected remote:", "Starting head:"]
-        .iter()
-        .find_map(|name| field(body, name).and_then(full_sha))
-}
-
-/// Whose comment this is, for a comment of the login of this loop: more than
-/// one agent can use one login. An `Owner:` line or the first word of an
-/// `Agent:` line names the agent: `Agent: w2 (covering w1)` is of w2. A
-/// progress comment can name only the URL of the record
-/// (references/ownership.md, "Immediately before a push").
-fn whose(body: &str, record: &str, me: &str) -> Later {
-    let agent = agent_of(body).map(|id| id == me);
-    // An `Agent:` line with no valid agent id does not say whose it is.
-    let no_line = field(body, "Agent:").is_none();
-    match owner_is(body, me).or(agent) {
-        Some(true) => Later::Own,
-        Some(false) => Later::None,
-        None if no_line && names_record(body, record) => Later::Own,
-        None => Later::Unclear,
-    }
-}
-
-/// The result state and the last head of a record after its later comments
-/// (all of the login of this loop).
-fn follow<'c>(
-    record: &Comment,
-    after: impl Iterator<Item = &'c Comment>,
-    me: &str,
-) -> (Later, Option<String>) {
-    let (mut state, mut head) = (Later::None, head_in(&record.body));
-    for comment in after {
-        let named = head_in(&comment.body);
-        match whose(&comment.body, &record.url, me) {
-            Later::None => {}
-            Later::Own => {
-                state = Later::Own;
-                head = named.or(head);
-            }
-            Later::Unclear => {
-                if state == Later::None {
-                    state = Later::Unclear;
-                }
-                if named.is_some() {
-                    head = None;
-                }
-            }
-        }
-    }
-    (state, head)
-}
-
-/// The active records of this agent in a thread with no release after them.
-/// A record counts only when the GitHub login of this loop wrote it and its
-/// `Owner:` names this agent ([`owner_is`]): a different agent on the same
-/// login, or a different login, is never touched.
-pub fn open_records(comments: &[Comment], login: &str, me: &str) -> Vec<Open> {
-    let mine = |c: &Comment| c.author.eq_ignore_ascii_case(login);
-    comments
-        .iter()
-        .enumerate()
-        .filter_map(|(at, c)| {
-            let role =
-                marker(&c.body).filter(|r| matches!(*r, "writer" | "reviewer" | "takeover"))?;
-            let owner = field(&c.body, "Owner:")?;
-            if !mine(c)
-                || owner_is(&c.body, me) != Some(true)
-                || field(&c.body, "State:") != Some("active")
-            {
-                return None;
-            }
-            let after = &comments[at + 1..];
-            if after.iter().any(|later| {
-                releases(&later.body, &c.url)
-                    || (mine(later) && releases_role(&later.body, role, me))
-            }) {
-                return None;
-            }
-            let (later, head) = follow(c, after.iter().filter(|later| mine(later)), me);
-            Some(Open {
-                url: c.url.clone(),
-                role: role.to_string(),
-                owner: owner.to_string(),
-                created: c.created.clone(),
-                later,
-                head,
-            })
-        })
-        .collect()
-}
-
-/// The release comment of one record (references/ownership.md).
-pub fn release_text(open: &Open, head: Option<&str>, owed: &Owed, me: &str) -> String {
-    let head = head.or(open.head.as_deref()).unwrap_or("unknown");
-    let result = match (open.later, open.role.as_str()) {
-        (Later::Own, _) => "a later comment of this agent holds any result",
-        (Later::None, "reviewer") => "no verdict was posted",
-        (Later::Unclear, "reviewer") => {
-            "no verdict with the name of this agent was found, but a later comment names no agent"
-        }
-        (_, _) => "the saved work is on the branch of the record",
+/// The release comment of one record (references/ownership.md); `after` is
+/// the later comments of the thread.
+fn release_text(record: &Comment, after: &[Comment], head: &str, owed: &Owed) -> String {
+    // references/ownership.md names two roles; a takeover is a writer.
+    let reviewer = marker(&record.body) == Some("reviewer");
+    let can_be_own = |c: &Comment| {
+        c.author.eq_ignore_ascii_case(&owed.login) && own(&c.body, &owed.agent) != Own::No
+    };
+    let result = if !reviewer {
+        "the saved work is on the branch of the record"
+    } else if after.iter().any(can_be_own) {
+        "a later comment can hold the result"
+    } else {
+        "no verdict was posted"
     };
     format!(
         "Ownership released: {}\nRole: {}\nOwner: {}\nFinal head: {head}\nResult: stopped ({}); {result}. \
-         coor agent run released the left lease {} of this agent.\n\nAgent: {me} (coor agent run)",
-        open.url,
-        // references/ownership.md names two roles; a takeover is a writer.
-        if open.role == "reviewer" { "reviewer" } else { "writer" },
-        open.owner,
+         coor agent run released the left lease {} of this agent.\n\nAgent: {} · coor agent run",
+        record.url,
+        if reviewer { "reviewer" } else { "writer" },
+        fields(&record.body, "Owner:").first().unwrap_or(&"unknown"),
         owed.reason,
-        owed.key
+        owed.key,
+        owed.agent
     )
-}
-
-fn words(list: &[&str]) -> Vec<String> {
-    list.iter().map(|w| w.to_string()).collect()
 }
 
 impl Ctx<'_> {
     /// One CLI call in the time that is left.
-    fn call(&self, args: &[String]) -> Result<String, CoorError> {
+    fn call(&self, args: &[&str]) -> Result<String, CoorError> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left < Duration::from_millis(500) {
-            return Err(CoorError::Transport(format!(
-                "no time left in the {} s limit of the record step",
-                BUDGET.as_secs()
-            )));
+            return Err(CoorError::Transport(
+                "no time left in the limit of the record step".into(),
+            ));
         }
-        (self.gh)(args, left)
+        let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        (self.gh)(&args, left)
     }
 
-    /// The GitHub login of this loop.
+    /// The GitHub login that `gh` uses now.
     pub fn login(&self) -> Result<String, CoorError> {
-        let login = self.call(&words(&["api", "user", "--jq", ".login"]))?;
+        let login = self.call(&["api", "user", "--jq", ".login"])?;
         let login = login.trim();
         if login.is_empty() || login.contains(char::is_whitespace) {
             return Err(CoorError::Transport("gh api user gave no login".into()));
@@ -314,7 +175,7 @@ impl Ctx<'_> {
     fn comments(&self, number: u64) -> Result<Vec<Comment>, CoorError> {
         let path = format!("repos/{}/issues/{number}/comments", self.repo);
         let jq = ".[] | {url: .html_url, author: .user.login, created: .created_at, body: (.body // \"\")} | tojson";
-        let text = self.call(&words(&["api", "--paginate", &path, "--jq", jq]))?;
+        let text = self.call(&["api", "--paginate", &path, "--jq", jq])?;
         text.lines()
             .filter(|line| !line.trim().is_empty())
             .map(|line| {
@@ -325,76 +186,80 @@ impl Ctx<'_> {
             .collect()
     }
 
-    /// The head of PR `number`. A failed read is an error: the head of the
-    /// record can be old, and a release must not name an old head as final.
-    fn pr_head(&self, number: u64) -> Result<String, CoorError> {
+    /// The head of the PR, or `unknown` on an issue. GitHub gives a PR comment
+    /// a `/pull/<N>` URL. A failed read is an error: a release must not name
+    /// an old head as final.
+    fn final_head(&self, record: &Comment, number: u64) -> Result<String, CoorError> {
+        if !record.url.contains(&format!("/pull/{number}#")) {
+            return Ok("unknown".into());
+        }
         let path = format!("repos/{}/pulls/{number}", self.repo);
-        let text = self.call(&words(&["api", &path, "--jq", ".head.sha"]))?;
-        full_sha(&text)
-            .ok_or_else(|| CoorError::Transport(format!("the head of PR #{number} is not valid")))
+        let text = self.call(&["api", &path, "--jq", ".head.sha"])?;
+        let sha = text.trim();
+        if sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(sha.to_string());
+        }
+        Err(CoorError::Transport(format!(
+            "the head of PR #{number} is not valid"
+        )))
     }
 
-    /// Release each open record of this agent in the thread of `owed`. The
-    /// answer is the URLs of the posted releases. The thread is read before
-    /// each step, so a second run after a post (also a post whose answer
-    /// was lost) finds the release and posts nothing. The first read fixes
-    /// the records of `owed`, so a retry never releases a newer record. A
-    /// record of the same second as the stop is an error for a person.
-    pub fn release(&self, login: &str, owed: &mut Owed) -> Result<Vec<String>, CoorError> {
-        owed.check_identity(self.repo, self.me, login)?;
-        let mut open = open_records(&self.comments(owed.number)?, login, self.me);
-        let unclear = open
-            .iter()
-            .find(|record| owed.covers(record) == Cover::Unclear)
-            .map(|record| record.url.clone());
-        open.retain(|record| owed.covers(record) == Cover::Yes);
-        owed.records
-            .get_or_insert_with(|| open.iter().map(|record| record.url.clone()).collect());
-        let posted = self.post_releases(owed, &open)?;
-        match unclear {
-            Some(url) => Err(CoorError::Config(format!(
-                "{url} is of the same second as the stop: it can be a newer record"
-            ))),
-            None => Ok(posted),
+    /// Release each open record in the thread of `owed` that is surely of
+    /// this agent and older than the stop. `login` is the login that `gh`
+    /// uses now. The answer is one log line for each record that it released,
+    /// and for each record that it left because it was not sure. The thread is
+    /// read first: a second run after a post, also after a post with a lost
+    /// answer, posts nothing.
+    pub fn release(&self, login: &str, owed: &Owed) -> Result<Vec<String>, CoorError> {
+        let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+        if owed.agent != self.me || !same(&owed.repo, self.repo) || !same(&owed.login, login) {
+            return Err(CoorError::Config(
+                "the agent id, REPO or the gh login changed after the stop".into(),
+            ));
         }
-    }
-
-    /// Post the release of each record of `open`.
-    fn post_releases(&self, owed: &Owed, open: &[Open]) -> Result<Vec<String>, CoorError> {
-        if open.is_empty() {
-            return Ok(Vec::new());
-        }
-        // GitHub gives a PR comment a `/pull/<N>` URL; an issue has no head.
-        let pull = format!("/pull/{}#", owed.number);
-        let head = if open.iter().any(|record| record.url.contains(&pull)) {
-            Some(self.pr_head(owed.number)?)
-        } else {
-            None
-        };
-        let path = format!("repos/{}/issues/{}/comments", self.repo, owed.number);
-        let mut posted = Vec::new();
-        for record in open {
-            let body = format!(
-                "body={}",
-                release_text(record, head.as_deref(), owed, self.me)
-            );
-            if crate::message::contains_token(&body) {
-                return Err(CoorError::Config(format!(
-                    "the release of {} holds a token: not posted",
-                    record.url
-                )));
+        let comments = self.comments(owed.number)?;
+        let mut lines = Vec::new();
+        for (at, record) in comments.iter().enumerate() {
+            let (body, url) = (&record.body, &record.url);
+            let after = &comments[at + 1..];
+            let open = matches!(marker(body), Some("writer" | "reviewer" | "takeover"))
+                && fields(body, "State:") == ["active"]
+                && same(&record.author, login)
+                && !after.iter().any(|later| releases(&later.body, url));
+            let own = own(body, self.me);
+            if !open || own == Own::No {
+                continue;
             }
-            let args = ["api", "-X", "POST", &path, "-f", &body, "--jq", ".html_url"];
-            self.call(&words(&args))?;
-            posted.push(record.url.clone());
+            let unsure = if own == Own::Unsure {
+                "it is not surely of this agent"
+            } else if record.created >= owed.stopped {
+                "it is not older than the stop"
+            } else if after.iter().any(|c| may_release(&c.body, url, self.me)) {
+                "a later comment can be its release"
+            } else {
+                let head = self.final_head(record, owed.number)?;
+                self.post(owed.number, &release_text(record, after, &head, owed))?;
+                lines.push(format!("released the ownership record {url}"));
+                continue;
+            };
+            lines.push(format!("left the ownership record {url} open: {unsure}"));
         }
-        Ok(posted)
+        Ok(lines)
+    }
+
+    fn post(&self, number: u64, text: &str) -> Result<(), CoorError> {
+        if crate::message::contains_token(text) {
+            return Err(CoorError::Config(
+                "the release holds a token: not posted".into(),
+            ));
+        }
+        let path = format!("repos/{}/issues/{number}/comments", self.repo);
+        let body = format!("body={text}");
+        self.call(&["api", "-X", "POST", &path, "-f", &body, "--jq", ".html_url"])
+            .map(|_| ())
     }
 }
 
 #[cfg(test)]
-#[path = "record_retry_tests.rs"]
-mod retry_tests;
-#[cfg(test)]
 #[path = "record_release_tests.rs"]
-pub(crate) mod tests;
+mod tests;

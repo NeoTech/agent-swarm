@@ -32,7 +32,7 @@ impl Loop<'_> {
         let held = self.my_held();
         let keys: Vec<String> = held.iter().map(|lease| lease.key.clone()).collect();
         // Before the first release: a kill later must not lose the records.
-        let stop = self.owe_records(&keys, when);
+        let owed = self.owe_records(&keys, when);
         for lease in held {
             let key = &lease.key;
             match lease_release::release(&self.client, &lease, None) {
@@ -48,7 +48,7 @@ impl Loop<'_> {
                     .line(&format!("cannot release the lease {key}: {err}")),
             }
         }
-        self.release_records(stop, &released);
+        self.release_records(owed, &released);
         released.len()
     }
 }
