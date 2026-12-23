@@ -49,9 +49,11 @@ esac
 
 /// The fake GitHub CLI (#623): it records each call, answers the login
 /// `bot`, the comments of `gh.thread` (JSON lines), a post, and one head for
-/// each PR. The loop gets it in COOR_GH, so no test reaches a real `gh`.
+/// each PR. The loop gets it in COOR_GH, so no test reaches a real `gh`. With
+/// the file `gh.slow` each call takes 5 seconds.
 const FAKE_GH: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_DIR/gh.calls"
+[ -f "$FAKE_DIR/gh.slow" ] && sleep 5
 case "$*" in
   "api user"*) echo bot ;;
   *POST*) printf '%s\n' "$*" >> "$FAKE_DIR/gh.posts"; echo url ;;

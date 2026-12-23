@@ -29,7 +29,11 @@ impl Loop<'_> {
     /// of the released keys are released too.
     pub fn release_left(&mut self, when: &str) -> usize {
         let mut released = Vec::new();
-        for lease in self.my_held() {
+        let held = self.my_held();
+        let keys: Vec<String> = held.iter().map(|lease| lease.key.clone()).collect();
+        // Before the first release: a kill later must not lose the records.
+        let stop = self.owe_records(&keys, when);
+        for lease in held {
             let key = &lease.key;
             match lease_release::release(&self.client, &lease, None) {
                 Ok(()) => {
@@ -44,7 +48,7 @@ impl Loop<'_> {
                     .line(&format!("cannot release the lease {key}: {err}")),
             }
         }
-        self.release_records(&released, when);
+        self.release_records(stop, &released);
         released.len()
     }
 }

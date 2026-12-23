@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::agent::record_owed::{read_owed, write_owed, PENDING_FILE};
 
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 const PR_HEAD: &str = "89abcdef0123456789abcdef0123456789abcdef";
@@ -111,6 +112,9 @@ impl Fake {
 
 pub fn owed() -> Owed {
     Owed {
+        agent: "w1".into(),
+        repo: "a/b".into(),
+        login: None,
         number: 7,
         key: "issue:7".into(),
         reason: "the PAUSE file of the agent, for example a budget stop".into(),
@@ -184,6 +188,7 @@ fn the_record_of_another_agent_is_never_touched() {
     let fake = Fake::new(vec![
         // The same login, a different worker: w10 and a w1 in the session part.
         comment(1, "bot", &record("reviewer", "bot / session w1 / w10")),
+        comment(4, "bot", &record("reviewer", "bot / w2 (for bot / w1 )")),
         // A different login with the same worker id.
         comment(2, "kim", &record("reviewer", "kim / session 2 / w1")),
         // The same login and id, but the record is not active.

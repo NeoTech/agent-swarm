@@ -7,7 +7,8 @@ use crate::issue_source::{run_program, ENV_GH};
 
 use super::env_file as keys;
 use super::record;
-use super::record_release::{self as rr, Ctx, Owed};
+use super::record_owed::{self as ro, Owed};
+use super::record_release::{self as rr, Ctx};
 use super::run::Loop;
 
 /// The public reason of a stop. It is a fixed text: a pause reason can
@@ -27,8 +28,9 @@ pub fn reason(pause: Option<&str>, when: &str) -> String {
     text.to_string()
 }
 
-/// The releases that a list of released keys owes, one for each thread.
-pub fn owed_for(keys: &[String], reason: &str) -> Vec<Owed> {
+/// The releases that a list of released keys owes, one for each thread, for
+/// the agent `me` in the repository `repo`.
+pub fn owed_for(keys: &[String], reason: &str, me: &str, repo: &str) -> Vec<Owed> {
     let mut owed: Vec<Owed> = Vec::new();
     for key in keys {
         let Some(number) = rr::thread_of(key) else {
@@ -36,6 +38,9 @@ pub fn owed_for(keys: &[String], reason: &str) -> Vec<Owed> {
         };
         if owed.iter().all(|o| o.number != number) {
             owed.push(Owed {
+                agent: me.to_string(),
+                repo: repo.to_string(),
+                login: None,
                 number,
                 key: key.clone(),
                 reason: reason.to_string(),
@@ -84,6 +89,12 @@ pub fn settle(ctx: &Ctx<'_>, owed: Vec<Owed>) -> Vec<(Owed, CoorError)> {
     failed
 }
 
+/// What one stop owes, and its UTC time.
+pub(super) struct Stop {
+    owed: Vec<Owed>,
+    time: String,
+}
+
 impl Loop<'_> {
     fn gh_program(&self) -> String {
         (self.env)(ENV_GH)
@@ -91,12 +102,17 @@ impl Loop<'_> {
             .unwrap_or_else(|| "gh".into())
     }
 
+    /// `REPO` of agent.env, when it has a value.
+    fn repo(&self) -> Option<&str> {
+        self.agent_env.get(keys::REPO).filter(|r| !r.is_empty())
+    }
+
     /// Run the owed releases; log each failure and answer the failed ones.
     fn run_owed(&self, owed: Vec<Owed>) -> Vec<Owed> {
         if owed.is_empty() {
             return owed;
         }
-        let Some(repo) = self.agent_env.get(keys::REPO).filter(|r| !r.is_empty()) else {
+        let Some(repo) = self.repo() else {
             self.log
                 .line("cannot release the ownership records: agent.env has no REPO");
             return owed;
@@ -122,35 +138,74 @@ impl Loop<'_> {
             .collect()
     }
 
-    /// After the release of left leases: release the open records of this
-    /// agent on their threads. A failure is kept for the next round start.
-    pub(super) fn release_records(&self, released: &[String], when: &str) {
-        let stopped = record::rfc3339(record::now());
+    /// Before the release of the left leases: write what the stop owes to the
+    /// file. A kill at any later moment leaves the entry for the next start.
+    pub(super) fn owe_records(&self, keys: &[String], when: &str) -> Stop {
         let why = reason(self.pause_reason().as_deref(), when);
-        let failed = self.run_owed(owed_for(released, &why));
-        if failed.is_empty() {
+        // With no REPO the entry names the channel, the default of REPO.
+        let repo = self
+            .repo()
+            .unwrap_or_else(|| self.client.channel().as_str());
+        let stop = Stop {
+            owed: owed_for(keys, &why, &self.me, repo),
+            time: record::rfc3339(record::now()),
+        };
+        if !stop.owed.is_empty() {
+            let mut all = self.kept_records();
+            keep(&mut all, stop.owed.clone(), &stop.time);
+            self.write_kept(&all);
+        }
+        stop
+    }
+
+    /// After the release of the left leases: release the open records of this
+    /// agent on the threads of the released keys. Only a failure stays in the
+    /// file for the next round start.
+    pub(super) fn release_records(&self, stop: Stop, released: &[String]) {
+        if stop.owed.is_empty() {
             return;
         }
-        let path = self.layout.root.join(rr::PENDING_FILE);
-        let mut all = rr::read_owed(&path).unwrap_or_else(|err| {
+        let mut written = Vec::new();
+        keep(&mut written, stop.owed.clone(), &stop.time);
+        let mut owed = stop.owed;
+        owed.retain(|o| {
+            released
+                .iter()
+                .any(|key| rr::thread_of(key) == Some(o.number))
+        });
+        let failed = self.run_owed(owed);
+        let mut all = self.kept_records();
+        all.retain(|item| !written.contains(item));
+        let again = !failed.is_empty();
+        keep(&mut all, failed, &stop.time);
+        if self.write_kept(&all) && again {
+            self.log
+                .line("the next round start tries the ownership record release again");
+        }
+    }
+
+    fn kept_records(&self) -> Vec<Owed> {
+        ro::read_owed(&self.layout.root.join(ro::PENDING_FILE)).unwrap_or_else(|err| {
             self.log.line(&format!("{err}; it is written again"));
             Vec::new()
-        });
-        keep(&mut all, failed, &stopped);
-        match rr::write_owed(&path, &all) {
-            Ok(()) => self
-                .log
-                .line("the next round start tries the ownership record release again"),
-            Err(err) => self.log.line(&format!("{err}")),
+        })
+    }
+
+    /// Write the file of the kept releases. False after a logged failure.
+    fn write_kept(&self, all: &[Owed]) -> bool {
+        let result = ro::write_owed(&self.layout.root.join(ro::PENDING_FILE), all);
+        if let Err(err) = &result {
+            self.log.line(&format!("{err}"));
         }
+        result.is_ok()
     }
 
     /// The one more try of the failed releases, at a round start (#623).
     /// The thread is read again first, so a post that did arrive is not
     /// posted again. A second failure is a log line for a person.
     pub(super) fn retry_records(&self) {
-        let path = self.layout.root.join(rr::PENDING_FILE);
-        let owed = match rr::read_owed(&path) {
+        let path = self.layout.root.join(ro::PENDING_FILE);
+        let owed = match ro::read_owed(&path) {
             Ok(owed) if owed.is_empty() => return,
             Ok(owed) => owed,
             Err(err) => {
@@ -166,9 +221,7 @@ impl Loop<'_> {
                 item.number
             ));
         }
-        if let Err(err) = rr::write_owed(&path, &[]) {
-            self.log.line(&format!("{err}"));
-        }
+        self.write_kept(&[]);
     }
 }
 

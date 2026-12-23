@@ -8,7 +8,7 @@ mod common;
 mod unix {
     use std::sync::atomic::Ordering;
 
-    use super::common::agent_run::{term, term_session_pid, Agent};
+    use super::common::agent_run::{signal, term, term_session_pid, Agent};
     use super::common::{run, wait_for};
 
     /// Start a loop that the STOP file pauses, and wait for its monitor and
@@ -123,6 +123,38 @@ mod unix {
         assert!(!agent.root().join("record-release.json").exists());
     }
 
+    /// #623: a kill after the lease release and before the answer of GitHub
+    /// does not lose the record: the next start releases it, one time.
+    #[test]
+    fn a_kill_during_the_record_release_leaves_it_for_the_next_start() {
+        let agent = Agent::new("claude", &[]);
+        let mut child = paused(&agent);
+        take(&agent, "7");
+        let record = "<!-- ownership: reviewer -->\nOwner: bot / sender-from-token / sender-from-token-review-7\nState: active";
+        let line = serde_json::json!({"url": "https://github.com/a/b/pull/7#issuecomment-1",
+            "author": "bot", "created": "2026-12-23T13:00:00Z", "body": record});
+        std::fs::write(agent.fake.join("gh.thread"), format!("{line}\n")).unwrap();
+        let slow = agent.fake.join("gh.slow");
+        std::fs::write(&slow, "").unwrap();
+        // The pause reason changes from STOP to PAUSE: a new pause step.
+        let pause = agent.root().join("PAUSE");
+        std::fs::write(&pause, "hour budget used\n").unwrap();
+        std::fs::remove_file(agent.root().join("STOP")).unwrap();
+        agent.wait_log("released the lease issue:7 at the pause", 10);
+        signal(&child, "KILL");
+        child.wait().unwrap();
+        let kept = agent.root().join("record-release.json");
+        assert!(kept.exists(), "the kill lost the release");
+        std::fs::remove_file(&slow).unwrap();
+        std::fs::remove_file(&pause).unwrap();
+        let next = agent.run(&["--rounds", "1"], "ok");
+        assert_eq!(next.code, Some(0), "{}", next.stderr);
+        let posts = std::fs::read_to_string(agent.fake.join("gh.posts")).unwrap();
+        assert_eq!(posts.matches("Ownership released:").count(), 1, "{posts}");
+        assert!(posts.contains("for example a budget stop"), "{posts}");
+        assert!(!kept.exists());
+    }
+
     /// #623: with no REPO in agent.env the release is kept for the retry.
     #[test]
     fn a_record_release_with_no_repo_is_kept_for_the_next_round() {
@@ -138,6 +170,9 @@ mod unix {
         assert!(child.wait().unwrap().success());
         let kept = std::fs::read_to_string(kept).unwrap();
         assert!(kept.contains("\"issue:7\""), "{kept}");
+        // The entry says whose it is; with no REPO it names the channel.
+        assert!(kept.contains("\"sender-from-token\""), "{kept}");
+        assert!(kept.contains("\"NeoTech/Camcraft\""), "{kept}");
         assert!(!agent.fake.join("gh.calls").exists(), "a call was made");
     }
 

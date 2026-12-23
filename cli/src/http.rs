@@ -122,6 +122,11 @@ impl Client {
         }
     }
 
+    /// The channel of this client.
+    pub fn channel(&self) -> &Channel {
+        &self.channel
+    }
+
     /// The URL of a channel route, from the one checked builder
     /// (`Endpoint::http_url`): a URL that holds a token is refused before the
     /// request (NeoTech/agent-swarm#154, #244).

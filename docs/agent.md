@@ -501,15 +501,19 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   (a reviewer record) and a fixed reason (`session ended`, `a HOLD`, `the
   PAUSE file of the agent, for example a budget stop`). A record counts only
   when the `gh` login of the loop wrote it, its `Owner:` names the agent id
-  as the worker (the part after the last `/`), it says `State: active`, and
-  no later comment releases it. The thread is read before each post, so a
-  release is never posted twice. All GitHub calls of one stop take at most
+  (`<login> / <session> / <agent id>` or `<login> / <agent id> / <agent
+  id>-<task>`), it says `State: active`, and no later comment releases it.
+  The thread is read before each post, so a release is never posted twice. All GitHub calls of one stop take at most
   6 seconds (`gh`, or the program in `COOR_GH`; the repository is `REPO` of
-  `agent.env`). A failure is one log line and an entry in
-  `record-release.json`; the next round start tries one more time, then
+  `agent.env`). The entry is in `record-release.json` before the lease is
+  released, so a kill does not lose it. A failure is one log line and the
+  entry stays; the next round start tries one more time, then
   logs `gave up ... post it by hand`. A failed read of the PR head and a
   missing `REPO` are failures too. The retry covers only the records that
-  were open at the stop, never a newer record.
+  were open at the stop, never a newer record. When the agent id, `REPO` or
+  the `gh` login changed after the stop, or a record is of the same second as
+  the stop and the thread was not read then, the retry leaves the release to
+  a person.
 - **Pauses.** The `STOP` file; the `PAUSE` file (#537), with the same
   effect, for a tool that is not the operator, for example a budget pacer:
   it writes `PAUSE` with the reason in its first line and removes it to

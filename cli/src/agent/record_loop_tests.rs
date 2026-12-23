@@ -37,7 +37,7 @@ fn the_released_keys_owe_one_release_for_each_thread() {
     .iter()
     .map(|k| k.to_string())
     .collect();
-    let owed = owed_for(&keys, "session ended");
+    let owed = owed_for(&keys, "session ended", "w1", "a/b");
     let numbers: Vec<u64> = owed.iter().map(|o| o.number).collect();
     assert_eq!(numbers, [7, 9]);
     assert_eq!(owed[0].key, "issue:7");
@@ -45,7 +45,7 @@ fn the_released_keys_owe_one_release_for_each_thread() {
 
 #[test]
 fn two_stops_on_one_thread_stay_two_entries_with_their_stop_times() {
-    let owed = owed_for(&["issue:7".to_string()], "session ended");
+    let owed = owed_for(&["issue:7".to_string()], "session ended", "w1", "a/b");
     let mut all = Vec::new();
     keep(&mut all, owed.clone(), "2026-12-23T13:00:00Z");
     keep(&mut all, owed.clone(), "2026-12-23T13:00:00Z");
@@ -73,7 +73,7 @@ fn a_failed_login_read_keeps_each_release_and_posts_nothing() {
         deadline: Instant::now() + rr::BUDGET,
     };
     let keys = vec!["issue:7".to_string(), "issue:8".to_string()];
-    let failed = settle(&ctx, owed_for(&keys, "session ended"));
+    let failed = settle(&ctx, owed_for(&keys, "session ended", "w1", "a/b"));
     assert_eq!(failed.len(), 2);
     assert!(fake.calls.borrow().is_empty());
 }
@@ -89,7 +89,11 @@ fn no_released_key_makes_no_call() {
         me: "w1",
         deadline: Instant::now() + rr::BUDGET,
     };
-    assert!(settle(&ctx, owed_for(&["review".to_string()], "session ended")).is_empty());
+    assert!(settle(
+        &ctx,
+        owed_for(&["review".to_string()], "session ended", "w1", "a/b")
+    )
+    .is_empty());
 }
 
 #[test]
@@ -108,7 +112,7 @@ fn the_time_limit_is_a_few_seconds_for_all_threads() {
     };
     let keys: Vec<String> = (1..=20).map(|n| format!("issue:{n}")).collect();
     let start = Instant::now();
-    let failed = settle(&ctx, owed_for(&keys, "session ended"));
+    let failed = settle(&ctx, owed_for(&keys, "session ended", "w1", "a/b"));
     assert!(
         start.elapsed() < Duration::from_secs(2),
         "{:?}",
@@ -118,4 +122,31 @@ fn the_time_limit_is_a_few_seconds_for_all_threads() {
         !failed.is_empty(),
         "the threads after the limit are kept for the retry"
     );
+}
+
+/// The settings of the agent folder can change between the stop and the
+/// retry: the entry of w1 never releases the record of w2 (PR #624).
+#[test]
+fn a_retry_with_a_changed_agent_repo_or_login_posts_nothing() {
+    for (me, repo, login) in [
+        ("w2", "a/b", "bot"),
+        ("w1", "a/c", "bot"),
+        ("w1", "a/b", "kim"),
+    ] {
+        let theirs = record("reviewer", &format!("{login} / {me}"));
+        let fake = Fake::new(vec![comment(1, login, &theirs)]);
+        let gh = |args: &[String], left: Duration| fake.gh(args, left);
+        let mut owed = owed_for(&["issue:7".to_string()], "session ended", "w1", "a/b");
+        owed[0].stopped = Some("2026-12-23T13:05:00Z".into());
+        owed[0].login = Some("bot".into());
+        let ctx = Ctx {
+            gh: &gh,
+            repo,
+            me,
+            deadline: Instant::now() + rr::BUDGET,
+        };
+        let result = ctx.release(login, &mut owed[0]);
+        assert_eq!(fake.posts(), 0, "{me} {repo} {login}");
+        assert!(result.is_err(), "{me} {repo} {login}");
+    }
 }
