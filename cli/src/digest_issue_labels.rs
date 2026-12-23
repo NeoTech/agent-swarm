@@ -111,7 +111,7 @@ fn read_all(
         let is_open = item["state"]
             .as_str()
             .is_some_and(|s| s.eq_ignore_ascii_case("OPEN"))
-            && is_issue_url(&item["url"]);
+            && is_issue_url(&item["url"], *n);
         Some((names(&item["labels"], "name"), is_open))
     });
     let p1 = rules.p1.clone().unwrap_or_default();
@@ -130,9 +130,37 @@ fn read_all(
     Ok((labels, unread, open))
 }
 
-/// True when the `url` of `gh issue view` is the URL of an issue. `gh issue
-/// view` also answers for the number of a PR, with a `/pull/` URL (#600): an
-/// open PR is not an open issue. A URL that was not read is not an issue.
-fn is_issue_url(url: &Value) -> bool {
-    url.as_str().is_some_and(|u| u.contains("/issues/"))
+/// True when the `url` of `gh issue view` is the URL of issue `number`: its
+/// path ends in `/issues/<number>`. `gh issue view` also answers for the
+/// number of a PR, with a `/pull/` URL (#600): an open PR is not an open
+/// issue. Only the end of the path counts, so a repository named `issues`
+/// does not make a PR an issue. A URL that was not read is not an issue.
+fn is_issue_url(url: &Value, number: u64) -> bool {
+    url.as_str()
+        .is_some_and(|u| u.ends_with(&format!("/issues/{number}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::is_issue_url;
+
+    #[test]
+    fn only_a_path_that_ends_in_issues_and_the_number_is_an_issue() {
+        let url = |u: &str| json!(u);
+        assert!(is_issue_url(&url("https://github.com/o/r/issues/5"), 5));
+        assert!(is_issue_url(
+            &url("https://github.com/example/issues/issues/5"),
+            5
+        ));
+        // A PR of a repository named `issues` (review of PR #619 at 45266851).
+        assert!(!is_issue_url(
+            &url("https://github.com/example/issues/pull/5"),
+            5
+        ));
+        assert!(!is_issue_url(&url("https://github.com/o/r/pull/5"), 5));
+        assert!(!is_issue_url(&url("https://github.com/o/r/issues/50"), 5));
+        assert!(!is_issue_url(&json!(null), 5));
+    }
 }
