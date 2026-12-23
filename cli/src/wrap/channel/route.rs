@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::wrap::classify::{self, Action, Envelope};
 use crate::wrap::feed::Feed;
-use crate::wrap::preflight::Gate;
+use crate::wrap::preflight::{self, Gate};
 use crate::wrap::pty::MONITOR_ENDED;
 
 use super::handoff::{self, Kind, Record, Writer};
@@ -106,7 +106,7 @@ pub fn record(
             ..base(Kind::Direct, classify::direct_body(line))
         }),
         Action::Direct { .. } | Action::Nudge => nudge.map(|text| base(Kind::Nudge, text)),
-        Action::Stop(order) => record(order, envelope, now, nudge),
+        Action::Stop(order) | Action::Go(order) => record(order, envelope, now, nudge),
         Action::Nothing => None,
     }
 }
@@ -154,18 +154,28 @@ impl Router {
             }
             Feed::Ended(why) => return self.ended(why),
         };
-        if action == Action::Nothing {
+        if self.state == State::Typed && action != Action::Nothing {
+            let _ = self.out.send(Feed::Action(action));
             return;
         }
-        if self.state == State::Typed {
-            let _ = self.out.send(Feed::Action(action));
+        // A `GO` or a `resume` ends the retry time of a `WAIT` (#579).
+        let action = match action {
+            Action::Go(order) => {
+                if let Some(gate) = self.gate.as_mut() {
+                    gate.check_again();
+                }
+                *order
+            }
+            other => other,
+        };
+        if action == Action::Nothing {
             return;
         }
         // A stop order is not a task: it does not wait for the gate (#541).
         if matches!(action, Action::Stop(_)) {
             self.order_before_stop();
         } else if self.gate.is_some() {
-            self.pending_tasks.push_back((action, envelope));
+            self.hold_task(action, envelope);
             return;
         }
         let nudge = self.options.nudge.as_deref();
@@ -243,12 +253,28 @@ impl Router {
         (self.note)(&format!(
             "coor wrap: {why}: typed delivery from now on; {count} waiting line(s) go to it"
         ));
+        // Before the first task: the typed gate must not check too early. An
+        // unread level line goes through the typed gate: else it can come
+        // after the level of the check in flight (#579).
+        let gated = self.gate.is_some();
+        if let Some(gate) = self.gate.as_mut() {
+            let untold = self
+                .unread
+                .iter()
+                .rev()
+                .find_map(|(_, pending)| match pending {
+                    Pending::Notice(text) => preflight::level_notice(text),
+                    _ => None,
+                });
+            gate.hand_over(untold);
+        }
         // The end of the monitor goes last: the pseudo-terminal loop reads no
         // line after it.
         let mut ended = None;
         for (_, pending) in self.unread.drain(..) {
             let _ = self.out.send(match pending {
                 Pending::Action(action) => Feed::Action(action),
+                Pending::Notice(text) if gated && preflight::is_level(&text) => continue,
                 Pending::Notice(text) => Feed::Notice(text),
                 Pending::Ended(why) => {
                     ended = Some(why);

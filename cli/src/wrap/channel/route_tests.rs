@@ -351,3 +351,6 @@ fn a_server_that_stops_gets_the_wait_again() {
 
 #[path = "route_stop_tests.rs"]
 mod stop_tests;
+
+#[path = "route_case_tests.rs"]
+mod case_tests;

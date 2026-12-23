@@ -198,6 +198,9 @@ pub(in crate::wrap) fn stop_orders() -> Vec<(String, Action, bool)> {
         let direct = msg("boss", "alice", &format!("DIRECT {body}"));
         table.push((format!("DIRECT {body}"), direct, true));
         table.push((body.to_string(), msg("eve", "alice", body), false));
+        // Issue #579: a text to a group is the fixed nudge, with no wait.
+        let group = msg("eve", "group:worker", body);
+        table.push((format!("{body} to a group"), group, false));
     }
     for cmd in ["pause", "hold", "stop", "freeze"] {
         for to in ["alice", "group:worker", "all"] {
@@ -222,13 +225,12 @@ fn a_stop_order_is_marked_and_a_task_is_not() {
         assert_eq!(matches!(action, Action::Direct { .. }), typed, "{name}");
         assert_eq!(action == Action::Nudge, !typed, "{name}");
     }
-    // The end of a stop, a different command, and a task.
-    for cmd in ["resume", "go", "review"] {
-        let action = classify(&command("alice", cmd, &["alice"]), &me());
-        assert_eq!(action, Action::Nudge, "{cmd}");
-        let action = classify(&command("all", cmd, &["all"]), &me());
-        assert_eq!(action, Action::Nothing, "{cmd}");
-    }
+    // A different command, and a task.
+    let review = |to| classify(&command(to, "review", &["alice"]), &me());
+    assert_eq!(review("alice"), Action::Nudge);
+    assert_eq!(review("all"), Action::Nothing);
+    let group = classify(&msg("eve", "group:worker", "please HOLD"), &me());
+    assert_eq!(group, Action::Nudge);
     for body in ["DIRECT GO", "DIRECT take issue 7", "DIRECT please HOLD"] {
         let action = classify(&msg("boss", "alice", body), &me());
         assert!(!action.split().1, "{body}");
@@ -236,4 +238,32 @@ fn a_stop_order_is_marked_and_a_task_is_not() {
     // A stop order to a different agent has no delivery.
     let other = classify(&command("bob", "pause", &["bob"]), &me());
     assert_eq!(other, Action::Nothing);
+}
+
+/// Issue #579: the end of a stop has its normal delivery, and the gate checks
+/// again.
+#[test]
+fn a_go_and_a_resume_are_marked() {
+    let go = |action| Action::Go(Box::new(action));
+    for cmd in ["resume", "go"] {
+        for (to, delivery) in [
+            ("alice", Action::Nudge),
+            ("group:worker", Action::Nudge),
+            ("all", Action::Nothing),
+        ] {
+            let action = classify(&command(to, cmd, &["all"]), &me());
+            assert_eq!(action, go(delivery), "{cmd} to {to}");
+        }
+        let other = classify(&command("bob", cmd, &["bob"]), &me());
+        assert_eq!(other, Action::Nothing, "{cmd} to a different agent");
+    }
+    let own = command("all", "resume", &["all"]).replace("eve", "alice");
+    assert_eq!(classify(&own, &me()), Action::Nothing);
+    let action = classify(&msg("boss", "alice", "DIRECT GO: #7"), &me());
+    assert!(
+        matches!(&action, Action::Go(order) if matches!(**order, Action::Direct { .. })),
+        "{action:?}"
+    );
+    let text = classify(&msg("eve", "alice", "GO"), &me());
+    assert_eq!(text, go(Action::Nudge));
 }

@@ -42,6 +42,9 @@ pub enum Action {
     /// The delivery of a stop order (`HOLD`, `STOP`, `FREEZE` or a typed
     /// `pause`). It is not a task: the preflight gate does not hold it (#541).
     Stop(Box<Action>),
+    /// The delivery (also [`Action::Nothing`]) of a direct `GO` or a typed
+    /// `go` or `resume`: the preflight gate checks again at once (#579).
+    Go(Box<Action>),
     /// A line that needs no keystroke.
     Nothing,
 }
@@ -51,6 +54,7 @@ impl Action {
     pub fn split(self) -> (Action, bool) {
         match self {
             Action::Stop(order) => (*order, true),
+            Action::Go(order) => (*order, false),
             other => (other, false),
         }
     }
@@ -128,33 +132,61 @@ pub fn classify(line: &str, me: &Receiver) -> Action {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return Action::Nothing;
     };
-    let stop = is_stop(&value, me);
-    match delivery(&value, me, stop) {
-        Action::Nothing => Action::Nothing,
-        action if stop => Action::Stop(Box::new(action)),
-        action => action,
+    let order = order(&value, me);
+    let action = delivery(&value, me, order == Some(Order::Stop));
+    match order {
+        Some(Order::Stop) if action != Action::Nothing => Action::Stop(Box::new(action)),
+        Some(Order::Go) if for_me(&value, me) => Action::Go(Box::new(action)),
+        _ => action,
     }
 }
 
-/// True for a stop order to this agent: the one place of this rule for the
-/// two deliveries.
+/// An order that changes when the preflight gate lets a task go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Order {
+    Stop,
+    /// The end of a stop.
+    Go,
+}
+
+/// True for a message of a different sender to this agent, to a group or to
+/// `all`. The monitor gives only the groups of this agent.
+fn for_me(value: &Value, me: &Receiver) -> bool {
+    let text = |key: &str| value[key].as_str().unwrap_or_default();
+    let (from, to) = (text("from"), text("to"));
+    !from.is_empty()
+        && from != me.agent_id
+        && (to == me.agent_id || to == "all" || to.starts_with("group:"))
+}
+
+/// The order of a message: the one place of this rule for the two deliveries.
 ///
 /// - A typed command `hold`, `stop`, `freeze` or `pause`, with any argument.
 ///   The broker pauses an agent by its id, its display name or `all`
 ///   (`worker/src/preflight.ts`, docs/protocol.md section 25), and coor does
 ///   not know its own display name. A command for a different agent costs
-///   one fixed nudge, which starts no task.
+///   one fixed nudge, which starts no task. `go` and `resume` have the same
+///   rule: they cost one early check.
 /// - A direct text message, by the rule of `status::signal`. The word
 ///   [`DIRECT_WORD`] before the text does not count.
-fn is_stop(value: &Value, me: &Receiver) -> bool {
+/// - A text message to a group that starts with a stop word (#579). It gives
+///   the fixed nudge only, as the typed command does.
+fn order(value: &Value, me: &Receiver) -> Option<Order> {
     if value["kind"] == "command" {
-        return value["command"]["cmd"]
-            .as_str()
-            .is_some_and(|cmd| status::is_stop_word(&cmd.to_ascii_uppercase(), true));
+        let word = value["command"]["cmd"].as_str()?.to_ascii_uppercase();
+        return match word.as_str() {
+            stop if status::is_stop_word(stop, true) => Some(Order::Stop),
+            "GO" | "RESUME" => Some(Order::Go),
+            _ => None,
+        };
     }
     let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
     let body = text("body");
     let body = body.strip_prefix(DIRECT_WORD).unwrap_or(&body);
+    if value["kind"] == "msg" && text("to").starts_with("group:") {
+        let stop = status::is_stop_word(status::first_word(body)?, false);
+        return stop.then_some(Order::Stop);
+    }
     let message = serde_json::json!({ "kind": value["kind"], "body": body });
     let reader = Reader {
         agent_id: Some(me.agent_id.clone()),
@@ -167,10 +199,10 @@ fn is_stop(value: &Value, me: &Receiver) -> bool {
         to: text("to"),
         line: String::new(),
     };
-    matches!(
-        status::signal(&message, &envelope, &reader),
-        Some(Signal::Stop(_))
-    )
+    Some(match status::signal(&message, &envelope, &reader)? {
+        Signal::Stop(_) => Order::Stop,
+        Signal::Go => Order::Go,
+    })
 }
 
 /// How the message goes to the tool.

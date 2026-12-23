@@ -1,7 +1,8 @@
 //! Tests of the settle time of a lost line of `coor wrap` and of the Enter of a lost line that shows later (deliver.rs, NeoTech/agent-swarm#491); rules from docs/decisions/491-wrap-lost-settle.md.
 use super::late_tests::{owed, text};
-use super::tests::{ms, shows, view};
+use super::tests::{deliverer, direct, ms, shows, view};
 use super::*;
+use crate::wrap::preflight::REVIEW_ONLY_NOTICE;
 
 /// An empty field, and the last output of the tool came at `out` ms.
 fn out_at(t0: Instant, now: u64, out: u64) -> (Instant, View) {
@@ -143,4 +144,34 @@ fn a_lost_line_under_the_next_typed_line_gets_no_enter() {
     let stop = d.step(ms(t0, 80_200), shows("D1D2"));
     assert_eq!(stop, Step::GiveUp(OTHER_TEXT.into()));
     assert_eq!(d.step(ms(t0, 90_000), shows("D1")), Step::Wait);
+}
+
+/// Issue #579: a lost level line waits again. Its late Enter gives it to the
+/// tool, so the tool does not get it a second time.
+#[test]
+fn a_lost_level_line_with_a_late_enter_is_not_typed_again() {
+    let level = Step::Type(REVIEW_ONLY_NOTICE.into());
+    for entered in [true, false] {
+        let (mut d, t0) = (deliverer(), Instant::now());
+        d.notice(REVIEW_ONLY_NOTICE.into());
+        d.push(direct("D2"));
+        assert_eq!(d.step(t0, view(Field::Empty)), level);
+        let stop = d.step(ms(t0, 5100), view(Field::Empty));
+        assert_eq!(stop, Step::GiveUp(NOT_SHOWN.into()));
+        let (at, seen) = out_at(t0, 70_000, 69_990);
+        assert_eq!(d.step(at, seen), Step::Wait);
+        let (at, seen) = out_at(t0, 75_000, 74_950);
+        assert_eq!(d.step(at, seen), Step::Lost(lost_why()));
+        assert!(d.has_notice(), "the lost level line waits again");
+        let late = d.step(ms(t0, 76_000), shows(REVIEW_ONLY_NOTICE));
+        assert_eq!(late, Step::LateEnter(Duration::from_secs(76)));
+        // A key just before the Enter: the tool did not get the line.
+        let next = if entered {
+            Step::Type("D2".into())
+        } else {
+            d.not_entered();
+            level.clone()
+        };
+        assert_eq!(d.step(ms(t0, 79_100), view(Field::Empty)), next);
+    }
 }

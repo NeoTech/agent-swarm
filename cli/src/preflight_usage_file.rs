@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::preflight::{Level, Outcome};
 use crate::preflight_checks::Check;
-use crate::preflight_first_run::{proves_no_session, Unknown, NO_SESSION_FILE};
+use crate::preflight_first_run::{proves_no_session, Unknown, NO_SESSION_FILE, NO_USAGE_RETRY};
 use crate::preflight_tool::{Format, Profile};
 use crate::preflight_usage::{judge, Reading};
 pub use crate::preflight_usage_codex::parse_codex_tail;
@@ -81,10 +81,14 @@ pub fn file_check(profile: &Profile, now: Timestamp) -> (Check, Vec<Reading>) {
 /// The check of usage that coor cannot read: `unknown_action` decides.
 pub(crate) fn unknown(profile: &Profile, why: Unknown) -> Check {
     let text = format!("usage unknown: {why}");
+    let retry = match why {
+        Unknown::NoUsageYet => profile.retry.min(NO_USAGE_RETRY),
+        _ => profile.retry,
+    };
     let outcome = match profile.unknown_action {
         UnknownAction::Full => Outcome::Ready(Level::Full),
         UnknownAction::ReviewOnly => Outcome::Ready(Level::ReviewOnly),
-        UnknownAction::Wait => Outcome::wait(&text, Some(profile.retry)),
+        UnknownAction::Wait => Outcome::wait(&text, Some(retry)),
     };
     Check {
         name: "usage".into(),
@@ -245,9 +249,7 @@ pub fn codex_readings(
                 .map_err(Unknown::from);
         }
     }
-    Err(Unknown::Other(
-        "no rate_limits in the codex session files".into(),
-    ))
+    Err(Unknown::NoUsageYet)
 }
 
 /// The last line of a session file with a `rate_limits` key, read

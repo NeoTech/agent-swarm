@@ -164,10 +164,10 @@ pub struct Deliverer {
     /// The gap between two nudges, and the queued-line hint (#486).
     pace: Pace,
     queued_hint: Option<String>,
-    /// The time since which a line waits with no pause (#477). `None` when
-    /// no line waits.
+    /// The time since which a line waits with no pause (#477), if one waits.
     waits_since: Option<Instant>,
     hold_tasks: bool,
+    go: bool,
     /// The preflight level line that is typed and has no sent Enter (#541).
     level: Option<String>,
 }
@@ -196,6 +196,7 @@ impl Deliverer {
             last_enter: None,
             waits_since: None,
             hold_tasks: false,
+            go: false,
             level: None,
         }
     }
@@ -223,6 +224,7 @@ impl Deliverer {
 
     /// Take the action of one monitor line.
     pub fn push(&mut self, action: Action) {
+        self.go |= matches!(action, Action::Go(_));
         let (action, stop) = action.split();
         if stop {
             self.order_before_stop();
@@ -243,7 +245,7 @@ impl Deliverer {
                 self.nudge = true;
                 self.stop_nudge |= stop;
             }
-            Action::Stop(_) | Action::Nothing => {}
+            Action::Stop(_) | Action::Go(_) | Action::Nothing => {}
         }
     }
 
