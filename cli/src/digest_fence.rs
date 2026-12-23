@@ -1,11 +1,13 @@
-//! The fenced code blocks of a Markdown text for `coor digest` (NeoTech/agent-swarm#535), by the CommonMark spec ("Fenced code blocks"): a block ends only at a fence of the same character that is at least as long as its first fence and has no text after it.
+//! The fenced code blocks, list marks and sentences of a Markdown text for `coor digest` (NeoTech/agent-swarm#535), by the CommonMark spec ("Fenced code blocks", "List items"): a block ends only at a fence of the same character that is at least as long as its first fence and has no text after it.
 
-/// The open fence: its character, its length and its indent in columns.
+/// The open fence: its character, its length, its indent in columns, and
+/// the column of the list item that it opens (0 for no list mark).
 #[derive(Debug, Clone, Copy)]
 struct Open {
     mark: char,
     length: usize,
     indent: usize,
+    item: usize,
 }
 
 /// The indent of a line in columns (a tab counts as 4).
@@ -19,7 +21,7 @@ pub(crate) fn columns(line: &str) -> usize {
 /// The text of a line after its list marks (`- `, `* `, `+ `, `1. `, `2) `,
 /// also nested), and the width of those marks in columns. A fence can open
 /// a list item (CommonMark, "List items").
-fn after_list_marks(line: &str) -> (&str, usize) {
+pub(crate) fn after_list_marks(line: &str) -> (&str, usize) {
     let mut text = line.trim_start_matches([' ', '\t']);
     let mut width = 0;
     loop {
@@ -47,6 +49,34 @@ fn after_list_marks(line: &str) -> (&str, usize) {
     }
 }
 
+/// The text of a line after its list marks ([`after_list_marks`]) and the
+/// other `marks` at its start, also when they alternate (`+ 1. `, `- **`).
+pub(crate) fn after_marks<'a>(line: &'a str, marks: &[char]) -> &'a str {
+    let mut line = line;
+    loop {
+        let next = after_list_marks(line).0.trim_start_matches(marks);
+        if next.len() == line.len() {
+            return line;
+        }
+        line = next;
+    }
+}
+
+/// The text up to the end of its first sentence: a `.`, `;`, `!` or `?`
+/// before a space or the end of the text. A period in a link
+/// (`../pull/12`) does not end it.
+pub(crate) fn first_sentence(text: &str) -> &str {
+    let mut ends = text.char_indices().filter(|(at, c)| {
+        matches!(c, '.' | ';' | '!' | '?')
+            && text
+                .get(at + 1..)
+                .is_none_or(|after| after.is_empty() || after.starts_with(char::is_whitespace))
+    });
+    ends.next()
+        .and_then(|(at, _)| text.get(..at))
+        .unwrap_or(text)
+}
+
 /// The fence at the start of a line, and the text after it. An opening
 /// fence can follow list marks (`- ~~~text`); a fence that ends a block
 /// cannot.
@@ -61,11 +91,13 @@ fn fence(line: &str, opening: bool) -> Option<(Open, &str)> {
     let rest = text.trim_start_matches(mark);
     let length = text.len() - rest.len();
     let indent = columns(line) + marks;
+    let item = if marks > 0 { indent } else { 0 };
     (length >= 3).then_some((
         Open {
             mark,
             length,
             indent,
+            item,
         },
         rest,
     ))
@@ -79,9 +111,10 @@ pub(crate) fn unfenced(text: &str) -> Vec<&str> {
     for line in text.lines() {
         match (open, fence(line, open.is_none())) {
             (Some(first), Some((this, rest))) => {
-                // An indent of 4 columns or more is code, not the end, when
-                // the block itself starts further to the left.
-                let place = this.indent < 4 || this.indent <= first.indent;
+                // An end fence can have up to 3 columns more than the list
+                // item of the block (CommonMark, "Fenced code blocks"); more
+                // is code, not the end, when the block starts further left.
+                let place = this.indent < first.item + 4 || this.indent <= first.indent;
                 if this.mark == first.mark
                     && this.length >= first.length
                     && rest.is_empty()
@@ -124,6 +157,10 @@ mod tests {
             ("- ~~~text\n  x\n  ~~~\nb", vec!["b"]),
             ("1. ```\n   x\n   ```\nb", vec!["b"]),
             ("- - ```\n    x\n    ```\nb", vec!["b"]),
+            // The end fence of a list item can have up to 3 columns more
+            // than the item (second review of PR #574).
+            ("- ~~~text\n  x\n    ~~~\nb", vec!["b"]),
+            ("- ~~~text\n  x\n      ~~~\nb", vec![]),
             // A list mark with no space after it is text.
             ("-```\nb", vec!["-```", "b"]),
             // Inline code is not a fence; a block with no end hides the rest.

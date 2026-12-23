@@ -47,5 +47,22 @@ Issue: #572. It continues `535-digest-riders.md`.
   the comments. `coor digest --help-wanted` uses the same reader, so its
   front order sees the body too.
 
+## After the second review of PR #574
+
+- **The end fence of a list item.** A fence that opens a list item
+  (`- ~~~text`) ends at a fence with up to 3 columns more than the item
+  (CommonMark, "Fenced code blocks"): a `~~~` line with 4 spaces ends it. A block that does
+  not end would hide a failed verdict after it, so here the spec is the
+  safe side. A fence with 4 columns or more than the item is still code.
+- **Nested list marks.** The verdict reader removes list marks, numbers and
+  emphasis marks until none is left: `+ 1. Verdict: FAIL` and
+  `1. 1. Verdict: FAIL` are failed verdicts.
+- **The end of a stacked sentence.** A `.`, `;`, `!` or `?` ends the
+  sentence only before a space or the end of the line. The periods of a
+  link (`[#12](../pull/12)`) do not end it. A parent named only by a URL is
+  not read, as before: the rule reads `#<number>`.
+- **A quote in a list item.** A line that is a quote after its list marks
+  (`- > head ...`) is a quote: its head is not the head of the record.
+
 Dropped: a short id on a different line of the same table or paragraph does
 not stop the record. Such rows often name the base of a trial merge.

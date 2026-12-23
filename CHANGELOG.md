@@ -14,6 +14,10 @@
   record, each `#N` of a stacked sentence is a parent, a run that is not
   green counts also in an edited comment, and the body of a red-main issue
   can name the fix.
+  After the second review: a fence of a list item ends at a fence with up
+  to 3 more columns, nested list marks (`+ 1. Verdict: FAIL`) still mark a
+  failed verdict, a period in a link does not end a stacked sentence, and a
+  quote in a list item (`- > head ...`) is a quote.
 - `coor digest --help-wanted` has two new settings of the rules file (#601).
   Both are off when the file does not have them: the list is then as in
   0.1.20. The built-in Camcraft profile turns both on.

@@ -151,6 +151,9 @@ fn a_quoted_head_is_not_the_head_of_the_record() {
         // An indented code block (review of PR #574).
         format!("    head {HEAD}\n\n{line}"),
         format!("\thead {HEAD}\n\n{line}"),
+        // A quote in a list item (second review of PR #574).
+        format!("- > head {HEAD}\n\n{line}"),
+        format!("1. > head {HEAD}\n\n{line}"),
     ] {
         assert!(!has_gate_record(&text, HEAD, &rules), "{text}");
     }
@@ -213,6 +216,10 @@ fn the_parents_of_a_stacked_pr_are_read_or_not_read() {
         "Stacked on #12 and #13",
         "stacked on #12, #13",
         "Stacked on #12 and #13. Fixes #572",
+        // A period in a link is not the end of the sentence (second review
+        // of PR #574).
+        "Stacked on [#12](../pull/12) and #13",
+        "stacked on #12 (see docs/process/issues.md) and #13",
     ] {
         assert_eq!(parents(body), (vec![12, 13], false), "{body}");
     }
@@ -250,6 +257,12 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         "1.\tVerdict: FAIL",
         "2)\t**Verdict:** FAIL",
         "-\tVerdict: FAIL",
+        // Nested list marks (second review of PR #574).
+        "+ 1. Verdict: FAIL",
+        "1. 1. Verdict: FAIL",
+        "+ Verdict: FAIL",
+        // A fence in a list item that a deeper fence ends.
+        "- ~~~text\n  example\n    ~~~\n\nVerdict: FAIL",
     ] {
         let text = format!("{clean}\n{fail}");
         assert_eq!(audit_not_passed(&text), verdict, "{fail}");

@@ -1,9 +1,8 @@
 //! The text readers of `coor digest --riders` (NeoTech/agent-swarm#535): the quick gate record and the `pr-test.yml` run of NeoTech/Camcraft docs/process/review.md ("A review runs each test one time"), the audit marker ("Audit marker"), the "stacked on #M" line of docs/process/issues.md and the set key of the riders (SHA-256, FIPS 180-4).
 
 use crate::digest_eval::{findings, is_sha};
-use crate::digest_fence::{columns, unfenced};
+use crate::digest_fence::{after_list_marks, after_marks, columns, first_sentence, unfenced};
 use crate::digest_rules::RiderRules;
-use crate::digest_text::strip_list_number;
 
 /// One workflow run that a PR names, as GitHub gives it ("Get a workflow
 /// run", GitHub REST API docs).
@@ -43,14 +42,12 @@ const VERDICT_FAILS: [&str; 3] = ["fail", "pre-check", "precheck"];
 
 /// True for an own line of an audit (outside a quote and a code block)
 /// that starts with a verdict label, after list, number, heading and
-/// emphasis marks, and has `fail` or `pre-check` in it, in any case
-/// (`Verdict: FAIL`, `1. **Result:** the review is a pre-check`, `Status:
-/// failed`).
+/// emphasis marks (also nested: `+ 1. `), and has `fail` or `pre-check` in
+/// it, in any case (`Verdict: FAIL`, `1. **Result:** the review is a
+/// pre-check`, `Status: failed`).
 fn verdict_fails(line: &str) -> bool {
     const MARKS: [char; 7] = ['-', '*', '_', '#', '`', ' ', '\t'];
-    let line = strip_list_number(line.trim_start_matches(MARKS))
-        .trim_start_matches(MARKS)
-        .to_ascii_lowercase();
+    let line = after_marks(line, &MARKS).to_ascii_lowercase();
     VERDICT_LABELS.iter().any(|label| line.starts_with(label))
         && VERDICT_FAILS.iter().any(|word| line.contains(word))
 }
@@ -70,9 +67,10 @@ pub fn audit_not_passed(text: &str) -> Option<String> {
 
 /// The parents of a stacked PR: for each stacked word of a PR body (in any
 /// case), each `#<number>` after it in the same sentence of the same line
-/// (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`,
-/// `Stacked on #12 and #13`). The flag is true when a line has the word and
-/// no such number after it: the parent is not read.
+/// ([`first_sentence`]: `stacked on #12`, `stacked on PR #12`, `Stacked on
+/// top of #12`, `Stacked on [#12](../pull/12) and #13`). The flag is true
+/// when a line has the word and no such number after it: the parent is not
+/// read.
 pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
     let word = word.to_ascii_lowercase();
     let (mut found, mut unread) = (Vec::new(), false);
@@ -83,7 +81,7 @@ pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
         let line = line.to_ascii_lowercase();
         for (at, _) in line.match_indices(&word) {
             let rest = line.get(at + word.len()..).unwrap_or("");
-            let sentence = rest.split(['.', ';', '!', '?']).next().unwrap_or("");
+            let sentence = first_sentence(rest);
             let parents: Vec<u64> = sentence
                 .split('#')
                 .skip(1)
@@ -106,7 +104,8 @@ pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
 }
 
 /// The lines of a text that are not in a fenced code block and not in a `>`
-/// quote: a quoted record is not a record.
+/// quote, also a quote in a list item (`- > text`): a quoted record is not
+/// a record.
 fn own_lines(text: &str) -> Vec<&str> {
     marked_lines(text)
         .into_iter()
@@ -127,7 +126,7 @@ fn marked_lines(text: &str) -> Vec<(&str, bool)> {
     unfenced(text)
         .into_iter()
         .map(|raw| (raw.trim(), indented(raw)))
-        .filter(|(line, _)| !line.starts_with('>'))
+        .filter(|(line, _)| !after_list_marks(line).0.starts_with('>'))
         .collect()
 }
 

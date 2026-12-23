@@ -262,7 +262,7 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   | `3` | it has no wait label and no block label, and the label events show no void removal (see "A removed hold label"). The label events are read after the PR list: a hold label whose last event is an addition fails also when the PR list does not show it (`label <name> (added after the PR list)`) |
   | `4` | a quick gate record for the head reads as green (below), and a `P1` PR has `p1_reviews` counted reviews of different agents at the head |
   | `5` | a PR under the safety floor has a review audit at the head: a record whose first line is `<!-- review-audit: <full head> -->`, with an `Agent:` id that is not the author agent and not the agent of a counted review, and with a result that reads as a pass (see "The review audit"). A PR is under the safety floor when it is a safety PR of the digest (`safety-path`, `safety-word`, a diff that was not read) or when it changes a path of `audit_paths`. A `P1` PR with its two counted reviews needs no audit, when the `P1` label was read on the PR or on a linked issue. A PR that waits for the maintainer has his `Maintainer:` line with a merge decision for the head. These PRs wait: a process PR with a `Loosened rules:` line, a change in `.github/`, an outside PR, a changed path of `word_paths`, and a PR whose hold label the maintainer account removed |
-  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and neither the body nor a comment of such an issue names it; a text that says that it is not the fix, such as `unrelated to #12` or `#12 is not the fix`, does not count; `#12 is not a rider` does not say that), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names each `#<number>` after the word, up to the end of the sentence, as a parent (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`, `Stacked on #12 and #13`). A line with the word and no number gives `stacked: the parent is not read` |
+  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and neither the body nor a comment of such an issue names it; a text that says that it is not the fix, such as `unrelated to #12` or `#12 is not the fix`, does not count; `#12 is not a rider` does not say that), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names each `#<number>` after the word, up to the end of the sentence (a `.`, `;`, `!` or `?` before a space or the end of the line; the period of `../pull/12` does not end it), as a parent (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`, `Stacked on #12 and #13`, `Stacked on [#12](../pull/12) and #13`). A line with the word and no number gives `stacked: the parent is not read` |
 
 - **Records that count.** A review, an audit, a `Maintainer:` line, a quick
   gate record and a removal comment count only when GitHub lists them and no
@@ -287,7 +287,7 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   read, or a verdict line that says fail or pre-check. That is a line
   outside a quote and a code block that starts with `Verdict`, `Result`,
   `Status`, `Conclusion` or `Outcome` (after list, number, heading and
-  emphasis marks) and has `fail` or `pre-check` in it, in any case: `Verdict: FAIL`,
+  emphasis marks, also nested: `+ 1. Verdict: FAIL`) and has `fail` or `pre-check` in it, in any case: `Verdict: FAIL`,
   `Result: the review is a pre-check`. Such an audit is no audit for
   condition 5. A review that fails its audit is a pre-check, and the marker
   names the head, not the review. Thus condition 2 fails for that head:
@@ -336,8 +336,8 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
      PR body, or in a comment of the account of the author with the `Agent:`
      id of the PR body. The line names the full head, or the full head is
      the only full commit id of the text. In the second case, a line outside
-     a quote and a code block (fenced, or indented by 4 columns or more)
-     names the head, and the gate line names no
+     a quote (also a quote in a list item, `- > head ...`) and a code block
+     (fenced, or indented by 4 columns or more) names the head, and the gate line names no
      different commit by a short id (`passed on 4ebf175a`). An example:
 
      ```text
