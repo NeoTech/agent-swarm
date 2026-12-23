@@ -433,7 +433,9 @@ kind (`audit`, `review`, `takeover`), then age. The front classes are, in
 this order (#588): the fix of a red main (the body or a comment of an open
 issue with the `red_main_title` of the rules names the PR; a `Fixes #N` line in the PR
 is not enough), then the release list (the PR, or an open issue that it
-links, has a label of `release_labels`; who set the label is not read). A
+links, has a label of `release_labels`; who set the label is not read). The
+linked number must be an issue, not a PR: `gh issue view` also answers for
+a PR, and a linked open PR with the label does not count (#600). A
 closed issue with the label does not count, and an issue whose state was
 not read does not count. The
 reason of such an entry starts with `fix of a red main;` or `release list;`.
