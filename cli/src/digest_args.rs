@@ -17,7 +17,7 @@ Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
                    [--repo <owner/repo>] [--rules <file>]
        coor digest --help-wanted [--kind <review|audit|takeover>] [--idle-min <h>]
                    [--idle-max <h>] [--agent <id>] [--account <login>]
-                   [--skip <PR[,PR]>] [--capacity <level>]
+                   [--skip <PR[,PR]>] [--capacity <level>] [--vendor <name>]
                    [--repo <owner/repo>] [--rules <file>]
                    [--json [--jq <expression>] | --take [settings]]
        coor digest --help-wanted --started <PR> [--repo <owner/repo>] [settings]
@@ -84,6 +84,9 @@ listed for a review or an audit.
                      that you refused
   --capacity <level> what your host can take: none, review-only (no local
                      build: only the kind review), one-build or full
+  --vendor <name>    your vendor (claude, codex, gemini, ...): with the rules
+                     key other_vendor_reviews, list and take only a review
+                     that counts; --take without it takes no review then
   --json             print JSON candidates instead of text
   --jq <expression>  filter --json output (implies --json; refused with --take)
   --take             take `file:pr/<N>` on the top free candidate (exit 5: none);
@@ -124,6 +127,8 @@ pub struct DigestArgs {
     pub reason: Option<String>,
     pub skip: Vec<u64>,
     pub capacity: Option<Capacity>,
+    /// `--vendor <name>` (#622): the vendor of the caller.
+    pub vendor: Option<&'static str>,
     pub kinds: Vec<HelpKind>,
     pub idle_min_hours: Option<u32>,
     pub idle_max_hours: Option<u32>,
@@ -168,6 +173,7 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
         reason: None,
         skip: Vec::new(),
         capacity: None,
+        vendor: None,
         kinds: Vec::new(),
         idle_min_hours: None,
         idle_max_hours: None,
@@ -253,6 +259,10 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
                 parsed.skip = prs.collect::<Result<_, _>>()?;
             }
             "capacity" => parsed.capacity = Some(Capacity::parse(&words.value(&name, inline)?)?),
+            "vendor" => {
+                let value = words.value(&name, inline)?;
+                parsed.vendor = Some(crate::digest_help_vendor::parse_vendor(&value)?);
+            }
             "kind" => parsed.kinds = HelpKind::parse_list(&words.value(&name, inline)?)?,
             "idle-min" => {
                 parsed.idle_min_hours = Some(parse_hours(&name, &words.value(&name, inline)?)?)
@@ -329,6 +339,7 @@ fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
         || parsed.started.is_some()
         || parsed.refuse.is_some()
         || parsed.capacity.is_some()
+        || parsed.vendor.is_some()
         || !parsed.skip.is_empty()
         || !parsed.kinds.is_empty()
         || parsed.idle_min_hours.is_some()

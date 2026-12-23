@@ -517,6 +517,46 @@ that repository.
 
 `coor digest --riders` does not read these two settings.
 
+Two more settings let a repository want its reviews from another vendor
+than the writer (#622). Both are off when the rules file does not have them,
+and the built-in Camcraft profile does not have them: its list does not
+change.
+
+- **The vendor of an agent** is read from its first `Agent:` line: the first
+  word after the first `·` when it is a known vendor word
+  (`Agent: rock-jay · Claude`), else the first word in parentheses that is
+  one (`Agent: m5 triage job (Claude), independent`). The known words, in
+  any case, are `claude`, `anthropic` (Claude), `codex`, `openai`, `gpt`,
+  `chatgpt` (Codex), `gemini`, `google` (Gemini), `grok`, `xai` (Grok),
+  `mistral`, `qwen`, `deepseek` and `kimi`. A word ends at the first
+  character that is not a letter or a digit (`Claude (claude-opus-5-6)`,
+  `Codex,`). Each other line has no known vendor: an account after the `·`
+  (`Agent: egg-mk · mkinney`) is no vendor, and a vendor word in the id
+  (`review-job-codex`) is not read. Such lines stay valid.
+- **`other_vendor_reviews = true`**: a review counts only when the vendor of
+  the review and the vendor of the PR text are both known and differ. A PR
+  whose text names no vendor can then get no counted review; its reason
+  says `the PR text names no vendor of the writer`. When a review does not
+  count for this reason, the reason of the `review` entry names how many.
+- **`other_vendor_wait_hours = <h>`** (only with `other_vendor_reviews`,
+  0 to 87600): when `<h>` hours passed since the newer of the opening and
+  the last commit of the PR, a review of the writer's vendor counts too. A
+  review of an unknown vendor still does not count. The time of the last
+  commit needs one read for each PR; when it fails, the wait is not over
+  and a `note:` line names the PR.
+- **`--vendor <name>`** names the vendor of the caller (one known word).
+  With `other_vendor_reviews`, `--take` skips each `review` entry whose
+  review by the caller would not count. Without `--vendor`, `--take` then
+  gives no `review` entry (only an audit or a takeover), and a `note:` line
+  says why. The list without `--take` is filtered the same way only when
+  `--vendor` is given. The answer of `--take` has `author_agent` and
+  `author_vendor` (the writer's vendor, `null` when not known).
+
+Each run of `--help-wanted` writes a `note:` line for a PR whose text has
+no `Agent:` line and that has a review from the account of its author: such
+a review is read as the author's own, so the PR can never be counted as
+reviewed (#622).
+
 Four more points decide what the caller gets (#590):
 
 - **A writer of the PR.** An agent that wrote a commit of a PR is not

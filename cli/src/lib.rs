@@ -45,6 +45,7 @@ mod digest_help_outside;
 mod digest_help_recheck;
 mod digest_help_refuse;
 pub mod digest_help_render;
+mod digest_help_vendor;
 mod digest_help_writer;
 mod digest_issue_labels;
 pub mod digest_mine;

@@ -10,6 +10,7 @@ use crate::digest_help_audit::{caller_in_counted, has_valid_audit};
 pub use crate::digest_help_filter::{Capacity, WantedFilter};
 use crate::digest_help_order::Front;
 use crate::digest_help_outside::{void_by_failed_audit, void_text};
+use crate::digest_help_vendor::keep_other_vendor;
 use crate::digest_rules::DigestRules;
 use crate::digest_text::{agent_id, audit_marker, has_blocker, reviewer_marker};
 use crate::error::{one_line, CoorError};
@@ -247,6 +248,8 @@ pub(crate) fn evaluate_with(
     // #601: a review that failed its audit is no counted review.
     let voided = rules.failed_audit_voids_review
         && void_by_failed_audit(&mut counted, &pr, notes, (collaborators, reviewers), &head);
+    // #622: a review of the writer's vendor or of an unknown vendor.
+    let vendor = keep_other_vendor(&mut counted, &pr, notes, rules, now);
     let idle_secs = now.saturating_sub(last_author_activity(&pr, notes));
     let (min_h, max_h) = filter.idle_bounds(rules)?;
 
@@ -312,7 +315,7 @@ pub(crate) fn evaluate_with(
             needed,
             idle_secs,
             reason: format!(
-                "reviews {have}/{needed} at current head{old}{}",
+                "reviews {have}/{needed} at current head{old}{}{vendor}",
                 void_text(voided)
             ),
             front: Front::None,
