@@ -175,6 +175,9 @@ impl Drain for Loop<'_> {
     fn handle(&mut self, event: Event) {
         match event {
             Event::Line(text) => {
+                if self.handled_as_kept(&text) {
+                    return;
+                }
                 if !self.on_line(&text) {
                     self.keep_failed(&text);
                 }
@@ -191,7 +194,7 @@ impl Drain for Loop<'_> {
     }
 
     fn blocked(&self) -> bool {
-        self.pending_stuck
+        self.kept.stuck
     }
 
     fn beat(&self) {
@@ -344,6 +347,7 @@ impl Loop<'_> {
 
 #[path = "listen_pending.rs"]
 mod pending;
+pub use pending::Kept;
 
 #[cfg(test)]
 #[path = "listen_settle_tests.rs"]

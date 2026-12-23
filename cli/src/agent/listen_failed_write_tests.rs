@@ -95,3 +95,52 @@ fn a_go_whose_holds_write_fails_is_on_the_disk_after_the_retry() {
     assert!(Holds::read(&file).unwrap().list.is_empty());
     assert!(h.agent.pause_reason().is_none());
 }
+
+/// Keep a direct ORDER at the limit: its inbox write fails.
+fn keep_an_order(h: &mut Harness, tx: &std::sync::mpsc::SyncSender<super::Event>) {
+    let dir = h.agent.layout.inbox();
+    set_mode(&dir, 0o500);
+    tx.send(line(ME, "ORDER review #5")).unwrap();
+    h.agent
+        .settle_bounded(Duration::from_millis(250), Duration::ZERO);
+    set_mode(&dir, 0o700);
+    assert!(h.agent.layout.root.join(PENDING_FILE).exists());
+}
+
+/// Review 4 of PR #580, finding 1: the update of the pending file fails
+/// after its order went to the inbox. Each retry must not add it again.
+#[test]
+fn a_kept_order_whose_file_update_fails_is_one_time_in_the_inbox() {
+    let (mut h, tx) = harness("update-fails");
+    keep_an_order(&mut h, &tx);
+    super::pending::FAIL_UPDATE.with(|f| f.set(true));
+    h.agent.pump();
+    h.agent.pump();
+    assert!(h.agent.kept.stuck, "the file is not updated");
+    super::pending::FAIL_UPDATE.with(|f| f.set(false));
+    h.agent.pump();
+    assert!(!h.agent.kept.stuck);
+    assert!(!h.agent.layout.root.join(PENDING_FILE).exists());
+    assert_eq!(
+        inbox(&h).matches("ORDER review #5").count(),
+        1,
+        "{}",
+        inbox(&h)
+    );
+}
+
+/// Review 4 of PR #580, finding 2: the monitor did not keep its cursor past
+/// the kept order, so after a restart it sends the same seq again.
+#[test]
+fn a_kept_order_that_the_monitor_sends_again_is_one_time_in_the_inbox() {
+    let (mut h, tx) = harness("replay");
+    keep_an_order(&mut h, &tx);
+    drop(tx);
+
+    let (mut again, tx) = super::limit_tests::open(&h.root);
+    tx.send(line(ME, "ORDER review #5")).unwrap();
+    again.pump();
+    assert!(again.events.try_recv().is_err(), "the replay was taken");
+    let text = std::fs::read_to_string(again.layout.inbox().join(NEW_INBOX)).unwrap();
+    assert_eq!(text.matches("ORDER review #5").count(), 1, "{text}");
+}

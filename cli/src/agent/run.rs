@@ -53,8 +53,8 @@ pub struct Loop<'a> {
     pub agent_env: AgentEnv,
     pub tool: Tool,
     pub monitor_ended: Option<String>,
-    /// #576: a line kept at the settle limit is not handled; the loop pauses.
-    pub pending_stuck: bool,
+    /// #576: the lines kept at the settle limit or after a failed write.
+    pub kept: listen::Kept,
     /// The pause reason that the log and the status show now.
     pub shown_pause: Option<String>,
     pub shown_cap: bool,
@@ -172,7 +172,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         agent_env,
         tool,
         monitor_ended: None,
-        pending_stuck: false,
+        kept: Default::default(),
         shown_pause: None,
         shown_cap: false,
         shown_env_error: false,

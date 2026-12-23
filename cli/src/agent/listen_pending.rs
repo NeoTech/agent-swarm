@@ -14,6 +14,32 @@ use super::{Drain, Event};
 /// and the next pump (also after a restart) handles it first.
 pub const PENDING_FILE: &str = "pending.jsonl";
 
+/// The state of the kept lines in the loop (#576).
+#[derive(Debug, Default)]
+pub struct Kept {
+    /// A kept line is not handled: the loop pauses and takes no newer line.
+    pub stuck: bool,
+    /// The seq of each kept line that this process handled. A retry of the
+    /// pending file and a replay of the monitor skip it (review 4 of PR #580).
+    pub done: std::collections::HashSet<u64>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the update of [`PENDING_FILE`] fails after its lines were handled.
+    pub(super) static FAIL_UPDATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn fail_update() -> bool {
+    FAIL_UPDATE.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+fn fail_update() -> bool {
+    false
+}
+
 /// True when `event` stops the start with no lease lookup (#576).
 /// `own` is false: a HOLD on `#N` that is not direct needs the broker, and
 /// this check does not call it.
@@ -32,6 +58,15 @@ pub(super) fn stops_at_the_limit(event: &Event, me: &str) -> bool {
 /// that is not direct (#565). Each other line is handled with no broker call.
 fn needs_lease_lookup(text: &str, me: &str) -> bool {
     dry_apply(text, me).is_some_and(|(_, asked)| asked)
+}
+
+/// The broker seq of a message line. One agent reads one channel, so the
+/// seq names one message.
+fn seq_of(text: &str) -> Option<u64> {
+    serde_json::from_str::<Value>(text)
+        .ok()?
+        .get("seq")?
+        .as_u64()
 }
 
 /// The effect of one line on an empty hold table, and whether the table
@@ -56,7 +91,8 @@ fn dry_apply(text: &str, me: &str) -> Option<(Effect, bool)> {
 impl Loop<'_> {
     /// The pause reason while a kept line is not handled (#576).
     pub(in super::super) fn pending_pause(&self) -> Option<String> {
-        self.pending_stuck
+        self.kept
+            .stuck
             .then(|| format!("a line in {PENDING_FILE} is not handled yet"))
     }
 
@@ -67,12 +103,13 @@ impl Loop<'_> {
     /// Handle the lines kept at the settle limit, then delete their file.
     /// False while a kept line is not handled: the caller then takes no
     /// newer line, so an old hold cannot come after a newer `GO`, and the
-    /// loop pauses ([`Loop::pending_stuck`]). A restart between the handling
-    /// and the deletion handles a line again: a hold is replaced, not
-    /// added, and a lost line is worse than a second inbox line.
+    /// loop pauses ([`Kept::stuck`]). In one process each kept line
+    /// is handled one time ([`Kept::done`]). A restart between the
+    /// handling and the deletion handles a line again: a hold is replaced,
+    /// not added, and a lost line is worse than a second inbox line.
     pub(super) fn take_pending(&mut self) -> bool {
-        self.pending_stuck = !self.handle_pending();
-        !self.pending_stuck
+        self.kept.stuck = !self.handle_pending();
+        !self.kept.stuck
     }
 
     fn handle_pending(&mut self) -> bool {
@@ -92,14 +129,18 @@ impl Loop<'_> {
             return false;
         }
         // A line whose holds or inbox write failed stays in the file for the
-        // next pump, with each line after it: the order does not change.
+        // next pump, with each line after it: the order does not change. A
+        // line that this process handled already is not handled again when
+        // the update of the file failed (review 4 of PR #580).
         let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
         let done = lines
             .iter()
-            .position(|line| !self.on_line(line))
+            .position(|line| !self.handle_kept(line))
             .unwrap_or(lines.len());
         let left = &lines[done..];
-        let updated = if left.is_empty() {
+        let updated = if fail_update() {
+            Err(std::io::Error::other("test: the update fails"))
+        } else if left.is_empty() {
             std::fs::remove_file(&path)
         } else {
             self.write_pending(&left.join("\n"))
@@ -112,13 +153,40 @@ impl Loop<'_> {
         left.is_empty()
     }
 
+    /// Handle one kept line one time in this process. False when its write
+    /// failed. Its seq goes into [`Kept::done`].
+    fn handle_kept(&mut self, line: &str) -> bool {
+        let seq = seq_of(line);
+        if seq.is_some_and(|seq| self.kept.done.contains(&seq)) {
+            return true;
+        }
+        let handled = self.on_line(line);
+        if let (true, Some(seq)) = (handled, seq) {
+            self.kept.done.insert(seq);
+        }
+        handled
+    }
+
+    /// True when a line of the monitor is a kept line that this process
+    /// handled: the monitor did not keep its cursor past it and sends it
+    /// again (review 4 of PR #580).
+    pub(super) fn handled_as_kept(&self, line: &str) -> bool {
+        let Some(seq) = seq_of(line).filter(|seq| self.kept.done.contains(seq)) else {
+            return false;
+        };
+        self.log.line(&format!(
+            "monitor: seq {seq} came from {PENDING_FILE} already; ignored"
+        ));
+        true
+    }
+
     /// One event that already waits. It is handled now, so a stopping hold
     /// or an ended monitor stops this start. The one exception is a line
     /// that needs a lease lookup (#565): it goes to [`PENDING_FILE`] at once,
     /// because the monitor can move its cursor past it when the loop took it.
     /// The next pump handles it.
     pub(super) fn take_one_at_the_limit(&mut self) {
-        if self.pending_stuck {
+        if self.kept.stuck {
             return;
         }
         let Ok(event) = self.events.try_recv() else {
@@ -140,7 +208,7 @@ impl Loop<'_> {
     /// pump handled this one.
     pub(super) fn keep_failed(&mut self, text: &str) {
         if self.keep_pending(text) {
-            self.pending_stuck = true;
+            self.kept.stuck = true;
             self.log
                 .line("monitor: a line whose write failed waits for the next pump");
         }

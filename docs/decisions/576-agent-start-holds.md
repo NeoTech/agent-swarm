@@ -38,6 +38,14 @@ overrule each entry.
   it one time. The retry writes the holds table first: a `GO` that ended a hold
   only in memory is then on the disk. When `pending.jsonl` cannot be written
   either, the line is lost and the log says so.
+- **A line handled one time** (review 4 of PR #580): the loop keeps the seq
+  of each kept line that it handled in this process. When the update of
+  `pending.jsonl` fails, the next pump does not handle that line again. When
+  the monitor sends the same seq again (its cursor write failed), the loop
+  ignores it and logs it. One agent reads one channel, so a seq names one
+  message. The set is in memory only: the restart case above stays.
+  Dropped: look for the line in the inbox file. A session moves that file,
+  so the check misses a line that a session took.
 - **Why**: issue #576. A `HOLD all` can wait while a slow lease lookup of an
   earlier broadcast `HOLD #N` runs past the 5 s limit. Decision 561.2 leaves
   that line for the next pump, and the session starts. A line with no lookup

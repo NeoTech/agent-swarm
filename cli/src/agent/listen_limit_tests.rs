@@ -43,7 +43,7 @@ pub(super) fn line_seq(seq: u64, to: &str, body: &str) -> Event {
 }
 
 pub(super) struct Harness {
-    root: std::path::PathBuf,
+    pub(super) root: std::path::PathBuf,
     pub(super) agent: Loop<'static>,
 }
 
@@ -66,7 +66,7 @@ fn harness_at(name: &str, broker: &str) -> (Harness, mpsc::SyncSender<Event>) {
 }
 
 /// A new loop on the agent folder of `root`: a restart of the process.
-fn open(root: &std::path::Path) -> (Loop<'static>, mpsc::SyncSender<Event>) {
+pub(super) fn open(root: &std::path::Path) -> (Loop<'static>, mpsc::SyncSender<Event>) {
     open_at(root, "http://127.0.0.1:9")
 }
 
@@ -89,7 +89,7 @@ fn open_at(root: &std::path::Path, broker: &str) -> (Loop<'static>, mpsc::SyncSe
         agent_env: AgentEnv::default(),
         tool: Tool::Grok,
         monitor_ended: None,
-        pending_stuck: false,
+        kept: Default::default(),
         shown_pause: None,
         shown_cap: false,
         shown_env_error: false,
@@ -244,12 +244,12 @@ fn a_kept_hold_stays_on_the_disk_when_its_inbox_write_fails() {
     set_mode(&inbox_dir, 0o700);
     let kept = std::fs::read_to_string(&pending).unwrap_or_default();
     assert!(kept.contains("HOLD #123"), "the line is lost: {kept:?}");
-    assert!(h.agent.pending_stuck);
+    assert!(h.agent.kept.stuck);
     assert!(h.agent.pause_reason().is_some(), "the loop must pause");
 
     h.agent.pump();
     assert!(!pending.exists());
-    assert!(!h.agent.pending_stuck);
+    assert!(!h.agent.kept.stuck);
     assert!(h.agent.pause_reason().is_none());
     let text = std::fs::read_to_string(inbox_dir.join(NEW_INBOX)).unwrap();
     assert!(text.contains("HOLD #123"), "{text}");
@@ -266,7 +266,7 @@ fn a_kept_hold_that_cannot_be_read_does_not_come_after_a_newer_go() {
     tx.send(line_seq(2, "all", "GO")).unwrap();
     h.agent.pump();
     set_mode(&pending, 0o600);
-    assert!(h.agent.pending_stuck);
+    assert!(h.agent.kept.stuck);
     assert!(h.agent.holds.list.is_empty());
 
     h.agent.pump();

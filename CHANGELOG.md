@@ -26,7 +26,8 @@
   `HOLD #N` at the limit is kept in `pending.jsonl` of the agent folder until
   the next pump, also over a restart. Each message whose write to the inbox
   or holds file fails is kept there too, and the loop pauses until the message
-  is handled. An ended monitor at the session start sets the status to
+  is handled, one time also when the monitor sends it again. An ended monitor
+  at the session start sets the status to
   `stopped`. The fast-failure clock starts when the tool starts, not before
   the prompt read (#576).
 - Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
