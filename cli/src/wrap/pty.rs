@@ -311,8 +311,9 @@ pub fn run_gated(
                     // now waits for it, and a key that came before shows in
                     // `keys`.
                     let keys = || lock(&shared).keys;
-                    match write::submit(&writer, &mut run.deliverer, typed_at.take(), keys) {
-                        Enter::Sent => {}
+                    let d = &mut run.deliverer;
+                    match write::submit(&writer, d, before, &mut typed_at, keys) {
+                        Enter::Sent | Enter::Held => {}
                         Enter::KeyAfterText(kind) => why_no_enter = Some(key_after_text(kind)),
                         Enter::Failed(line) => {
                             no_enter += 1;
@@ -325,7 +326,9 @@ pub fn run_gated(
                         hook();
                     }
                     let keys = || lock(&shared).keys;
-                    match write::submit(&writer, &mut run.deliverer, typed_at.take(), keys) {
+                    let d = &mut run.deliverer;
+                    match write::submit(&writer, d, before, &mut typed_at, keys) {
+                        Enter::Held => {}
                         Enter::Sent => {
                             // The 5 s line counted it as a line with no Enter.
                             no_enter = no_enter.saturating_sub(1);

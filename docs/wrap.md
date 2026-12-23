@@ -437,8 +437,9 @@ from its start (`ESC [ 200 ~`) to its end (`ESC [ 201 ~`), also when the
 terminal stops for a long time between them. A start that stops after
 `ESC [ 2` already counts, until the next byte of the user shows a different
 sequence. Such a cut start can also be a report of the terminal (a cursor
-position `ESC [ 20 ; 5 R`): Enter waits for the rest, at most 0.5 s, and is
-not stopped by a report. In this time coor types no line
+position `ESC [ 20 ; 5 R`): Enter waits for the rest. After a report, coor
+reads the field again, and Enter goes only if the field still shows the typed
+line alone. While a paste is open, coor types no line
 and no key, and it sends no Enter. A line of coor would go into the paste, and
 its end would close the paste of the user. coor checks this again immediately
 before it writes the line and before Enter. The messages wait, and the log

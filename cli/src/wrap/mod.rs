@@ -306,5 +306,9 @@ mod pty_paste_tests;
 mod pty_open_paste_tests;
 
 #[cfg(all(test, unix))]
+#[path = "pty_cut_mark_tests.rs"]
+mod pty_cut_mark_tests;
+
+#[cfg(all(test, unix))]
 #[path = "pty_suggestion_tests.rs"]
 mod pty_suggestion_tests;

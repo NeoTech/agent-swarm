@@ -2,7 +2,7 @@
 
 use std::io::Write;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::deliver::Deliverer;
 use super::input::Kind;
@@ -11,12 +11,6 @@ use super::pty_keys::Keys;
 
 /// The writer to the tool. The key thread and the wrapper loop share it.
 pub type Writer = Mutex<Box<dyn Write + Send>>;
-
-/// The longest wait of Enter for the rest of a cut start mark (#587). A
-/// terminal writes a mark or a report in one write, so the rest comes at
-/// once; after this time the cut counts as an open paste.
-pub const MARK_WAIT: Duration = Duration::from_millis(500);
-const MARK_TICK: Duration = Duration::from_millis(5);
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -105,6 +99,10 @@ fn type_line(
 #[derive(Debug, PartialEq, Eq)]
 pub enum Enter {
     Sent,
+    /// Nothing went to the tool: a start mark of the user is cut (#587). The
+    /// loop reads the field again and decides again, as if the step did not
+    /// occur.
+    Held,
     /// A key of the user came after the typed line: no Enter.
     KeyAfterText(Kind),
     /// The write of Enter failed. The text is the log line.
@@ -118,19 +116,14 @@ pub enum Enter {
 /// that came before shows in `keys`. Thus no key can go to the tool
 /// between the check and Enter.
 ///
-/// A cut start mark (`Keys::paste_mark`) is not a key yet: Enter waits for
-/// its next bytes, with the writer free, for at most `MARK_WAIT` (#587).
-pub fn enter(writer: &Writer, typed_at: Option<Instant>, keys: impl Fn() -> Keys) -> Enter {
-    let until = Instant::now() + MARK_WAIT;
-    let (mut tool, keys) = loop {
-        let tool = lock(writer);
-        let keys = keys();
-        if !keys.paste_mark || Instant::now() >= until {
-            break (tool, keys);
-        }
-        drop(tool);
-        std::thread::sleep(MARK_TICK);
-    };
+/// A cut start mark (`Keys::paste_mark`) is not a key yet (#587). There is no
+/// wait here for its rest: the field can change in that time.
+pub fn enter(writer: &Writer, typed_at: Option<Instant>, keys: impl FnOnce() -> Keys) -> Enter {
+    let mut tool = lock(writer);
+    let keys = keys();
+    if keys.paste_mark {
+        return Enter::Held;
+    }
     if keys.paste_open {
         return Enter::KeyAfterText(Kind::Paste);
     }
@@ -146,14 +139,21 @@ pub fn enter(writer: &Writer, typed_at: Option<Instant>, keys: impl Fn() -> Keys
 }
 
 /// [`enter`] for the line of the deliverer: with no Enter, the deliverer
-/// types a preflight level line again (#541).
+/// types a preflight level line again (#541). A held Enter puts back `before`,
+/// the deliverer from before the step, and keeps `typed_at` (#587).
 pub fn submit(
     writer: &Writer,
     deliverer: &mut Deliverer,
-    typed_at: Option<Instant>,
-    keys: impl Fn() -> Keys,
+    before: Deliverer,
+    typed_at: &mut Option<Instant>,
+    keys: impl FnOnce() -> Keys,
 ) -> Enter {
-    let result = enter(writer, typed_at, keys);
+    let result = enter(writer, *typed_at, keys);
+    if result == Enter::Held {
+        *deliverer = before;
+        return result;
+    }
+    *typed_at = None;
     if result != Enter::Sent {
         deliverer.not_entered();
     }
