@@ -25,8 +25,9 @@ pub(crate) fn read_issue_labels(
 
 /// [`read_issue_labels`], and the numbers of the issues that are open: each
 /// issue of the open list, and each linked issue outside that list whose
-/// own read gives the state `OPEN`. An issue whose state was not read is
-/// not in the set (#588: a closed issue puts no PR on the release list).
+/// own read gives the state `OPEN` and an issue URL. An issue whose state or
+/// URL was not read is not in the set (#588: a closed issue puts no PR on the
+/// release list; #600: nor does an open PR).
 pub(crate) fn read_issue_labels_open(
     repo: &str,
     prs: &[Pr],
@@ -103,13 +104,14 @@ fn read_all(
             "--repo",
             repo,
             "--json",
-            "labels,state",
+            "labels,state,url",
         ]);
         let text = gh(&view).ok()?;
         let item: Value = serde_json::from_str(&text).ok()?;
         let is_open = item["state"]
             .as_str()
-            .is_some_and(|s| s.eq_ignore_ascii_case("OPEN"));
+            .is_some_and(|s| s.eq_ignore_ascii_case("OPEN"))
+            && is_issue_url(&item["url"], *n);
         Some((names(&item["labels"], "name"), is_open))
     });
     let p1 = rules.p1.clone().unwrap_or_default();
@@ -126,4 +128,39 @@ fn read_all(
         labels.insert(n, found);
     }
     Ok((labels, unread, open))
+}
+
+/// True when the `url` of `gh issue view` is the URL of issue `number`: its
+/// path ends in `/issues/<number>`. `gh issue view` also answers for the
+/// number of a PR, with a `/pull/` URL (#600): an open PR is not an open
+/// issue. Only the end of the path counts, so a repository named `issues`
+/// does not make a PR an issue. A URL that was not read is not an issue.
+fn is_issue_url(url: &Value, number: u64) -> bool {
+    url.as_str()
+        .is_some_and(|u| u.ends_with(&format!("/issues/{number}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::is_issue_url;
+
+    #[test]
+    fn only_a_path_that_ends_in_issues_and_the_number_is_an_issue() {
+        let url = |u: &str| json!(u);
+        assert!(is_issue_url(&url("https://github.com/o/r/issues/5"), 5));
+        assert!(is_issue_url(
+            &url("https://github.com/example/issues/issues/5"),
+            5
+        ));
+        // A PR of a repository named `issues` (review of PR #619 at 45266851).
+        assert!(!is_issue_url(
+            &url("https://github.com/example/issues/pull/5"),
+            5
+        ));
+        assert!(!is_issue_url(&url("https://github.com/o/r/pull/5"), 5));
+        assert!(!is_issue_url(&url("https://github.com/o/r/issues/50"), 5));
+        assert!(!is_issue_url(&json!(null), 5));
+    }
 }

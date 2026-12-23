@@ -8,7 +8,9 @@ use crate::digest_rules::DigestRules;
 use crate::digest_text::{findings, is_merge_decision, maintainer_lines, reviewer_marker};
 
 /// The maintainer's word for the head, from the newest `Maintainer:` line
-/// of his account for this PR. Notes are in time order.
+/// of his account for this PR. Notes are in time order. A merge line that
+/// is not `clear` (it can be an example, #616) is not read; a hold that is
+/// not clear still counts.
 pub fn maintainer_word(notes: &[Note], pr: u64, head: &str, rules: &DigestRules) -> Word {
     let lines: Vec<_> = notes
         .iter()
@@ -16,6 +18,7 @@ pub fn maintainer_word(notes: &[Note], pr: u64, head: &str, rules: &DigestRules)
         // A posted digest holds prefilled lines: they are not his word.
         .filter(|note| !note.body.trim_start().starts_with(POST_MARKER))
         .flat_map(|note| maintainer_lines(&note.body, pr))
+        .filter(|line| line.clear || !is_merge_decision(&line.decision, &rules.merge_decisions))
         .collect();
     let head = head.to_ascii_lowercase();
     if let Some(line) = lines.iter().rev().find(|line| line.head == head) {

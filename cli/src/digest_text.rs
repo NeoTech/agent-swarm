@@ -1,6 +1,6 @@
 //! The text markers that `coor digest` reads (NeoTech/agent-swarm#351): the `Agent:` line, the `<!-- pr-reviewer: <sha> -->` marker and the findings of NeoTech/Camcraft docs/process/review.md, the `Maintainer:` line of its AGENTS.md ("The maintainer's word"), and the word test of "A safety PR is read from the diff".
 
-use crate::digest_fence::{after_marks, indented_code, unfenced};
+use crate::digest_fence::{after_marks, blocks, indented_code};
 
 /// Test 2 of the safety rule: a word in a changed line, a file name or a
 /// hunk header (a line that starts with `+`, `-` or `@@`), in any case.
@@ -59,6 +59,9 @@ pub struct Findings {
     /// (Camcraft PR-reviewer.md: "Not built" is never a clean counted
     /// review). The PR needs a maintainer look.
     pub not_built: bool,
+    /// True when the Markdown blocks of the text are not clear
+    /// (crate::digest_fence `Blocks`, #616): the counts are not read.
+    pub unclear: bool,
 }
 
 impl Findings {
@@ -76,6 +79,8 @@ impl Findings {
     pub fn describe(self) -> String {
         if self.not_built {
             "not built - maintainer look".to_string()
+        } else if self.unreadable && self.unclear {
+            "findings unreadable (unclear Markdown blocks)".to_string()
         } else if self.unreadable {
             "findings unreadable".to_string()
         } else {
@@ -84,22 +89,27 @@ impl Findings {
     }
 }
 
-/// The lines of the review's own text: not in a fenced code block and not
-/// in a `>` quote, also a quote in a list item (`1. > `). A quote of an
-/// earlier review is not this review's word. Each line is given without its
-/// leading list, quote and emphasis marks and without a number list mark
-/// (`1.`, `2)`).
-fn own_lines(text: &str) -> Vec<&str> {
+/// The lines of the review's own text ([`blocks`]: each line of a text
+/// whose blocks are not clear), not in a `>` quote, also a quote in a list
+/// item (`1. > `). A quote of an earlier review is not this review's word.
+/// Each line is given without its leading list, quote and emphasis marks and
+/// without a number list mark (`1.`, `2)`), with a flag that is true when
+/// the line can give a clean verdict: the text is clear and the line is not
+/// indented code ([`indented_code`]). The first value is true for a clear
+/// text.
+fn own_lines(text: &str) -> (bool, Vec<(&str, bool)>) {
+    let read = blocks(text);
     let mut out = Vec::new();
-    for line in unfenced(text) {
-        let line = line.trim();
+    for raw in read.lines {
+        let line = raw.trim();
         if after_marks(line, &['-', '*', '_', '#', ' ', '\t']).starts_with('>') {
             continue;
         }
         // Nested and alternating marks too (`+ 1. `, `1. + **`).
-        out.push(after_marks(line, &['-', '*', '_', '#', '>', ' ', '\t']));
+        let own = after_marks(line, &['-', '*', '_', '#', '>', ' ', '\t']);
+        out.push((own, read.sure && !indented_code(raw)));
     }
-    out
+    (read.sure, out)
 }
 
 /// A line in lower case without the emphasis and code marks (`*`, `_`,
@@ -244,11 +254,16 @@ fn starts_with_tag(line: &str, tag: &str) -> bool {
 }
 
 /// The counts of the review's own lines, strict: exactly one canonical
-/// findings line ([`canonical_counts`]), no other own line with a findings
-/// label, and no own line that starts with a tag whose count is 0. Each
-/// other text is `None`: the findings are unreadable.
-fn strict_counts(lines: &[&str]) -> Option<Findings> {
-    let mut canonical = lines.iter().filter_map(|line| canonical_counts(line));
+/// findings line ([`canonical_counts`]) that can give a clean verdict
+/// ([`own_lines`]), no other own line with a findings label, and no own line
+/// that starts with a tag whose count is 0. Each other text is `None`: the
+/// findings are unreadable.
+fn strict_counts(own: &[(&str, bool)]) -> Option<Findings> {
+    let lines: Vec<&str> = own.iter().map(|(line, _)| *line).collect();
+    let mut canonical = own
+        .iter()
+        .filter(|(_, clear)| *clear)
+        .filter_map(|(line, _)| canonical_counts(line));
     let (blockers, should_fix) = canonical.next()?;
     if canonical.next().is_some() {
         return None;
@@ -274,13 +289,16 @@ fn strict_counts(lines: &[&str]) -> Option<Findings> {
 /// mark. A clean verdict line without that line is not read, and a negated
 /// clean verdict ([`negated_verdict`]) makes the findings unreadable. An
 /// own verdict line that asks for changes is a blocker. An own line that
-/// starts with `Not built` is never a counted review.
+/// starts with `Not built` is never a counted review. A text whose blocks
+/// are not clear has no clean verdict; its other words still count.
 pub fn findings(text: &str) -> Findings {
-    let lines = own_lines(text);
-    let mut found = strict_counts(&lines).unwrap_or(Findings {
+    let (sure, own) = own_lines(text);
+    let lines: Vec<&str> = own.iter().map(|(line, _)| *line).collect();
+    let mut found = strict_counts(&own).unwrap_or(Findings {
         unreadable: true,
         ..Findings::default()
     });
+    found.unclear = !sure;
     if lines.iter().any(|line| negated_verdict(line)) {
         found.unreadable = true;
     }
@@ -304,17 +322,26 @@ pub struct MaintainerLine {
     pub head: String,
     /// The decision field, as written.
     pub decision: String,
+    /// False when the line can be an example ([`maintainer_lines`]): it is
+    /// then no merge word, but a different decision still holds the PR.
+    pub clear: bool,
 }
 
 /// The `Maintainer:` lines of a text for this PR, in the order of the text.
 /// A line in a fenced code block or in a `>` quote is an example or a quote:
-/// it is not his word. In doubt, a line that can be an indented code block
-/// ([`indented_code`]) is an example too, as in the rider readers.
+/// it is not his word. A line that can be an indented code block
+/// ([`indented_code`]) and each line of a text whose blocks are not clear
+/// ([`blocks`], #616) is not `clear`: in doubt, it is no merge word, but its
+/// hold counts.
 pub fn maintainer_lines(text: &str, pr: u64) -> Vec<MaintainerLine> {
-    unfenced(text)
+    let read = blocks(text);
+    read.lines
         .into_iter()
-        .filter(|line| !indented_code(line))
-        .filter_map(|line| maintainer_line(line, pr))
+        .filter_map(|raw| {
+            let mut line = maintainer_line(raw, pr)?;
+            line.clear = read.sure && !indented_code(raw);
+            Some(line)
+        })
         .collect()
 }
 
@@ -335,6 +362,7 @@ fn maintainer_line(line: &str, pr: u64) -> Option<MaintainerLine> {
     Some(MaintainerLine {
         head: sha.to_ascii_lowercase(),
         decision,
+        clear: true,
     })
 }
 
