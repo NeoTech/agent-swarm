@@ -294,6 +294,23 @@ pub fn request(action: &Action) -> Value {
 }
 
 /// One line for a step, for the output of a pass.
+/// The line of a take that the broker accepted: the pull request link that
+/// the broker kept, not the one that the bridge asked for. The broker leaves
+/// out a link that a lease of a different agent has (docs/protocol.md, section 24).
+pub fn describe_taken(hold: &Hold, answer: &Value) -> String {
+    let kept = answer["pr"].as_u64();
+    let line = describe(&Action::Take(Hold {
+        pr: kept,
+        ..hold.clone()
+    }));
+    match hold.pr {
+        Some(asked) if kept != Some(asked) => format!(
+            "{line} (the broker did not keep the link to pull request {asked}: a lease of a different agent has it)"
+        ),
+        _ => line,
+    }
+}
+
 pub fn describe(action: &Action) -> String {
     match action {
         Action::Release {

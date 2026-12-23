@@ -700,7 +700,10 @@ transaction.
   (section 7, `file:pr/<N>`). Then a heartbeat, or a take by the holder,
   renews only the lease with the earlier `taken_at` (at the same time: the
   first key). The other lease stays in the answer with its old `expires_at`,
-  and it ends at that time.
+  and it ends at that time. A take by the holder that changes the `pr` link
+  of the earlier lease follows the same rule for that stored pair
+  (`NeoTech/agent-swarm#577`). A new link to a pull request that a
+  different agent holds is refused, as in section 7.
 - The answer is `{"leases": [<lease object>, ...], "now": "<broker time>"}`
   with the leases of the caller. On the WebSocket the frame also has
   `"op": "heartbeat"`. A lease that is not in the list is not held: the

@@ -39,10 +39,15 @@ impl Fake {
         let post = |body: &Value| {
             self.posts.borrow_mut().push(body.clone());
             let mut answers = self.answers.borrow_mut();
-            if answers.is_empty() {
-                Ok(json!({}))
+            // No answer in the list, or null: the broker keeps the request (a take answers with the lease and its link).
+            let answer = if answers.is_empty() {
+                Ok(Value::Null)
             } else {
                 answers.remove(0)
+            };
+            match answer {
+                Ok(Value::Null) => Ok(echo(body)),
+                other => other,
             }
         };
         let ends = Ends {
@@ -54,6 +59,16 @@ impl Fake {
         let result = pass("a/b", &rules(), &[], now(), dry_run, &ends, &mut lines);
         (lines, result)
     }
+}
+
+/// The answer of a broker that keeps the request: the lease with the fields of the request, without `op`.
+fn echo(body: &Value) -> Value {
+    let mut lease = body.clone();
+    if let Some(fields) = lease.as_object_mut() {
+        fields.remove("op");
+        fields.retain(|_, value| !value.is_null());
+    }
+    lease
 }
 
 fn fake(answers: Vec<Result<Value, CoorError>>) -> Fake {
@@ -112,7 +127,7 @@ fn a_dry_run_changes_nothing_and_a_held_issue_is_reported_not_fought() {
         code: "lease_held".into(),
         message: "m5-worker-1 holds issue:7 until 2026-12-01T12:15:00Z".into(),
     };
-    let fake2 = fake(vec![Ok(json!({})), Err(held)]);
+    let fake2 = fake(vec![Ok(Value::Null), Err(held)]);
     let lines = fake2.pass(false).unwrap();
     assert!(lines
         .iter()
@@ -138,7 +153,7 @@ fn refused(status: u16, code: &str) -> CoorError {
 #[test]
 fn a_refused_step_is_reported_and_the_next_steps_run() {
     // The release of 9 works, the take of 7 gets a 400, the take of 8 must still run.
-    let fake1 = fake(vec![Ok(json!({})), Err(refused(400, "bad_request"))]);
+    let fake1 = fake(vec![Ok(Value::Null), Err(refused(400, "bad_request"))]);
     let lines = fake1.pass(false).unwrap();
     assert_eq!(fake1.posts.borrow().len(), 3, "each step ran");
     assert!(lines
@@ -207,8 +222,8 @@ fn a_release_refused_with_not_holder_does_not_stop_the_pass() {
 #[test]
 fn the_lines_of_the_steps_before_an_error_are_kept() {
     let fake = fake(vec![
-        Ok(json!({})),
-        Ok(json!({})),
+        Ok(Value::Null),
+        Ok(Value::Null),
         Err(CoorError::BrokerUnreachable("down".into())),
     ]);
     let (lines, result) = fake.run(false);
@@ -332,4 +347,17 @@ fn a_cut_pull_request_list_does_not_clear_a_stored_link() {
         full.posts.borrow()[0],
         json!({"op": "take", "key": "issue:7", "holder": "github:sam", "pr": null, "branch": null})
     );
+}
+
+#[test]
+fn the_line_of_a_take_gives_the_link_that_the_broker_kept() {
+    // NeoTech/agent-swarm#577: a different agent holds file:pr/70. The broker keeps the issue lease without the link.
+    let dropped = json!({"key": "issue:7", "holder": "github:sam", "branch": "sam/fix-7"});
+    let fake = fake(vec![Ok(Value::Null), Ok(dropped)]);
+    let lines = fake.pass(false).unwrap();
+    assert_eq!(
+        lines[1],
+        "hold issue:7 for github:sam: a comment in the last 48 h (the broker did not keep the link to pull request 70: a lease of a different agent has it)"
+    );
+    assert!(!lines.iter().any(|l| l.contains("pull request 70 (")));
 }
