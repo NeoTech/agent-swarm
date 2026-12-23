@@ -149,7 +149,7 @@ forms are long, and a small error can hide a fail or show an example as a
 word (#616). An unclear text gives no clean findings (`findings unreadable
 (unclear Markdown blocks)`), no merge word and no green quick gate record.
 Its holds, blockers and fail verdicts are read from each line, also from
-the lines in a block.
+the lines in a block. A carriage return alone also starts a line there.
 
 ## The rules
 

@@ -10,7 +10,8 @@
   no line feed after it makes the text
   unclear: it gives no clean findings (`findings unreadable (unclear
   Markdown blocks)`), no merge word and no green gate record, and its holds
-  and fail verdicts count from each line. An indented `Maintainer:` hold
+  and fail verdicts count from each line (a carriage return alone also
+  starts a line). An indented `Maintainer:` hold
   now counts; an indented merge line is still an example.
 - Fixed: `coor wrap` keeps a mode change of the tool (mode 2004) that a read
   cuts, also when a resize cuts a dialog before the rest of the change comes

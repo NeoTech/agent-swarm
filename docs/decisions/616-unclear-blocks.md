@@ -17,8 +17,9 @@ and after tabs are long.
    block, or an HTML comment over more than one line. The review of
    PR #618 added two forms: an end fence with white space other than
    spaces and tabs after it (a no-break space), and a carriage return with
-   no line feed after it (CommonMark ends a line there; the reader does
-   not split there).
+   no line feed after it (CommonMark ends a line there). The reader of
+   an unclear text splits its lines there too, so a hold or a fail after
+   such a carriage return still counts.
 3. An unclear text gives no positive word: no clean findings
    (`findings unreadable (unclear Markdown blocks)`), no merge line and
    no green quick gate record. Its negative words (a hold, a blocker, a

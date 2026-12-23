@@ -118,6 +118,13 @@ fn a_text_with_unclear_blocks_is_not_clean_and_says_so() {
     ] {
         assert_ne!(word(&[note(&body, 1)]), Word::Merge, "{body:?}");
     }
+    // PR #618 review 3: a carriage return alone starts a line, so a hold
+    // or a fail after it still counts.
+    let later = format!("Update\r{}", hold());
+    let notes = [note(&merge(), 1), note(&later, 2)];
+    assert_eq!(word(&notes), Word::ForHead("hold for the cut".into()));
+    let audit = format!("{CLEAN}\nNote\rVerdict: FAIL");
+    assert!(audit_not_passed(&audit).is_some(), "{audit:?}");
     // A fail after a fence with no end still counts.
     let audit = format!("{CLEAN}\n```\nVerdict: FAIL");
     assert!(audit_not_passed(&audit).is_some(), "{audit}");

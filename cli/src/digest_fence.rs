@@ -140,9 +140,16 @@ pub(crate) struct Blocks<'a> {
     /// text.
     pub sure: bool,
     /// The lines outside the fenced code blocks of a sure text, and not the
-    /// fences. Each line of an unclear text: in doubt, a hold or a fail in
-    /// a block still counts.
+    /// fences. Each line of an unclear text ([`all_lines`], also split at a
+    /// carriage return alone): in doubt, a hold or a fail in a block still
+    /// counts.
     pub lines: Vec<&'a str>,
+}
+
+/// The lines of a text, split at a line feed, a carriage return and line
+/// feed, and a carriage return alone (CommonMark, "Characters and lines").
+fn all_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().flat_map(|line| line.split('\r'))
 }
 
 /// Read the blocks of a text ([`Blocks`]).
@@ -188,7 +195,7 @@ pub(crate) fn blocks(text: &str) -> Blocks<'_> {
     if open.is_some() {
         sure = false;
     }
-    let lines = if sure { out } else { text.lines().collect() };
+    let lines = if sure { out } else { all_lines(text).collect() };
     Blocks { sure, lines }
 }
 
@@ -253,8 +260,10 @@ mod tests {
         ] {
             let read = blocks(text);
             assert!(!read.sure, "{text}");
-            assert_eq!(read.lines, text.lines().collect::<Vec<_>>(), "{text}");
+            assert_eq!(read.lines, all_lines(text).collect::<Vec<_>>(), "{text}");
         }
+        // An unclear text also gives a line at each carriage return alone.
+        assert_eq!(blocks("a\rb\r\nc").lines, vec!["a", "b", "c"]);
         // A tab in a block or later in a line is clear.
         assert_eq!(sure("```\n\tx\n```\na\tb"), vec!["a\tb"]);
         assert_eq!(sure("````\n  ```\n````\nb"), vec!["b"]);
