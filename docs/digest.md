@@ -400,8 +400,19 @@ coor digest --help-wanted --kind takeover --idle-min 1 --idle-max 48 --json
 coor digest --help-wanted --take
 ```
 
-Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
-`takeover`), then age:
+Each eligible PR is sorted by its front class, then priority, then help
+kind (`audit`, `review`, `takeover`), then age. The front classes are, in
+this order (#588): the fix of a red main (a comment of an open issue with
+the `red_main_title` of the rules names the PR; a `Fixes #N` line in the PR
+is not enough), then the release list (the PR, or an open issue that it
+links, has a label of `release_labels`; who set the label is not read). A
+closed issue with the label does not count, and an issue whose state was
+not read does not count. The
+reason of such an entry starts with `fix of a red main;` or `release list;`.
+The reason of a `review` entry names the newest old head with a clean review
+(`clean review at old head <sha>: classify the later commits first`): the
+review can still be valid, or the later commits can need only a delta
+review. The kinds are:
 
 - **`audit`**: has the needed counted reviews (`p1_reviews` or `reviews`), is
   not a `P1` with two counted reviews, and has no valid
@@ -411,7 +422,13 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
   audit with a `BLOCKER` line or a failed `Verdict` line (also after a list
   prefix such as `-` or `1.`) does not clear the PR. `Verdict: rejected` and
   `Verdict: not a pass` are failed verdicts too. A negated word does not
-  fail the verdict (`Verdict: pass, no changes requested`).
+  fail the verdict (`Verdict: pass, no changes requested`), and `changes`
+  with a negation right after it does not (`This audit changes no label`).
+  With `audit_safety_only = true` in the rules (the built-in profile has
+  it, #588), only a PR under the safety floor is listed: a hit of
+  `safety_paths`, of `safety_words` or of `audit_paths` of `[riders]`, or a
+  diff that could not be read. The diffs are read only when the kinds
+  include `audit`.
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current
   head than `needed`.
@@ -420,6 +437,32 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
   last author comment and the opening of the PR) has been idle between `N`
   and `M` hours (`--idle-min` / rules `takeover_idle_min_hours`, default
   `1`, and `--idle-max` / `takeover_idle_max_hours`).
+
+Two settings of the rules file change what counts as a review (#601). Both
+are `false` when the file does not have them: the list is then as before.
+The built-in Camcraft profile has both `true`, because they are rules of
+that repository.
+
+- **`outside_reviews = true`**: a record with the review marker of an
+  account without push access (a contributor) is read as the record of a
+  collaborator. Its clean review counts, and its blocker or change request
+  holds the PR (the PR is then not a `review` entry). Such a record is read
+  only when each of these is true: its account is not the account of the PR
+  author; GitHub lists it and no different account edited it; and its
+  findings line can be read. Each other such record is not read, as before.
+  The editors need one more read (GraphQL `editor`), only for a PR that has
+  such a record; it is tried two times, and a read that fails means that the
+  records of contributors on that PR are not read. An audit counts only from
+  a collaborator, with or without this setting.
+- **`failed_audit_voids_review = true`**: when the newest audit of the head
+  failed, each counted review of the head that is not newer than that audit
+  does not count. The PR is then a `review` entry, and its reason ends with
+  `a review failed its audit: a new counted review is needed`. An audit that
+  passes later ends the failed one. A review that is newer than the failed
+  audit counts, also from the agent whose older review failed it. Without the setting, such a PR is an
+  `audit` entry (`counted review by <agent> without audit`).
+
+`coor digest --riders` does not read these two settings.
 
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /

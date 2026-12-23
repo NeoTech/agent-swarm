@@ -410,6 +410,49 @@ the direct messages in the order of the log, then the nudge. A direct
 message never goes before the line of an ended monitor: while that line
 waits for a quiet tool, the direct messages wait too.
 
+### How a line is sent
+
+coor writes the line and Enter separately. Enter goes only after the check
+of the field (see [During a turn](#during-a-turn)). The line goes in one of
+two ways (#585):
+
+- **As a bracketed paste**, when the tool has bracketed paste on (it wrote
+  `ESC [ ? 2004 h`) and the profile has `bracketed_paste = true` (built-in
+  `claude`). coor writes `ESC [ 200 ~`, the line and `ESC [ 201 ~` in one
+  write. Enter is not in the paste.
+- **As keys**, for each other tool.
+
+Claude Code 2.1.354 to 2.1.356 left old text behind the paste mark when a
+long line came as fast keys. The line then got no Enter and held each later
+line. With a bracketed paste, the field shows only the mark.
+
+In both ways, coor first replaces each control character of the line with a
+space: `ESC`, CR, LF, Tab and the other C0 characters, DEL, and the C1
+characters (also U+009B). Thus the text of a message cannot end the paste,
+press a control key or send Enter. A part such as `[201~` stays as visible text. The
+log has the line in the same form.
+
+**While a paste of the user is open, coor sends nothing.** A paste is open
+from its start (`ESC [ 200 ~`) to its end (`ESC [ 201 ~`), also when the
+terminal stops for a long time between them. In this time coor types no line
+and no key, and it sends no Enter. A line of coor would go into the paste, and
+its end would close the paste of the user. coor checks this again immediately
+before it writes the line and before Enter. The messages wait, and the log
+gets one line for the paste:
+
+```text
+coor wrap: a paste of the user has started and its end did not come yet: coor sends nothing to the tool until the paste ends. The messages wait
+```
+
+After the end of the paste, the usual rules apply: the field has text of the
+user, so the messages wait until it is empty. If the end never comes, coor
+continues to wait. It never ends the paste of the user.
+
+coor knows the mode only from the output of the tool. It reads the mode
+immediately before the write, not at the check of the field. A resize of the
+window does not change the mode, also when it comes in the middle of a mode
+change.
+
 ### A prompt suggestion
 
 Claude Code 2.1.346 (recorded on 2026-12-13) can show a suggestion of a
@@ -973,7 +1016,7 @@ name of the profile is `--tool`, else the file name of the program.
 
 | Tool | Profile |
 | --- | --- |
-| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). The dim hints are `Try "*"` and `Press up to edit queued messages` (#451). Paste mark: `[Pasted text #` (#476). `dim_is_suggestion = true` (#483). |
+| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). The dim hints are `Try "*"` and `Press up to edit queued messages` (#451). Paste mark: `[Pasted text #` (#476). `dim_is_suggestion = true` (#483). `bracketed_paste = true` (#585). |
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
@@ -993,6 +1036,7 @@ input_when_busy = true        # false: a direct message waits for a quiet tool (
 hint = ["Ask anything*"]      # dim hint texts of an empty field; * matches any text
 paste_mark = "[Pasted "       # the start of the field text that the tool shows for a long line
 dim_is_suggestion = false     # true: dim text alone in the field is a suggestion; the field is empty
+bracketed_paste = false       # true: a line goes as a bracketed paste while the tool has mode 2004 on
 ```
 
 - `prompt` (needed): visible text at the left edge of the input line. coor
@@ -1035,6 +1079,13 @@ dim_is_suggestion = false     # true: dim text alone in the field is a suggestio
   `true`. A profile `claude` in `config.toml` replaces the built-in one, so
   set it there too. Test a new tool: type one character into a field with a
   suggestion and check that the suggestion goes away.
+- `bracketed_paste`: `true` when coor can send a line as a bracketed paste
+  while the tool has mode 2004 on (#585, see
+  [How a line is sent](#how-a-line-is-sent)). Default `false`: the line goes
+  as keys. The built-in `claude` profile has `true`. A profile `claude` in
+  `config.toml` replaces the built-in one, so set it there too. Test a new
+  tool: paste a short and a long line, and check that the field shows the
+  text or one mark that matches `paste_mark`.
 - An unknown key in `[wrap.tool.<name>]` is an error.
 
 ### Record the screen of a new tool

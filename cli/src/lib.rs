@@ -35,6 +35,8 @@ pub mod digest_help;
 pub mod digest_help_audit;
 mod digest_help_caller;
 pub mod digest_help_eval;
+pub mod digest_help_order;
+mod digest_help_outside;
 mod digest_help_recheck;
 pub mod digest_help_render;
 mod digest_issue_labels;

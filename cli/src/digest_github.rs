@@ -6,7 +6,9 @@ use serde_json::Value;
 
 use crate::digest::{bad, words, Gh};
 use crate::digest_eval::{self, Ci, DiffCheck, Entry, Note, Pr};
-pub(crate) use crate::digest_issue_labels::{read_issue_labels, read_issue_labels_unread};
+pub(crate) use crate::digest_issue_labels::{
+    read_issue_labels, read_issue_labels_open, read_issue_labels_unread,
+};
 use crate::digest_rules::DigestRules;
 use crate::error::CoorError;
 use crate::pick_issue::parse_time;
@@ -17,6 +19,10 @@ pub(crate) const LIST_LIMIT: usize = 1000;
 pub(crate) const FILES_LIMIT: usize = 100;
 /// GitHub calls at the same time.
 const PARALLEL: usize = 8;
+/// The fields of the PR list. None has a list in a list: `gh` asks for 100
+/// PRs in one query, and with `commits` (100 commits, each with 100
+/// authors) GitHub refuses the query before it reads data (#592).
+pub(crate) const LIST_FIELDS: &str = "number,title,author,isDraft,headRefOid,headRefName,mergeable,labels,createdAt,updatedAt,body,files,statusCheckRollup,closingIssuesReferences";
 
 /// The issue numbers that a PR body names with Fixes, Closes, Resolves or
 /// Refs, as `#N` or `<repo>#N` of this repository.
@@ -243,9 +249,17 @@ pub(crate) fn list_open_prs(
     notes_out: &mut Vec<String>,
 ) -> Result<Vec<Pr>, CoorError> {
     let limit = LIST_LIMIT.to_string();
-    let fields = "number,title,author,isDraft,headRefOid,headRefName,mergeable,labels,createdAt,updatedAt,body,files,statusCheckRollup,closingIssuesReferences,commits";
     let list = words(&[
-        "pr", "list", "--repo", repo, "--state", "open", "--limit", &limit, "--json", fields,
+        "pr",
+        "list",
+        "--repo",
+        repo,
+        "--state",
+        "open",
+        "--limit",
+        &limit,
+        "--json",
+        LIST_FIELDS,
     ]);
     let listed = parse_prs(&gh(&list)?, repo)?;
     if listed.len() >= LIST_LIMIT {
@@ -254,6 +268,18 @@ pub(crate) fn list_open_prs(
         ));
     }
     Ok(listed.into_iter().filter(|p| !p.draft).collect())
+}
+
+/// The time of the last commit of a PR, from the REST list of its commits
+/// (GitHub REST docs, "List commits on a pull request": at most 250). The
+/// PR list does not have it (#592). `None`: not read.
+pub(crate) fn read_last_commit(repo: &str, number: u64, gh: Gh<'_>) -> Option<i64> {
+    let path = format!("repos/{repo}/pulls/{number}/commits");
+    let jq = ".[] | (.commit.committer.date // .commit.author.date // \"\")";
+    let text = gh(&words(&["api", "--paginate", &path, "--jq", jq])).ok()?;
+    text.lines()
+        .filter_map(|line| parse_time(line.trim()))
+        .max()
 }
 
 /// Fill in file lists that exceeded GitHub's 100-file preview cap.
