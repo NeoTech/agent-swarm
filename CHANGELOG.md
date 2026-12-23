@@ -55,6 +55,10 @@
   - Two `prune --apply` runs with one log do not log an old tip after a real
     delete, also when they name the log by two different paths. On Windows
     they use the new lock file `<log>.lock`.
+- Fix: `coor digest --help-wanted` says when the commits of a possible
+  takeover could not be read (#598). The idle time is then from the last
+  update of the PR, and the PR could be missing in the list with no sign.
+  With `--json`, `--jq` and `--take`, the notes go to stderr.
 - Tests: the mock server of the Windows installer test waits until its
   PowerShell client ends, with no 10 s limit. A slow PowerShell start does not
   fail the test (#575).

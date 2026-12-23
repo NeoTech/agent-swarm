@@ -161,6 +161,61 @@ mod unix {
         assert_eq!(table["file:pr/51"]["lease_id"], "new-lease-000001");
     }
 
+    /// Review of PR 611: the note of a failed commit read went to a stderr
+    /// that nobody reads. The run stopped with exit code 101 and no answer.
+    #[test]
+    fn a_closed_stderr_does_not_stop_a_run_with_a_note() {
+        let broker = Broker::start();
+        let home = broker.agent_home("uma-agy");
+        let pr = |number: u64, mergeable: &str, updated: &str| {
+            json!({
+                "number": number, "title": "fix: a", "author": {"login": "qsmits"},
+                "isDraft": false, "headRefOid": HEAD, "headRefName": format!("issue/{number}-a"),
+                "mergeable": mergeable, "labels": [{"name": "P3"}],
+                "createdAt": "2026-01-01T05:00:00Z", "updatedAt": updated,
+                "body": "Agent: q1 · qsmits", "files": [], "statusCheckRollup": [],
+                "closingIssuesReferences": [], "commits": []
+            })
+        };
+        // PR 50 is idle for too long to be a takeover. It gives only the note.
+        let prs = json!([
+            pr(50, "CONFLICTING", "2026-01-01T06:00:00Z"),
+            pr(51, "MERGEABLE", "2026-12-20T06:00:00Z")
+        ]);
+        let script = fake_gh(&home, &prs, "");
+        let body = std::fs::read_to_string(&script).unwrap();
+        let failing = "  *pulls/50/commits*) echo 'HTTP 502' >&2; exit 1;;\n  *) true;;";
+        assert!(body.contains("  *) true;;"));
+        std::fs::write(&script, body.replace("  *) true;;", failing)).unwrap();
+
+        let base = ["digest", "--help-wanted"];
+        for more in [&["--json"][..], &["--jq", "."], &["--take"]] {
+            let args = [&base[..], more].concat();
+            let start = |stderr: Option<std::io::PipeWriter>| {
+                let mut command = coor_command(&home, &args);
+                command.env("COOR_GH", &script);
+                if let Some(stderr) = stderr {
+                    command.stderr(stderr);
+                }
+                finish(command.spawn().unwrap())
+            };
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            let run = start(Some(writer));
+            assert_eq!(run.code, Some(0), "{more:?} {}", run.stdout);
+            let answer: Value = serde_json::from_str(run.stdout.trim()).unwrap();
+            if more == ["--take"] {
+                assert_eq!(answer["key"], json!("file:pr/51"));
+            } else {
+                assert_eq!(answer["candidates"][0]["pr"], json!(51), "{answer}");
+                // The same run with a reader has the note.
+                let run = start(None);
+                let note = "coor digest: note: the commits of #50 could not be read";
+                assert!(run.stderr.contains(note), "{}", run.stderr);
+            }
+        }
+    }
+
     /// Remove `agent_id` from config.toml, so only the token names the agent.
     fn forget_agent_id(home: &Path) {
         let file = home.join("config.toml");
