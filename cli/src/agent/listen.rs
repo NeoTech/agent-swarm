@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::credentials::Token;
 use crate::monitor::{self, MonitorOptions};
 use crate::settings::Settings;
+use crate::status;
 
 use super::holds::{self, Effect};
 use super::record::now;
@@ -165,7 +166,9 @@ impl Drain for Loop<'_> {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Line(text) => self.on_line(&text),
+            Event::Line(text) => {
+                self.on_line(&text);
+            }
             Event::Note(text) => {
                 let text = text.strip_prefix("coor monitor: ").unwrap_or(&text);
                 self.log.line(&format!("monitor: {text}"));
@@ -196,8 +199,11 @@ impl Drain for Loop<'_> {
 impl Loop<'_> {
     /// Handle each event that the monitor sent, and end old holds.
     pub fn pump(&mut self) {
-        self.take_pending();
-        self.drain();
+        if self.take_pending() {
+            self.drain();
+        } else {
+            self.beat();
+        }
         self.end_old_holds();
     }
 
@@ -213,39 +219,51 @@ impl Loop<'_> {
     /// [`Loop::settle`] with a chosen quiet time and limit. Tests use a limit
     /// of zero so the waiting line is the one case of #576.
     fn settle_bounded(&mut self, quiet: Duration, max: Duration) {
-        self.take_pending();
+        if !self.take_pending() {
+            // A kept line is not handled: no newer line comes before it.
+            self.beat();
+            self.end_old_holds();
+            return;
+        }
         self.settle_for(quiet, max);
         self.take_one_at_the_limit();
     }
 
     /// True when this round must start no session (#576). A hold still goes
     /// through [`Loop::paused`], so the status leaves `session` and the loop waits.
+    /// An ended monitor ends the loop: the status leaves `session` here.
     pub(super) fn session_start_stopped(&mut self) -> bool {
-        if let Some(why) = &self.monitor_ended {
-            self.log
-                .line(&format!("no session: the monitor ended ({why})"));
+        if let Some(why) = self.monitor_ended.clone() {
+            let why = format!("no session: the monitor ended ({why})");
+            self.log.line(&why);
+            let text = status::one_line("text", &why).unwrap_or_else(|_| "stopped".into());
+            self.set_status(serde_json::json!({"state": "stopped", "text": text}));
             return true;
         }
         self.paused()
     }
 
-    fn save_holds(&self) {
-        if let Err(err) = self.holds.write(&self.holds_file()) {
+    fn save_holds(&self) -> bool {
+        let written = self.holds.write(&self.holds_file());
+        if let Err(err) = &written {
             self.log.line(&format!("cannot keep the holds: {err}"));
         }
+        written.is_ok()
     }
 
-    fn on_line(&mut self, text: &str) {
+    /// Handle one message line. False when a write of the holds file or the
+    /// inbox file failed (#576: a kept line then stays on the disk).
+    fn on_line(&mut self, text: &str) -> bool {
         // `ack <seq> by <agent>`: the monitor form of an acknowledgement.
         if text.starts_with("ack ") {
-            return;
+            return true;
         }
         let Ok(value) = serde_json::from_str::<Value>(text) else {
             self.log.line("monitor: a line that is not JSON is ignored");
-            return;
+            return true;
         };
         let Some(msg) = holds::parse(&value, &self.me, now()) else {
-            return;
+            return true;
         };
         let mut table = std::mem::take(&mut self.holds);
         let effect = table.apply(&self.me, &msg, &|n| self.holds_lease(n), now());
@@ -255,30 +273,33 @@ impl Loop<'_> {
             Effect::Stop(label) => {
                 self.log
                     .line(&format!("{label} ({from}): no new round until it ends"));
-                self.save_holds();
+                self.save_holds()
             }
             Effect::Scoped(label) => {
                 self.log.line(&format!(
                     "{label} ({from}): no stop; the next session reads it"
                 ));
-                self.save_holds();
-                self.add_inbox(text);
+                self.save_holds() & self.add_inbox(text)
             }
             Effect::Ended(labels) => {
                 self.log
                     .line(&format!("{} ends {}", msg.word, labels.join(", ")));
-                self.save_holds();
+                self.save_holds()
             }
             Effect::Inbox => {
                 self.log.line(&format!("inbox: {from}"));
-                self.add_inbox(text);
+                self.add_inbox(text)
             }
             Effect::NotApplied(why) => {
                 self.log.line(&why);
-                self.add_inbox(text);
+                self.add_inbox(text)
             }
-            Effect::Ignore(why) if !why.is_empty() => self.log.line(&why),
-            Effect::Ignore(_) => {}
+            Effect::Ignore(why) => {
+                if !why.is_empty() {
+                    self.log.line(&why);
+                }
+                true
+            }
         }
     }
 
@@ -287,7 +308,7 @@ impl Loop<'_> {
         self.my_leases().iter().any(|key| key_names(key, n))
     }
 
-    fn add_inbox(&self, line: &str) {
+    fn add_inbox(&self, line: &str) -> bool {
         let path = self.layout.inbox().join(NEW_INBOX);
         let mut options = std::fs::OpenOptions::new();
         options.create(true).append(true);
@@ -298,10 +319,11 @@ impl Loop<'_> {
         let written = options
             .open(&path)
             .and_then(|mut file| writeln!(file, "{line}"));
-        if let Err(err) = written {
+        if let Err(err) = &written {
             self.log
                 .line(&format!("cannot write {}: {err}", path.display()));
         }
+        written.is_ok()
     }
 }
 

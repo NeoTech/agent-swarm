@@ -54,31 +54,60 @@ fn dry_apply(text: &str, me: &str) -> Option<(Effect, bool)> {
 }
 
 impl Loop<'_> {
+    /// The pause reason while a kept line is not handled (#576).
+    pub(in super::super) fn pending_pause(&self) -> Option<String> {
+        self.pending_stuck
+            .then(|| format!("a line in {PENDING_FILE} is not handled yet"))
+    }
+
     pub(super) fn pending_file(&self) -> std::path::PathBuf {
         self.layout.root.join(PENDING_FILE)
     }
 
-    /// Handle the line kept at the settle limit, then delete its file. A
-    /// restart between the two handles the line again: a hold is replaced,
-    /// not added, and a lost line is worse than a second inbox line.
-    pub(super) fn take_pending(&mut self) {
+    /// Handle the lines kept at the settle limit, then delete their file.
+    /// False while a kept line is not handled: the caller then takes no
+    /// newer line, so an old hold cannot come after a newer `GO`, and the
+    /// loop pauses ([`Loop::pending_stuck`]). A restart between the handling
+    /// and the deletion handles a line again: a hold is replaced, not
+    /// added, and a lost line is worse than a second inbox line.
+    pub(super) fn take_pending(&mut self) -> bool {
+        self.pending_stuck = !self.handle_pending();
+        !self.pending_stuck
+    }
+
+    fn handle_pending(&mut self) -> bool {
         let path = self.pending_file();
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return true,
             Err(err) => {
                 self.log
                     .line(&format!("cannot read {}: {err}", path.display()));
-                return;
+                return false;
             }
         };
+        // Review of PR #580: a line whose hold or inbox write failed stays
+        // in the file for the next pump.
+        let mut left = String::new();
         for line in text.lines().filter(|l| !l.is_empty()) {
-            self.on_line(line);
+            if !self.on_line(line) {
+                left.push_str(line);
+                left.push('\n');
+            }
         }
-        if let Err(err) = std::fs::remove_file(&path) {
+        let done = if left.is_empty() {
+            std::fs::remove_file(&path)
+        } else {
+            // A new file, then a rename: a crash keeps the old file whole.
+            let new = path.with_extension("jsonl.new");
+            std::fs::write(&new, &left).and_then(|()| std::fs::rename(&new, &path))
+        };
+        if let Err(err) = done {
             self.log
-                .line(&format!("cannot delete {}: {err}", path.display()));
+                .line(&format!("cannot update {}: {err}", path.display()));
+            return false;
         }
+        left.is_empty()
     }
 
     /// One event that already waits. It is handled now, so a stopping hold
@@ -87,6 +116,9 @@ impl Loop<'_> {
     /// because the monitor can move its cursor past it when the loop took it.
     /// The next pump handles it.
     pub(super) fn take_one_at_the_limit(&mut self) {
+        if self.pending_stuck {
+            return;
+        }
         let Ok(event) = self.events.try_recv() else {
             return;
         };

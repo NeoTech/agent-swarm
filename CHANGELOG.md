@@ -19,8 +19,10 @@
 - `coor agent run`: a `HOLD all`, a `FREEZE` or an ended monitor that waits
   when the five-second settle limit ends stops the session start. A broadcast
   `HOLD #N` at the limit is kept in `pending.jsonl` of the agent folder until
-  the next pump, also over a restart. The fast-failure clock starts when the
-  tool starts, not before the prompt read (#576).
+  the next pump, also over a restart. A kept line whose write fails stays in
+  the file, and the loop pauses until it is handled. An ended monitor at the
+  session start sets the status to `stopped`. The fast-failure clock starts
+  when the tool starts, not before the prompt read (#576).
 
 ## 0.1.20 (2026-12-22)
 

@@ -53,6 +53,8 @@ pub struct Loop<'a> {
     pub agent_env: AgentEnv,
     pub tool: Tool,
     pub monitor_ended: Option<String>,
+    /// #576: a line kept at the settle limit is not handled; the loop pauses.
+    pub pending_stuck: bool,
     /// The pause reason that the log and the status show now.
     pub shown_pause: Option<String>,
     pub shown_cap: bool,
@@ -170,6 +172,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         agent_env,
         tool,
         monitor_ended: None,
+        pending_stuck: false,
         shown_pause: None,
         shown_cap: false,
         shown_env_error: false,
@@ -248,7 +251,8 @@ impl Loop<'_> {
         if let Some(why) = self.layout.file_pause() {
             return Some(why);
         }
-        self.holds.stopping().map(|hold| hold.label())
+        self.pending_pause()
+            .or_else(|| self.holds.stopping().map(|hold| hold.label()))
     }
 
     /// True while the loop must start no round. A change is logged and

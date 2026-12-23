@@ -26,9 +26,13 @@ fn no_env(_key: &str) -> Option<String> {
 }
 
 fn line(to: &str, body: &str) -> Event {
+    line_seq(1, to, body)
+}
+
+fn line_seq(seq: u64, to: &str, body: &str) -> Event {
     Event::Line(
         json!({
-            "seq": 1,
+            "seq": seq,
             "from": "lead",
             "to": to,
             "kind": "msg",
@@ -50,18 +54,26 @@ impl Drop for Harness {
 }
 
 fn harness(name: &str) -> (Harness, mpsc::SyncSender<Event>) {
+    harness_at(name, "http://127.0.0.1:9")
+}
+
+fn harness_at(name: &str, broker: &str) -> (Harness, mpsc::SyncSender<Event>) {
     let root = std::env::temp_dir().join(format!("coor-576-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join(ME).join("inbox.d")).unwrap();
-    let (agent, tx) = open(&root);
+    let (agent, tx) = open_at(&root, broker);
     (Harness { root, agent }, tx)
 }
 
 /// A new loop on the agent folder of `root`: a restart of the process.
 fn open(root: &std::path::Path) -> (Loop<'static>, mpsc::SyncSender<Event>) {
+    open_at(root, "http://127.0.0.1:9")
+}
+
+fn open_at(root: &std::path::Path, broker: &str) -> (Loop<'static>, mpsc::SyncSender<Event>) {
     let layout = Layout::new(root, ME).unwrap();
     let token = Token::new("coor_live_0123456789abcdef0123456789abcdef").unwrap();
-    let endpoint = Endpoint::parse("http://127.0.0.1:9").unwrap();
+    let endpoint = Endpoint::parse(broker).unwrap();
     let channel = Channel::parse("NeoTech/agent-swarm").unwrap();
     let client = Client::new(&endpoint, &channel, &token);
     let log = Log::new(&layout.root, token);
@@ -77,6 +89,7 @@ fn open(root: &std::path::Path) -> (Loop<'static>, mpsc::SyncSender<Event>) {
         agent_env: AgentEnv::default(),
         tool: Tool::Grok,
         monitor_ended: None,
+        pending_stuck: false,
         shown_pause: None,
         shown_cap: false,
         shown_env_error: false,
@@ -201,4 +214,112 @@ fn an_ended_monitor_stops_the_start_before_the_inbox_moves() {
         settle < stop && stop < inbox,
         "settle {settle} stop {stop} inbox {inbox}"
     );
+}
+
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// Keep a broadcast HOLD on an issue at the limit, in the pending file.
+fn keep_a_hold(h: &mut Harness, tx: &mpsc::SyncSender<Event>) -> std::path::PathBuf {
+    tx.send(line("all", "HOLD #123")).unwrap();
+    h.agent
+        .settle_bounded(Duration::from_millis(250), Duration::ZERO);
+    let pending = h.agent.layout.root.join(PENDING_FILE);
+    assert!(pending.exists());
+    pending
+}
+
+/// Review 2 of PR #580, finding 1: the inbox write of a kept hold fails.
+/// The line stays in the pending file, and the loop pauses until a pump
+/// can write it.
+#[test]
+fn a_kept_hold_stays_on_the_disk_when_its_inbox_write_fails() {
+    let (mut h, tx) = harness("inbox-fails");
+    let pending = keep_a_hold(&mut h, &tx);
+    let inbox_dir = h.agent.layout.inbox();
+    set_mode(&inbox_dir, 0o500);
+    h.agent.pump();
+    set_mode(&inbox_dir, 0o700);
+    let kept = std::fs::read_to_string(&pending).unwrap_or_default();
+    assert!(kept.contains("HOLD #123"), "the line is lost: {kept:?}");
+    assert!(h.agent.pending_stuck);
+    assert!(h.agent.pause_reason().is_some(), "the loop must pause");
+
+    h.agent.pump();
+    assert!(!pending.exists());
+    assert!(!h.agent.pending_stuck);
+    assert!(h.agent.pause_reason().is_none());
+    let text = std::fs::read_to_string(inbox_dir.join(NEW_INBOX)).unwrap();
+    assert!(text.contains("HOLD #123"), "{text}");
+}
+
+/// Review 2 of PR #580, finding 2: a kept hold that cannot be read is not
+/// passed by a newer GO of the same sender. The GO waits in the monitor
+/// and ends the hold after it.
+#[test]
+fn a_kept_hold_that_cannot_be_read_does_not_come_after_a_newer_go() {
+    let (mut h, tx) = harness("unreadable");
+    let pending = keep_a_hold(&mut h, &tx);
+    set_mode(&pending, 0o000);
+    tx.send(line_seq(2, "all", "GO")).unwrap();
+    h.agent.pump();
+    set_mode(&pending, 0o600);
+    assert!(h.agent.pending_stuck);
+    assert!(h.agent.holds.list.is_empty());
+
+    h.agent.pump();
+    assert!(!pending.exists());
+    assert!(
+        h.agent.holds.list.is_empty(),
+        "the old hold came after the GO: {:?}",
+        h.agent.holds.list
+    );
+}
+
+/// A mock broker that answers one request; the thread gives the request.
+fn one_status_answer() -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let thread = std::thread::spawn(move || {
+        let mut stream = crate::test_accept::accept_within_limit(&listener);
+        let mut request = Vec::new();
+        let mut byte = [0];
+        while !request.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        let head = String::from_utf8(request).unwrap();
+        let length = head
+            .lines()
+            .find_map(|l| {
+                let (name, value) = l.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())?
+            })
+            .unwrap_or(0);
+        let mut body = vec![0; length];
+        stream.read_exact(&mut body).unwrap();
+        let answer = "{}";
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).unwrap();
+        format!("{}\n{}", head, String::from_utf8(body).unwrap())
+    });
+    (base, thread)
+}
+
+/// Review 2 of PR #580, finding 3: the round set the `session` status,
+/// then the monitor ended. The loop ends, so the status must leave
+/// `session` before the round returns.
+#[test]
+fn an_ended_monitor_at_the_start_sets_the_status_to_stopped() {
+    let (broker, server) = one_status_answer();
+    let (mut h, _tx) = harness_at("ended-status", &broker);
+    h.agent.monitor_ended = Some("cursor error".into());
+    assert!(h.agent.session_start_stopped());
+    let request = server.join().unwrap();
+    assert!(request.starts_with("POST "), "{request}");
+    assert!(request.contains("\"state\":\"stopped\""), "{request}");
+    assert!(request.contains("the monitor ended"), "{request}");
 }

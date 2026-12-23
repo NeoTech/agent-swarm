@@ -24,6 +24,14 @@ overrule each entry.
   between the handling of `pending.jsonl` and its deletion handles the line
   a second time: a hold is replaced, not added, and the inbox gets the line
   twice. A second inbox line is better than a lost hold.
+- **A kept line that fails** (review 2 of PR #580): a line of
+  `pending.jsonl` whose holds or inbox write fails stays in the file. While
+  a kept line is not handled (it cannot be read, written or deleted), the
+  pump takes no newer line from the monitor. So an old `HOLD #N` cannot come
+  after a newer `GO` of the same sender. The loop pauses with the reason
+  `a line in pending.jsonl is not handled yet`, so no session starts with
+  no listener. Each pump tries the file again; the pause ends when it is
+  handled.
 - **Why**: issue #576. A `HOLD all` can wait while a slow lease lookup of an
   earlier broadcast `HOLD #N` runs past the 5 s limit. Decision 561.2 leaves
   that line for the next pump, and the session starts. A line with no lookup
@@ -46,6 +54,10 @@ overrule each entry.
   `monitor_ended` is set. The check is before the inbox file moves.
 - **Why**: issue #576. `Drain::handle` records `Event::Ended`. `Loop::round`
   checked only `paused`. One session could start with no live monitor.
+- **Status**: the round already set the `session` status. The loop ends
+  after this round, so the check sets the status to `stopped` with the
+  reason (review 2 of PR #580). The broker does not show a session that
+  never started.
 - **Dropped**: end the process inside `settle`. The main loop already ends
   when `monitor_ended` is set. The round only has to start no session.
 
