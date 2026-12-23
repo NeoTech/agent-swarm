@@ -166,3 +166,30 @@ fn a_kept_order_that_the_monitor_sends_again_is_one_time_in_the_inbox() {
     let text = std::fs::read_to_string(again.layout.inbox().join(NEW_INBOX)).unwrap();
     assert_eq!(text.matches("ORDER review #5").count(), 1, "{text}");
 }
+
+/// Review 6 of PR #580: a full or read-only disk makes the inbox write and
+/// the write of the pending file fail together. The order stays in memory,
+/// the loop takes no newer line, and the next pump writes it first.
+#[test]
+fn an_order_whose_inbox_and_pending_writes_fail_is_not_lost() {
+    let (mut h, tx) = harness("both-fail");
+    let dir = h.agent.layout.inbox();
+    let root = h.agent.layout.root.clone();
+    let block = root.join(PENDING_FILE).with_extension("jsonl.new");
+    std::fs::create_dir(&block).unwrap();
+    set_mode(&dir, 0o500);
+    tx.send(line_seq(1, ME, "ORDER first")).unwrap();
+    h.agent.pump();
+    let stopped = h.agent.pause_reason().is_some();
+    set_mode(&dir, 0o700);
+    std::fs::remove_dir(&block).unwrap();
+    assert!(stopped, "the session must not start without the order");
+
+    tx.send(line_seq(2, ME, "ORDER second")).unwrap();
+    h.agent.pump();
+    h.agent.pump();
+    let text = inbox(&h);
+    let first: Vec<bool> = text.lines().map(|l| l.contains("ORDER first")).collect();
+    assert_eq!(first, [true, false], "{text}");
+    assert!(h.agent.pause_reason().is_none());
+}

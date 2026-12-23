@@ -22,6 +22,10 @@ pub struct Kept {
     /// The seq of each kept line that this process handled. A retry of the
     /// pending file and a replay of the monitor skip it (review 4 of PR #580).
     pub done: std::collections::HashSet<u64>,
+    /// The lines whose write to [`PENDING_FILE`] failed too (a full or a
+    /// read-only disk, review 6 of PR #580), oldest first. The next pump
+    /// handles them before the file and before a newer line.
+    pub queued: Vec<String>,
 }
 
 #[cfg(test)]
@@ -108,8 +112,22 @@ impl Loop<'_> {
     /// handling and the deletion handles a line again: a hold is replaced,
     /// not added, and a lost line is worse than a second inbox line.
     pub(super) fn take_pending(&mut self) -> bool {
-        self.kept.stuck = !self.handle_pending();
+        self.kept.stuck = !(self.handle_queued() && self.handle_pending());
         !self.kept.stuck
+    }
+
+    /// Handle the lines kept in memory only ([`Kept::queued`]), oldest
+    /// first. False while one of them is not handled: it and each line
+    /// after it stay. They are older than each line in [`PENDING_FILE`]:
+    /// the loop takes no line while a kept line is not handled.
+    fn handle_queued(&mut self) -> bool {
+        let queued = std::mem::take(&mut self.kept.queued);
+        let done = queued
+            .iter()
+            .position(|line| !self.handle_kept(line))
+            .unwrap_or(queued.len());
+        self.kept.queued = queued[done..].to_vec();
+        self.kept.queued.is_empty()
     }
 
     fn handle_pending(&mut self) -> bool {
@@ -205,12 +223,19 @@ impl Loop<'_> {
 
     /// Keep a line whose holds or inbox write failed: the monitor can move
     /// its cursor past it. The loop pauses and takes no newer line until a
-    /// pump handled this one.
+    /// pump handled this one. When [`PENDING_FILE`] cannot be written either,
+    /// the line stays in memory ([`Kept::queued`], review 6 of PR #580).
     pub(super) fn keep_failed(&mut self, text: &str) {
+        self.kept.stuck = true;
         if self.keep_pending(text) {
-            self.kept.stuck = true;
             self.log
                 .line("monitor: a line whose write failed waits for the next pump");
+        } else {
+            self.kept.queued.push(text.to_string());
+            self.log.line(
+                "monitor: a line whose write failed waits in memory for the next pump; \
+                 a restart before then loses it",
+            );
         }
     }
 

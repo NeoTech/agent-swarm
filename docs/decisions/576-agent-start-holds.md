@@ -37,7 +37,11 @@ overrule each entry.
   scoped hold goes to the inbox only after a good holds write, so a retry adds
   it one time. The retry writes the holds table first: a `GO` that ended a hold
   only in memory is then on the disk. When `pending.jsonl` cannot be written
-  either, the line is lost and the log says so.
+  either (a full or a read-only disk, review 6 of PR #580), the line stays in
+  memory, the loop still pauses and takes no newer line, and the next pump
+  handles it before each newer line. A restart before then loses that line,
+  and the log says so. Dropped: a line that is lost at once and a loop that
+  takes newer lines before it.
 - **A line handled one time** (review 4 of PR #580): the loop keeps the seq
   of each kept line that it handled in this process. When the update of
   `pending.jsonl` fails, the next pump does not handle that line again. When
