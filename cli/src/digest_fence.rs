@@ -142,7 +142,12 @@ fn track_items(items: &mut Vec<usize>, line: &str) {
 /// The fence at the start of a line, and the text after it. An opening
 /// fence can follow list marks (`- ~~~text`) or be in the list item whose
 /// content column is `item` (0 for none); a fence that ends a block cannot.
+/// A line with 4 columns of indent more than `item` is indented code or
+/// text, not an opening fence (CommonMark, "Fenced code blocks").
 fn fence(line: &str, opening: bool, item: usize) -> Option<(Open, &str)> {
+    if opening && columns(line) >= item + 4 {
+        return None;
+    }
     let (text, marks) = if opening {
         after_list_marks(line)
     } else {
@@ -257,6 +262,12 @@ mod tests {
             // review of PR #574).
             ("-\t~~~\n    x\n    ~~~\nb", vec!["b"]),
             ("1.\t~~~text\n    x\n    ~~~\nb", vec!["b"]),
+            // A fence with 4 columns of indent more than its list item is
+            // indented code (fifth review of PR #574).
+            ("    ~~~\nb", vec!["    ~~~", "b"]),
+            ("\t```\nb", vec!["\t```", "b"]),
+            ("- a\n\n      ~~~\n  b", vec!["- a", "", "      ~~~", "  b"]),
+            ("- a\n   ~~~\n  b", vec!["- a"]),
             // A list mark with no space after it is text.
             ("-```\nb", vec!["-```", "b"]),
             // Inline code is not a fence; a block with no end hides the rest.

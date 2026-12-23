@@ -23,6 +23,10 @@
   After the third review: a fence of a list item also ends with its item (a
   text line left of the item, a new item), and a list mark with 5 spaces
   after it (`-     head ...`) starts indented code.
+  After the fifth review: a fence with 4 columns of indent more than its
+  list item opens no block, a `Maintainer:` line in indented code is an
+  example, and the findings reader skips a quote after a list mark
+  (`1. > Findings: ...`).
 - A link change on the earlier lease of a stored `issue:<N>` and
   `file:pr/<N>` pair follows the same rule as a renewal: the earlier lease
   stays. `coor bridge github` prints the pull request link that the broker

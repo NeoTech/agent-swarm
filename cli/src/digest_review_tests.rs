@@ -149,6 +149,9 @@ fn a_maintainer_line_in_a_code_block_or_a_quote_is_not_his_word() {
         // of PR #574).
         format!("-\t~~~\n    {line}\n    ~~~"),
         format!("1.\t~~~text\n    {line}\n    ~~~"),
+        // An indented code block is an example (fifth review of PR #574).
+        format!("Example:\n\n    {line}"),
+        format!("\t{line}"),
     ] {
         assert_eq!(
             eval(pr(), &[note("NeoTech", &body, 1)]).word,
@@ -161,6 +164,14 @@ fn a_maintainer_line_in_a_code_block_or_a_quote_is_not_his_word() {
     // A list fence with no end ends with its list item: a newer hold after
     // the list is his word (third review of PR #574).
     let hold = format!("- ~~~text\n  example\n\nMaintainer: #5831 · {HEAD} · hold for the cut");
+    let notes = [note("NeoTech", &line, 1), note("NeoTech", &hold, 2)];
+    assert_eq!(
+        eval(pr(), &notes).word,
+        Word::ForHead("hold for the cut".into())
+    );
+    // A fence with 4 columns of indent is indented code: it opens no block,
+    // so the newer hold after it is his word (fifth review of PR #574).
+    let hold = format!("    ~~~\n\nMaintainer: #5831 · {HEAD} · hold for the cut");
     let notes = [note("NeoTech", &line, 1), note("NeoTech", &hold, 2)];
     assert_eq!(
         eval(pr(), &notes).word,

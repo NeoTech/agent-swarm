@@ -272,6 +272,10 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         "- ~~~\n  example\n- Verdict: FAIL",
         // A fence on a list continuation line (fourth review of PR #574).
         "- step\n  ~~~\n  example\n    ~~~\n\nVerdict: FAIL",
+        // A fence with 4 columns of indent is indented code, not a fence
+        // (fifth review of PR #574).
+        "\n    ~~~\n\nVerdict: FAIL",
+        "- step\n\n      ~~~\n\n  Verdict: FAIL",
     ] {
         let text = format!("{clean}\n{fail}");
         assert_eq!(audit_not_passed(&text), verdict, "{fail}");

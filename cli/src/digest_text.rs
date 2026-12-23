@@ -1,6 +1,6 @@
 //! The text markers that `coor digest` reads (NeoTech/agent-swarm#351): the `Agent:` line, the `<!-- pr-reviewer: <sha> -->` marker and the findings of NeoTech/Camcraft docs/process/review.md, the `Maintainer:` line of its AGENTS.md ("The maintainer's word"), and the word test of "A safety PR is read from the diff".
 
-use crate::digest_fence::{after_marks, unfenced};
+use crate::digest_fence::{after_marks, indented_code, unfenced};
 
 /// Test 2 of the safety rule: a word in a changed line, a file name or a
 /// hunk header (a line that starts with `+`, `-` or `@@`), in any case.
@@ -85,14 +85,15 @@ impl Findings {
 }
 
 /// The lines of the review's own text: not in a fenced code block and not
-/// in a `>` quote. A quote of an earlier review is not this review's word.
-/// Each line is given without its leading list, quote and emphasis marks
-/// and without a number list mark (`1.`, `2)`).
+/// in a `>` quote, also a quote in a list item (`1. > `). A quote of an
+/// earlier review is not this review's word. Each line is given without its
+/// leading list, quote and emphasis marks and without a number list mark
+/// (`1.`, `2)`).
 fn own_lines(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     for line in unfenced(text) {
         let line = line.trim();
-        if line.starts_with('>') {
+        if after_marks(line, &['-', '*', '_', '#', ' ', '\t']).starts_with('>') {
             continue;
         }
         // Nested and alternating marks too (`+ 1. `, `1. + **`).
@@ -307,10 +308,12 @@ pub struct MaintainerLine {
 
 /// The `Maintainer:` lines of a text for this PR, in the order of the text.
 /// A line in a fenced code block or in a `>` quote is an example or a quote:
-/// it is not his word.
+/// it is not his word. In doubt, a line that can be an indented code block
+/// ([`indented_code`]) is an example too, as in the rider readers.
 pub fn maintainer_lines(text: &str, pr: u64) -> Vec<MaintainerLine> {
     unfenced(text)
         .into_iter()
+        .filter(|line| !indented_code(line))
         .filter_map(|line| maintainer_line(line, pr))
         .collect()
 }

@@ -77,6 +77,13 @@ Issue: #572. It continues `535-digest-riders.md`.
 - **Indented code in a list item.** A list mark with 5 columns or more
   after it (`-     head ...`) starts an indented code block (CommonMark,
   "List items"). Its head is not the head of the record.
+- **Indented fences and `Maintainer:` lines (fifth review).** A line with 4
+  columns of indent more than its list item (0 for none) is indented code
+  or text, so it opens no fenced block (CommonMark, "Fenced code blocks").
+  A `Maintainer:` line that can be indented code is an example, as in the
+  rider readers. In doubt, this drops also a hold line with 4 columns of
+  indent; such a line shows as code on GitHub, so it is not a usual hold.
+  The findings reader skips a quote after list marks (`1. > Findings`).
 
 Dropped: a short id on a different line of the same table or paragraph does
 not stop the record. Such rows often name the base of a trial merge.
