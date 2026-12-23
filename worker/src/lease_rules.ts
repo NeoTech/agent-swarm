@@ -14,7 +14,10 @@ const FILE_PREFIX = "file:";
 export const COORDINATOR_KEY = "coordinator:main";
 /** The largest pull request number: 10 digits, as an issue number. */
 const MAX_PR = 9_999_999_999;
-const TAKE_FIELDS = new Set(["key", "kind", "modules", "pr", "branch"]);
+const TAKE_FIELDS = new Set(["key", "kind", "modules", "pr", "branch", "start_within_s", "started"]);
+/** The start limit of a PR take (NeoTech/agent-swarm#589): 1 minute to 1 hour. */
+export const MIN_START_S = 60;
+export const MAX_START_S = 3600;
 
 export type KeyFamily = "issue" | "review" | "file" | "coordinator";
 
@@ -38,6 +41,39 @@ export interface TakeInput {
   pr: number | null;
   /** Only an issue lease has a linked branch (NeoTech/agent-swarm#188), or null. */
   branch: string | null;
+  /** A new `file:pr/<N>` lease ends after this many milliseconds unless its holder confirms the start (#589), or null. */
+  startWithinMs?: number | null;
+  /** True: the holder confirms the start of its `file:pr/<N>` lease (#589). */
+  started?: boolean;
+}
+
+/** Validate the start fields of #589: only on a `file:pr/<N>` key, and not both. */
+function parseStart(
+  input: Record<string, unknown>,
+  key: string,
+): Result<{ startWithinMs: number | null; started: boolean }> {
+  const within = input["start_within_s"];
+  const started = input["started"];
+  if (within === undefined && started === undefined)
+    return { ok: true, value: { startWithinMs: null, started: false } };
+  if (filePrNumber(key) === null)
+    return refuse(400, "bad_request", 'only a "file:pr/<N>" lease has "start_within_s" and "started"');
+  if (within !== undefined && started !== undefined)
+    return refuse(400, "bad_request", 'a take has "start_within_s" or "started", not both');
+  if (started !== undefined && started !== true) return refuse(400, "bad_request", 'the field "started" must be true');
+  if (
+    within !== undefined &&
+    (typeof within !== "number" || !Number.isSafeInteger(within) || within < MIN_START_S || within > MAX_START_S)
+  )
+    return refuse(
+      400,
+      "bad_request",
+      `the field "start_within_s" must be a whole number from ${MIN_START_S} to ${MAX_START_S}`,
+    );
+  return {
+    ok: true,
+    value: { startWithinMs: typeof within === "number" ? within * 1000 : null, started: started === true },
+  };
 }
 
 /** True for a pull request number of the protocol: a whole number from 1 to 10 digits. */
@@ -155,6 +191,8 @@ export function parseTakeBody(text: string): Result<TakeInput> {
   }
   const modules = parseModules(input["modules"]);
   if (!modules.ok) return modules;
+  const start = parseStart(input, key);
+  if (!start.ok) return start;
   if (family !== "issue" && modules.value.length > 0) {
     return refuse(400, "bad_request", "only an issue lease has modules");
   }
@@ -192,6 +230,8 @@ export function parseTakeBody(text: string): Result<TakeInput> {
       modules: modules.value,
       pr: isPrNumber(pr) ? pr : null,
       branch: typeof branch === "string" ? branch : null,
+      ...(start.value.startWithinMs === null ? {} : { startWithinMs: start.value.startWithinMs }),
+      ...(start.value.started ? { started: true } : {}),
     },
   };
 }

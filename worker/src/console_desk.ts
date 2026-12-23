@@ -7,6 +7,7 @@ import { PreflightDesk } from "./preflight.js";
 import { HostDesk } from "./host_snapshot.js";
 import { Aliases } from "./aliases.js";
 import { EXACT_RELEASE } from "./lease_release.js";
+import { START_TAKE } from "./lease_start_route.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import type { Metrics } from "./metrics.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
@@ -23,7 +24,13 @@ import { WebSendRate } from "./web_send_rate.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
 /** The activity event of a lease route; a heartbeat updates Last seen only (docs/console.md). */
 export const leaseEvent = (path: string): string | undefined =>
-  path === "/lease/heartbeat" ? undefined : path === EXACT_RELEASE ? "lease/release" : path.slice(1);
+  path === "/lease/heartbeat"
+    ? undefined
+    : path === EXACT_RELEASE
+      ? "lease/release"
+      : path === START_TAKE
+        ? "lease/take"
+        : path.slice(1);
 
 export class ConsoleDesk {
   readonly versions: ClientVersions;

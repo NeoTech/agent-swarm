@@ -477,8 +477,9 @@ does not change GitHub claims.
 **Take.** `POST .../leases` with
 `{"key": "issue:1422", "kind": "work", "modules": ["crates/post"]}`.
 
-- The fields are `key`, `kind`, `modules`, `pr` and `branch`. The broker
-  refuses each other field. A client cannot send a time, a holder or a `lease_id`: the
+- The fields are `key`, `kind`, `modules`, `pr`, `branch`,
+  `start_within_s` and `started` (the last two: see **Start limit**). The
+  broker refuses each other field. A client cannot send a time, a holder or a `lease_id`: the
   token gives the holder and the broker clock gives the times.
 - If no live lease holds the key, the broker makes a lease. It answers
   `201` with the lease object and writes a `lease` message with `op: "take"`.
@@ -508,6 +509,36 @@ does not change GitHub claims.
 - An agent can hold at most the `leases` limit of its token (section 13).
   A take of one more key gets `409`, code `lease_limit`. A renewal of a held
   key is not a new lease.
+
+**Start limit** (`NeoTech/agent-swarm#589`, broker feature `take-start`).
+Only a `file:pr/<N>` take has these fields. Each other key gets `400`,
+`bad_request`. A take has one of the two fields, not both.
+
+- `start_within_s` (a whole number from 60 to 3600) on a take of a free key
+  sets the start limit: broker time of the take + that many seconds. The
+  lease object has `start_limit` (ISO time). The heartbeat and a renewal by
+  the holder never move `expires_at` past it, so the lease ends at the start
+  limit unless the holder confirms it. On a key that the caller holds, the
+  field changes nothing: a second take does not move the limit, and a
+  confirmed lease gets no new limit.
+- `started: true` on a key that the caller holds confirms the start. The
+  broker removes the start limit, renews the lease (answer `200`, no
+  `start_limit`) and writes a `lease` message with `op: "take"` and the
+  text `<agent> started <key>`. A second confirmation, or a confirmation of
+  a lease with no limit, is a plain renewal.
+- A confirmation never takes a key. If no live lease holds the key (the
+  limit came, or the lease was released), the answer is `404`, code
+  `not_found`: the agent must not start, and it takes the PR again or picks
+  a different one. If a different agent holds the key, the answer is `409`,
+  code `lease_held`.
+- A take with no field (an older client) has no start limit and keeps the
+  rules of section 8. An outage marker does not move the start limit, as it
+  does not move the review limit. A backup keeps it (`start_ms`).
+- The take message of a lease with a limit ends with
+  `, to start by <ISO time>`.
+- During a deployment the channel can run an older version that does not
+  know the fields. Then the broker takes nothing and answers `503`,
+  `unavailable`: the client sends the take again.
 
 **Modules.** `modules` is a declaration: at most 32 paths, each in the
 normal form of `<path>` above. Only an `issue:` lease has modules.
@@ -708,6 +739,8 @@ transaction.
   with the leases of the caller. On the WebSocket the frame also has
   `"op": "heartbeat"`. A lease that is not in the list is not held: the
   agent must stop its work on that key or take the key again.
+- A heartbeat never moves `expires_at` past the `start_limit` of a take
+  that its holder has not confirmed (section 7, **Start limit**).
 - A lease with no heartbeat for 15 minutes expires. Only the broker clock
   sets and compares the times. A client clock is never used, and no request
   has a time field.
@@ -864,6 +897,7 @@ lists the optional features of the broker in `features`:
 | `recovery` | the `backup` and `recovery` routes | Recovery and backup operations |
 | `remote-update` | the `update` order with the broker `authority` stamp | 4 |
 | `runners` | `POST .../runners` | 31 |
+| `take-start` | `POST .../leases` with `start_within_s` or `started` | 7 |
 | `workflow` | `POST .../queue` | 20 |
 
 ## 13. Tokens, roles and limits

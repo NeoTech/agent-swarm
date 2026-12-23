@@ -54,6 +54,7 @@ const ACTIONS: Record<string, Action> = {
   "/model/record": "preflight",
   "/stream": "stream",
   "/lease/take": "lease",
+  "/lease/take/start": "lease", // #589: a take with a start field; an older object does not know the route
   "/lease/next": "lease",
   // The build slots of #389 are leases of the caller; the list is a lease list.
   "/lease/build": "lease",

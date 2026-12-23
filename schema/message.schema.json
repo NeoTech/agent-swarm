@@ -75,6 +75,7 @@
         "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
         "taken_at": { "type": "string", "format": "date-time" },
         "hard_limit": { "type": ["string", "null"], "format": "date-time" },
+        "start_limit": { "type": "string", "format": "date-time" },
         "expires_at": { "type": "string", "format": "date-time" },
         "overlap": { "type": "array", "items": { "type": "string" } }
       }

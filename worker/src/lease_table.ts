@@ -6,62 +6,12 @@ import type { LogStorage } from "./log.js";
 import { filePrNumber, issueNumber, overlappingModules } from "./lease_rules.js";
 import type { Force, ReleaseOutcome } from "./lease_row.js";
 import { LEASE_COLUMNS, type LeaseRow, createLeaseTable, toLease, whole, wholeOrNull } from "./lease_row.js";
-import { BUILD_LIMIT_MS, type LeaseKind, MAX_LEASES } from "./protocol.js";
+import { BUILD_LIMIT_MS, MAX_LEASES } from "./protocol.js";
+
+import type { LeaseTimes, NextOutcome, NextRequest, TakeOutcome, TakeRequest } from "./lease_types.js";
 
 export type { LeaseRow } from "./lease_row.js";
-
-export interface LeaseTimes {
-  /** A lease lives this long after its take or its last heartbeat. */
-  ttlMs: number;
-  /** The review lock lives at most this long after its take. */
-  reviewLimitMs: number;
-  /** A build slot lease lives at most this long after its take, whatever the heartbeats (NeoTech/agent-swarm#409). Absent: `BUILD_LIMIT_MS`. */
-  buildLimitMs?: number;
-}
-
-export interface TakeRequest {
-  key: string;
-  kind: LeaseKind;
-  holder: string;
-  modules: string[];
-  /** The review lock: its pull request. An issue or file lease: the linked pull request, or null for "no change". */
-  pr: number | null;
-  /** An issue lease: the linked branch, or null for "no change" (NeoTech/agent-swarm#188). Absent from an older caller. */
-  branch?: string | null;
-  /** True: a renewal sets `pr` and `branch` as given, so null clears the link (the GitHub bridge, NeoTech/agent-swarm#202). */
-  exactLink?: boolean;
-}
-
-/** Each answer lists the leases that the call found expired and deleted. */
-export type TakeOutcome = { expired: LeaseRow[] } & (
-  | { status: "taken"; lease: LeaseRow; overlap: LeaseRow[] }
-  | { status: "renewed"; lease: LeaseRow }
-  /** The holder renewed its issue or file lease and set a new branch or pull request link. */
-  | { status: "linked"; lease: LeaseRow }
-  /** A different agent holds the key. */
-  | { status: "held"; lease: LeaseRow }
-  /** The caller holds the key with a different kind, pull request or module list. */
-  | { status: "differs"; lease: LeaseRow }
-  | { status: "full" }
-);
-
-/** One dispatcher request: the candidates in pick order (worker/src/next_rules.ts). */
-export interface NextRequest {
-  holder: string;
-  candidates: readonly { issue: number; lane: string }[];
-  limits: Readonly<Record<string, number>>;
-  used: Readonly<Record<string, number>>;
-  nonce: string;
-}
-
-export type NextOutcome = { expired: LeaseRow[] } & (
-  | { status: "taken"; lease: LeaseRow }
-  /** A request with this retry key already gave this lease to the caller. */
-  | { status: "repeat"; lease: LeaseRow }
-  /** No candidate is free: the issue numbers that have a lease, and those whose lane is full. */
-  | { status: "none"; leased: number[]; laneFull: number[] }
-  | { status: "full" }
-);
+export type { LeaseTimes, NextOutcome, NextRequest, TakeOutcome, TakeRequest } from "./lease_types.js";
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
@@ -91,10 +41,10 @@ export class LeaseTable {
       .map(toLease);
   }
 
-  /** The new expiry of a renewed lease: never earlier than the old one, never later than the hard limit. */
+  /** The new expiry of a renewed lease: never earlier than the old one, never later than the hard limit or the start limit (#589). */
   private renewed(lease: LeaseRow, now: number): number {
-    const next = Math.max(lease.expires_ms, now + this.times.ttlMs);
-    return lease.hard_ms === null ? next : Math.min(next, lease.hard_ms);
+    const limits = [lease.hard_ms, lease.start_ms].filter((limit) => limit !== null);
+    return Math.min(Math.max(lease.expires_ms, now + this.times.ttlMs), ...limits);
   }
 
   /** The hard end of a new lease: the review lock and a build slot have one, no other lease has. */
@@ -141,6 +91,7 @@ export class LeaseTable {
       const sql = this.storage.sql;
       const expired = this.expire(now);
       const held = this.rows("SELECT * FROM leases WHERE key = ?", request.key)[0];
+      if (held === undefined && request.started === true) return { expired, status: "not_found" };
       if (held !== undefined) {
         if (held.holder !== request.holder) {
           this.metrics.count("lease.refused", now);
@@ -161,17 +112,21 @@ export class LeaseTable {
           this.metrics.count("lease.refused", now);
           return { expired, status: "held", lease: conflict };
         }
-        const lease = { ...held, branch, pr, expires_ms: this.renewed(held, now) };
+        // The confirmation of #589 ends the start limit. A second take with a start limit does not move it.
+        const started = request.started === true && held.start_ms !== null;
+        const kept = started ? { ...held, start_ms: null } : held;
+        const lease = { ...kept, branch, pr, expires_ms: this.renewed(kept, now) };
         const linked = branch !== held.branch || pr !== held.pr;
         sql.exec(
-          "UPDATE leases SET expires_ms = ?, branch = ?, pr = ? WHERE key = ?",
+          "UPDATE leases SET expires_ms = ?, branch = ?, pr = ?, start_ms = ? WHERE key = ?",
           lease.expires_ms,
           lease.branch,
           lease.pr,
+          lease.start_ms,
           lease.key,
         );
         this.metrics.count("lease.renew", now);
-        return { expired, status: linked ? "linked" : "renewed", lease };
+        return { expired, status: started ? "started" : linked ? "linked" : "renewed", lease };
       }
       const { pr, conflict } = this.link(request, request.pr);
       if (conflict !== undefined) {
@@ -181,6 +136,7 @@ export class LeaseTable {
       const count = sql.exec("SELECT COUNT(*) AS n FROM leases").toArray()[0];
       if (count === undefined || whole(count, "n") >= MAX_LEASES) return { expired, status: "full" };
       const hard = this.hardLimit(request.key, now);
+      const start = request.startWithinMs == null ? null : now + request.startWithinMs;
       const lease: LeaseRow = {
         key: request.key,
         kind: request.kind,
@@ -190,10 +146,11 @@ export class LeaseTable {
         pr,
         branch: request.branch ?? null,
         taken_ms: now,
-        expires_ms: hard === null ? now + this.times.ttlMs : Math.min(now + this.times.ttlMs, hard),
+        expires_ms: Math.min(now + this.times.ttlMs, ...[hard, start].filter((limit) => limit !== null)),
         hard_ms: hard,
         lane: null,
         pick: null,
+        start_ms: start,
       };
       // The module warning is between issue leases of different agents.
       const overlap =
@@ -276,6 +233,7 @@ export class LeaseTable {
       lease.lane,
       lease.pick,
       lease.branch,
+      lease.start_ms,
     );
   }
 
@@ -333,6 +291,7 @@ export class LeaseTable {
           hard_ms: null,
           lane: candidate.lane,
           pick: request.nonce,
+          start_ms: null,
         };
         this.insert(lease);
         this.metrics.count("lease.take", now);

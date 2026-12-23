@@ -9,12 +9,17 @@ import type { HostDesk } from "./host_snapshot.js";
 import { internalLease } from "./commands.js";
 import type { DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { EXACT_RELEASE } from "./lease_release.js";
+import { START_TAKE, hasStart } from "./lease_start_route.js";
 import type { MessageLog } from "./log.js";
 import { parseNextBody } from "./next_rules.js";
 import { errorResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
 import { leaseListBody, queueTick } from "./workflow_service.js";
+
+/** True for a route that can make a new lease of a task: a take or a dispatcher pick. */
+export const takesLease = (path: string): boolean =>
+  path === "/lease/take" || path === START_TAKE || path === "/lease/next";
 
 /** The parts of a channel that a lease route uses. */
 export interface LeaseParts {
@@ -74,7 +79,12 @@ export function leaseAnswer(
     // The holder is the agent of the token. The lease limit of the token applies as for a take.
     if (input.ok) answer = desk.next(command.channel, caller.agent, input.value, now, left());
     else console.error("coor: the Worker sent a bad dispatcher command");
-  } else if (path === "/lease/take" && command.take !== null) {
+  } else if (
+    (path === "/lease/take" || path === START_TAKE) &&
+    command.take !== null &&
+    // Only the route of #589 has a start field, and it always has one (lease_start_route.ts).
+    (path === START_TAKE) === hasStart(command.take)
+  ) {
     // The holder is the agent of the token. The token sets how many leases it can hold.
     if (command.take.key === "review" && workflow.hasReviews(now))
       return errorResponse(409, "lease_held", "review queue entries exist: use coor queue");

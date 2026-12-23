@@ -12,7 +12,7 @@ import { parseSlotKey } from "./build_rules.js";
 import { githubLogin } from "./github_login.js";
 import { parseChannelName } from "./channel.js";
 import type { LogStorage, MessageLog } from "./log.js";
-import { keyFamily, parseTakeBody } from "./lease_rules.js";
+import { MAX_START_S, filePrNumber, keyFamily, parseTakeBody } from "./lease_rules.js";
 import { BUILD_LIMIT_MS, MAX_LEASES, RETENTION_MS } from "./protocol.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { isAgentId, isSenderId, isWellFormed, parseSendBody } from "./validate.js";
@@ -37,8 +37,8 @@ const LEASE = [
   "lane",
   "pick",
 ];
-/** A lease column that a snapshot has only when it is set: a snapshot of an older broker has no branch (NeoTech/agent-swarm#188). */
-const LEASE_OPTIONAL = ["branch"];
+/** Lease columns that a snapshot has only when set: an older broker has no branch (#188) and no start limit (#589). */
+const LEASE_OPTIONAL = ["branch", "start_ms"];
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
 
 /** Format 2 adds `workflow`, the queue state (NeoTech/agent-swarm#214). Restore still takes a format 1 snapshot. */
@@ -220,13 +220,15 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       // Lease events from #82 also carry the take time and the hard limit.
       if (lease["taken_at"] !== undefined) fields.push("taken_at");
       if (lease["hard_limit"] !== undefined) fields.push("hard_limit");
+      if (lease["start_limit"] !== undefined) fields.push("start_limit"); // #589
       exact(lease, fields);
       const time = (field: unknown): boolean => Number.isFinite(Date.parse(text(field)));
       if (
         !/^[A-Za-z0-9_-]{1,100}$/.test(text(lease["lease_id"])) ||
         !time(lease["expires_at"]) ||
         (lease["taken_at"] !== undefined && !time(lease["taken_at"])) ||
-        (lease["hard_limit"] !== undefined && lease["hard_limit"] !== null && !time(lease["hard_limit"]))
+        (lease["hard_limit"] !== undefined && lease["hard_limit"] !== null && !time(lease["hard_limit"])) ||
+        (lease["start_limit"] !== undefined && !time(lease["start_limit"]))
       )
         return bad();
       const overlap = lease["overlap"];
@@ -280,6 +282,9 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       const hard = whole(row["hard_ms"]);
       if (hard > taken + BUILD_LIMIT_MS || expires > hard) return bad();
     } else if (row["hard_ms"] !== null) return bad();
+    // The start limit of #589: only on a PR take, and the lease ends at it or before.
+    const start = row["start_ms"] === undefined || row["start_ms"] === null ? null : whole(row["start_ms"]);
+    if (start !== null && (filePrNumber(key) === null || expires > start || start > taken + MAX_START_S * 1000)) bad();
     if (row["pick"] !== null && !/^[A-Za-z0-9_-]{8,64}$/.test(text(row["pick"]))) return bad();
     if (row["lane"] !== null && !/^[a-z][a-z0-9_-]{0,63}$/.test(text(row["lane"]))) return bad();
   }

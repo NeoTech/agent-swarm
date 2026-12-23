@@ -4,17 +4,10 @@ import type { LogStorage, MessageLog } from "./log.js";
 import { COORDINATOR_KEY, type TakeInput } from "./lease_rules.js";
 import type { AuditLog } from "./audit.js";
 import { LeaseCycles } from "./lease_churn.js";
+import { info, linkNote, linkText, names, refusal } from "./lease_text.js";
 import { type LeaseRow, LeaseTable, type LeaseTimes } from "./lease_table.js";
 import type { NextInput } from "./next_rules.js";
-import {
-  BROKER_AGENT,
-  type Envelope,
-  type ErrorBody,
-  type LeaseInfo,
-  type LeaseOp,
-  MAX_LEASES,
-  OVERLAP_EVENT,
-} from "./protocol.js";
+import { BROKER_AGENT, type Envelope, type LeaseInfo, MAX_LEASES, OVERLAP_EVENT } from "./protocol.js";
 
 /** The HTTP answer of a lease call, and the new messages that the channel must send to its readers. */
 export interface DeskAnswer {
@@ -32,48 +25,6 @@ export function randomLeaseId(): string {
   let id = "";
   for (const byte of bytes) id += LEASE_ID_CHARS[byte & 63];
   return id;
-}
-
-function info(lease: LeaseRow, op: LeaseOp, overlap: string[] = []): LeaseInfo {
-  const result: LeaseInfo = {
-    op,
-    key: lease.key,
-    kind: lease.kind,
-    holder: lease.holder,
-    lease_id: lease.lease_id,
-    modules: lease.modules,
-    expires_at: new Date(lease.expires_ms).toISOString(),
-    taken_at: new Date(lease.taken_ms).toISOString(),
-    hard_limit: lease.hard_ms === null ? null : new Date(lease.hard_ms).toISOString(),
-    overlap,
-  };
-  if (lease.pr !== null) result.pr = lease.pr;
-  if (lease.branch !== null) result.branch = lease.branch;
-  if (lease.lane !== null) result.lane = lease.lane;
-  return result;
-}
-
-function refusal(code: string, message: string, lease?: LeaseRow): ErrorBody & { lease?: LeaseInfo } {
-  return lease === undefined ? { error: { code, message } } : { error: { code, message }, lease: info(lease, "take") };
-}
-
-/** The branch and pull request of a lease in words, for a message body. */
-function linkText(lease: LeaseRow): string {
-  const parts = [
-    ...(lease.branch === null ? [] : [`branch ${lease.branch}`]),
-    ...(lease.pr === null ? [] : [`pull request ${lease.pr}`]),
-  ];
-  return parts.length === 0 ? "nothing" : parts.join(" and ");
-}
-
-/** The link note of a take message: empty for a lease with no link. */
-function linkNote(lease: LeaseRow): string {
-  return lease.branch === null && lease.pr === null ? "" : `, linked to ${linkText(lease)}`;
-}
-
-/** At most ten names in a message body, so that the body stays small. */
-function names(list: string[]): string {
-  return list.length <= 10 ? list.join(", ") : `${list.slice(0, 10).join(", ")} and ${list.length - 10} more`;
 }
 
 export class LeaseDesk {
@@ -148,7 +99,8 @@ export class LeaseDesk {
     const from = by?.actor ?? holder;
     const counted = by?.counts ?? ((other: string) => other === holder);
     return this.call(channel, now, (write) => {
-      if (maxHeld !== null) {
+      // A confirmation of a start never takes a key (#589): it gets the answer of the table, not the limit.
+      if (maxHeld !== null && input.started !== true) {
         // The count and the take are in one transaction.
         const live = this.table.list(now);
         this.writeExpired(write, live.expired);
@@ -171,6 +123,10 @@ export class LeaseDesk {
       if (outcome.status === "full") {
         return { status: 413, body: refusal("too_large", `the channel has ${MAX_LEASES} live leases`) };
       }
+      if (outcome.status === "not_found") {
+        const text = `no live lease has the key ${input.key}: a confirmation of a start does not take a key (#589)`;
+        return { status: 404, body: refusal("not_found", text) };
+      }
       const lease = outcome.lease;
       if (outcome.status === "held") {
         const until = new Date(lease.expires_ms).toISOString();
@@ -181,6 +137,11 @@ export class LeaseDesk {
         return { status: 409, body: refusal("lease_differs", text, lease) };
       }
       if (outcome.status === "renewed") return { status: 200, body: info(lease, "take") };
+      if (outcome.status === "started") {
+        const started = info(lease, "take");
+        write(from, "all", `${holder} started ${lease.key}${linkNote(lease)}`, { kind: "lease", lease: started });
+        return { status: 200, body: started };
+      }
       if (outcome.status === "linked") {
         // A new link is in the log, so that the next agent finds it when this one stops (NeoTech/agent-swarm#188).
         const linked = info(lease, "take");
@@ -196,7 +157,8 @@ export class LeaseDesk {
         lease.key === "review"
           ? `${lease.key} for pull request ${lease.pr}`
           : `${lease.key} (${lease.kind})${linkNote(lease)}`;
-      write(from, "all", `${holder} took ${what}`, { kind: "lease", lease: taken });
+      const startBy = lease.start_ms === null ? "" : `, to start by ${new Date(lease.start_ms).toISOString()}`;
+      write(from, "all", `${holder} took ${what}${startBy}`, { kind: "lease", lease: taken });
       // The overlap warning: one line for the new holder and one for each other holder. It is not a refusal.
       if (outcome.overlap.length > 0) {
         const theirs = outcome.overlap.map((other) => `${other.key} (${other.holder})`);
