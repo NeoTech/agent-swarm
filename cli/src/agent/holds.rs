@@ -185,12 +185,20 @@ impl Holds {
                     ));
                 }
                 let issue = scope.strip_prefix('#').and_then(|n| n.parse::<u64>().ok());
-                let stop = match kind {
-                    Kind::Freeze => true,
-                    Kind::Hold => {
-                        scope == "all" || scope == me || issue.is_some_and(|n| direct || own(n))
-                    }
-                };
+                // The retry of a kept line (#576) is the same message again:
+                // a failed lease lookup must not lower the stop that its first
+                // try put in the table (review 7 of PR #580).
+                let again = self
+                    .list
+                    .iter()
+                    .any(|h| h.kind == kind && h.sender == msg.from && h.seq == msg.seq && h.stop);
+                let stop = again
+                    || match kind {
+                        Kind::Freeze => true,
+                        Kind::Hold => {
+                            scope == "all" || scope == me || issue.is_some_and(|n| direct || own(n))
+                        }
+                    };
                 let hold = Hold {
                     kind,
                     sender: msg.from.clone(),

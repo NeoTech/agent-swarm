@@ -177,3 +177,21 @@ fn the_hold_table_survives_a_restart() {
     assert!(Holds::read(&path).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Review 7 of PR #580, finding 1: the retry of a kept `HOLD #N` is the same
+/// message again. A failed lease lookup on the retry must not lower the stop
+/// of its first try; a newer HOLD with the same scope decides again.
+#[test]
+fn the_retry_of_an_issue_hold_keeps_its_stop_when_the_lease_lookup_fails() {
+    let mut holds = Holds::default();
+    let hold = text(5, "lead", "all", "HOLD #123");
+    let owned = holds.apply(ME, &hold, &|n| n == 123, NOW);
+    assert!(matches!(owned, Effect::Stop(_)), "{owned:?}");
+    let retry = holds.apply(ME, &hold, &|_| false, NOW);
+    assert!(matches!(retry, Effect::Stop(_)), "{retry:?}");
+    assert!(holds.stopping().is_some());
+
+    let newer = holds.apply(ME, &text(6, "lead", "all", "HOLD #123"), &|_| false, NOW);
+    assert!(matches!(newer, Effect::Scoped(_)), "{newer:?}");
+    assert!(holds.stopping().is_none());
+}
