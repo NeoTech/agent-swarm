@@ -25,14 +25,16 @@ impl Loop<'_> {
     /// Release each lease of this agent: no session runs now, so a lease
     /// that is left would get the monitor heartbeat for ever. The answer is
     /// the number of released leases.
+    /// #623: then the open ownership records of this agent on the threads
+    /// of the released keys are released too.
     pub fn release_left(&mut self, when: &str) -> usize {
-        let mut released = 0;
+        let mut released = Vec::new();
         for lease in self.my_held() {
             let key = &lease.key;
             match lease_release::release(&self.client, &lease, None) {
                 Ok(()) => {
-                    released += 1;
                     self.log.line(&format!("released the lease {key} {when}"));
+                    released.push(lease.key.clone());
                 }
                 Err(Failure::BadKey) => self
                     .log
@@ -42,6 +44,7 @@ impl Loop<'_> {
                     .line(&format!("cannot release the lease {key}: {err}")),
             }
         }
-        released
+        self.release_records(&released, when);
+        released.len()
     }
 }

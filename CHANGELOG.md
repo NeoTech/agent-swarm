@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed: when `coor agent run` releases a left lease of a PR or its issue
+  (for example at a budget pause), it now also releases the open ownership
+  record of this agent on that thread (#623). The release names the final head,
+  `no verdict was posted` and the reason. It touches only a record of this
+  agent and login, never posts twice, and gives up after 6 seconds. A failed
+  post is tried one more time at the next round start.
 - Added: `coor wrap` has a built-in `codex` profile (#521): the `›`
   composer between two frame lines, the dim placeholder as a suggestion and
   input during a turn. Before, `coor wrap -- codex` typed nothing without a

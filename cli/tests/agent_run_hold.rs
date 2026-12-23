@@ -91,6 +91,38 @@ mod unix {
         assert!(child.wait().unwrap().success());
     }
 
+    /// #623: the release of a left lease at a pause releases the open
+    /// ownership record of this agent on that thread, one time.
+    #[test]
+    fn a_pause_releases_the_open_ownership_record_of_the_released_lease() {
+        let agent = Agent::new("claude", &[]);
+        let mut child = paused(&agent);
+        take(&agent, "7");
+        let record = "<!-- ownership: reviewer -->\nOwner: bot / session 1 / sender-from-token\nState: active";
+        let line = serde_json::json!({"url": "https://github.com/a/b/pull/7#issuecomment-1",
+            "author": "bot", "body": record});
+        std::fs::write(agent.fake.join("gh.thread"), format!("{line}\n")).unwrap();
+        hold_all(&agent);
+        std::fs::remove_file(agent.root().join("STOP")).unwrap();
+        agent.wait_log("released the lease issue:7 at the pause", 10);
+        let posts = agent.fake.join("gh.posts");
+        wait_for("the release post", || posts.exists());
+        term(&child);
+        assert!(child.wait().unwrap().success());
+        let posts = std::fs::read_to_string(posts).unwrap();
+        assert_eq!(posts.matches("Ownership released:").count(), 1, "{posts}");
+        assert!(posts.contains("/issues/7/comments"), "{posts}");
+        assert!(
+            posts.contains("Ownership released: https://github.com/a/b/pull/7#issuecomment-1"),
+            "{posts}"
+        );
+        assert!(
+            posts.contains("stopped (a HOLD); no verdict was posted"),
+            "{posts}"
+        );
+        assert!(!agent.root().join("record-release.json").exists());
+    }
+
     /// The case of #595: the process ended and was reaped before the signal.
     #[test]
     fn a_signal_to_a_session_process_that_is_gone_is_no_failure() {
