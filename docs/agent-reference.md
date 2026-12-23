@@ -662,8 +662,9 @@ fork, and restore them. A headless session cannot run it.
 - `--apply` reads each branch again, writes it to the log
   (`repo-prune.jsonl` in the settings folder), then deletes it. GitHub
   refuses the delete when the tip moved. Two runs with one log delete one
-  branch at a time: each holds the lock file `<log>.lock` for that time. The
-  file stays, and it is always empty.
+  branch at a time: each locks the log for that time. On Windows each locks
+  the file `<log>.lock` next to the log; this file stays, and it is always
+  empty.
 - `prune` refuses a log that `restore` cannot read, before the first delete.
   Repair the line that it names, or give a different file with `--log`.
 - `restore` makes a branch of the log again at its logged commit. A branch

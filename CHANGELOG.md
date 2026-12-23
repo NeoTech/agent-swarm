@@ -23,7 +23,8 @@
   - `prune --closed-days` reads the close time of the PR that closed last,
     not of the PR that was opened last.
   - Two `prune --apply` runs with one log do not log an old tip after a real
-    delete. They use the new lock file `<log>.lock`.
+    delete, also when they name the log by two different paths. On Windows
+    they use the new lock file `<log>.lock`.
 - Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
   each Claude Code session in the manual permission mode (#583). The `type`
   and `hold` sessions allow only `sleep 6` and a read of the wrap log. A

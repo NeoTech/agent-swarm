@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -41,23 +41,46 @@ fn failed(what: &str, path: &Path, err: &std::io::Error) -> CoorError {
     CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
 }
 
+/// Open the log to read it and to add to it. A log that does not exist is made.
+fn open_log(path: &Path) -> Result<std::fs::File, CoorError> {
+    std::fs::File::options()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(path)
+        .map_err(|err| failed("open", path, &err))
+}
+
 /// Hold the deletes of this log until the returned file closes (#578). One
 /// run at a time reads a branch again, writes its entry and deletes it. If
 /// not, a slow run can add an old tip after the entry of a real delete, and
-/// `restore` takes the newest entry. The lock is a file of its own, because a
-/// locked log cannot be read on Windows. It stays on the disk: a second run
-/// can wait for it.
+/// `restore` takes the newest entry.
+///
+/// The lock is on the log itself, so each path to the log (a symbolic link, a
+/// hard link) gives the same lock. On Windows a locked log cannot be read:
+/// there the lock is the file `<log>.lock` next to the real log. It stays on
+/// the disk, because a second run can wait for it.
 pub fn hold_deletes(log: &Path) -> Result<std::fs::File, CoorError> {
-    let mut path = log.as_os_str().to_owned();
-    path.push(".lock");
-    let path = Path::new(&path);
-    let file = std::fs::File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)
-        .map_err(|err| failed("open", path, &err))?;
-    file.lock().map_err(|err| failed("lock", path, &err))?;
+    // First, so that a link to a log that does not exist yet has a target.
+    let opened = open_log(log)?;
+    let (file, path) = if cfg!(windows) {
+        let real = log
+            .canonicalize()
+            .map_err(|err| failed("find", log, &err))?;
+        let mut path = real.into_os_string();
+        path.push(".lock");
+        let path = PathBuf::from(path);
+        let file = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|err| failed("open", &path, &err))?;
+        (file, path)
+    } else {
+        (opened, log.to_path_buf())
+    };
+    file.lock().map_err(|err| failed("lock", &path, &err))?;
     Ok(file)
 }
 
@@ -73,22 +96,16 @@ fn read_all(file: &mut std::fs::File) -> std::io::Result<String> {
 /// end with a line end (an edit by hand) gets one first, so that the entry is
 /// a line of its own.
 ///
-/// Two runs can use one log. The file lock lets one of them write at a time,
-/// and the log is checked again behind the lock: a write of the other run can
+/// Two runs can use one log. The caller holds `hold_deletes`, so one of them
+/// writes at a time. This takes no lock of its own: it would wait for the lock
+/// of the caller. The log is checked again here: a write of the other run can
 /// have stopped in the middle of a line after `check`. Each error here is
 /// `Io`, which stops the run before the delete.
 pub fn append(path: &Path, entry: &Entry) -> Result<(), CoorError> {
     let mut line = serde_json::to_string(entry)
         .map_err(|err| CoorError::Io(format!("cannot write {}: {err}", path.display())))?;
     line.push('\n');
-    let mut file = std::fs::File::options()
-        .create(true)
-        .read(true)
-        .append(true)
-        .open(path)
-        .map_err(|err| failed("open", path, &err))?;
-    // The lock goes when the file closes, also when the process stops.
-    file.lock().map_err(|err| failed("lock", path, &err))?;
+    let mut file = open_log(path)?;
     let text = read_all(&mut file).map_err(|err| failed("read", path, &err))?;
     entries(path, &text).map_err(|err| CoorError::Io(err.to_string()))?;
     if !text.is_empty() && !text.ends_with('\n') {

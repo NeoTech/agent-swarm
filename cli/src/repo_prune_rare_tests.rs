@@ -87,17 +87,40 @@ fn closed_days_reads_the_pr_that_closed_last() {
 /// real delete (`b`) must be the newest one.
 #[test]
 fn two_prunes_with_one_log_do_not_log_an_old_tip_last() {
+    let home = Home::new("twoprunes");
+    two_prunes(&home, &home.0.join(LOG_FILE));
+}
+
+/// Review of PR 610: the second run gives the same log by a different path.
+#[cfg(unix)]
+#[test]
+fn two_prunes_with_two_paths_to_one_log_do_not_log_an_old_tip_last() {
+    let home = Home::new("twopaths");
+    std::fs::create_dir_all(&home.0).unwrap();
+    let log = home.0.join(LOG_FILE);
+    // The log does not exist when the first run starts.
+    let link = home.0.join("symlink.jsonl");
+    std::os::unix::fs::symlink(&log, &link).unwrap();
+    two_prunes(&home, &link);
+    std::fs::write(&log, "").unwrap();
+    let hard = home.0.join("hardlink.jsonl");
+    std::fs::hard_link(&log, &hard).unwrap();
+    two_prunes(&home, &hard);
+}
+
+/// The first run uses the log of `home`, the second run uses `second_log`.
+fn two_prunes(home: &Home, second_log: &std::path::Path) {
     let prs = vec![pr(2, "MERGED", "done", 'b'), pr(1, "MERGED", "done", 'a')];
     let hub = Hub::default().with("done", 'a', prs);
-    let home = Home::new("twoprunes");
+    let second_log = second_log.to_str().unwrap();
     let (start, started) = mpsc::channel();
     let (finish, finished) = mpsc::channel();
     let finished = Mutex::new(finished);
     std::thread::scope(|scope| {
-        let (hub, home) = (&hub, &home);
+        let hub = &hub;
         let second = scope.spawn(move || {
             started.recv().unwrap();
-            let done = go(hub, home, &["prune", "--apply"]);
+            let done = go(hub, home, &["prune", "--apply", "--log", second_log]);
             // The first run can be gone: then nobody waits for this.
             let _ = finish.send(());
             done
@@ -123,7 +146,7 @@ fn two_prunes_with_one_log_do_not_log_an_old_tip_last() {
         assert_eq!(code, Ok(0), "{text}");
         assert!(text.contains("deleted  done bbbbbbbbbbbb"), "{text}");
     });
-    let (code, text) = go(&hub, &home, &["restore", "--apply"]);
+    let (code, text) = go(&hub, home, &["restore", "--apply"]);
     assert_eq!(code, Ok(0), "{text}");
     assert_eq!(hub.refs.lock().unwrap()["done"], sha('b'), "{text}");
 }
