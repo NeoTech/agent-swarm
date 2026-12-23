@@ -1,4 +1,4 @@
-//! Tests of conditions 4 and 5 and of the train rules of `coor digest --riders` (NeoTech/agent-swarm#535): the quick gate record, the gate run, the two reviews of a P1 PR, the audit of a safety PR, the maintainer line, the base, a red main and a stacked PR.
+//! Tests of the old head that condition 2 names, of conditions 4 and 5 and of the train rules of `coor digest --riders` (NeoTech/agent-swarm#535): the quick gate record, the gate run, the two reviews of a P1 PR, the audit of a safety PR, the maintainer line, the base, a red main and a stacked PR.
 
 use super::tests::{
     audit, fails, gate_line, note, push, review, rider, with, word, HEAD, OTHER, PASS,
@@ -150,6 +150,23 @@ fn condition_4_a_red_run_for_the_head_wins_against_each_green_record() {
         });
         assert_eq!(got, Vec::<String>::new(), "{title} {status}");
     }
+}
+
+/// Condition 2 names the newest reviewed old head, as `--help-wanted` does
+/// (#600): a head that is reviewed again is the newest one.
+#[test]
+fn condition_2_names_the_newest_reviewed_old_head() {
+    const THIRD: &str = "9a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+    let at = |heads: &[&str]| {
+        with(|f| {
+            let notes = heads.iter().zip(100..).map(|(h, t)| review(h, "r1", t));
+            f.notes = Some(notes.collect());
+        })
+    };
+    let two = at(&[OTHER, THIRD]);
+    assert_eq!(two, ["2 reviews 0/1 at head (reviewed at 9a1b2c3d4e5f)"]);
+    let again = at(&[OTHER, THIRD, OTHER]);
+    assert_eq!(again, ["2 reviews 0/1 at head (reviewed at 4ebf175a3540)"]);
 }
 
 #[test]

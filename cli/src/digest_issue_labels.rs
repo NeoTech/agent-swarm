@@ -25,8 +25,9 @@ pub(crate) fn read_issue_labels(
 
 /// [`read_issue_labels`], and the numbers of the issues that are open: each
 /// issue of the open list, and each linked issue outside that list whose
-/// own read gives the state `OPEN`. An issue whose state was not read is
-/// not in the set (#588: a closed issue puts no PR on the release list).
+/// own read gives the state `OPEN` and an issue URL. An issue whose state or
+/// URL was not read is not in the set (#588: a closed issue puts no PR on the
+/// release list; #600: nor does an open PR).
 pub(crate) fn read_issue_labels_open(
     repo: &str,
     prs: &[Pr],
@@ -103,13 +104,14 @@ fn read_all(
             "--repo",
             repo,
             "--json",
-            "labels,state",
+            "labels,state,url",
         ]);
         let text = gh(&view).ok()?;
         let item: Value = serde_json::from_str(&text).ok()?;
         let is_open = item["state"]
             .as_str()
-            .is_some_and(|s| s.eq_ignore_ascii_case("OPEN"));
+            .is_some_and(|s| s.eq_ignore_ascii_case("OPEN"))
+            && is_issue_url(&item["url"]);
         Some((names(&item["labels"], "name"), is_open))
     });
     let p1 = rules.p1.clone().unwrap_or_default();
@@ -126,4 +128,11 @@ fn read_all(
         labels.insert(n, found);
     }
     Ok((labels, unread, open))
+}
+
+/// True when the `url` of `gh issue view` is the URL of an issue. `gh issue
+/// view` also answers for the number of a PR, with a `/pull/` URL (#600): an
+/// open PR is not an open issue. A URL that was not read is not an issue.
+fn is_issue_url(url: &Value) -> bool {
+    url.as_str().is_some_and(|u| u.contains("/issues/"))
 }
