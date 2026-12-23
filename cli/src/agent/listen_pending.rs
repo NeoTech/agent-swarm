@@ -75,6 +75,19 @@ fn needs_lease_lookup(text: &str, me: &str) -> bool {
     dry_apply(text, me).is_some_and(|(_, asked)| asked)
 }
 
+/// True when the line is a HOLD, STOP, FREEZE, GO or UNFREEZE for this agent.
+fn is_hold_line(text: &str, me: &str) -> bool {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|value| holds::parse(&value, me, now()))
+        .is_some_and(|msg| {
+            matches!(
+                msg.word.as_str(),
+                "HOLD" | "STOP" | "FREEZE" | "GO" | "UNFREEZE"
+            )
+        })
+}
+
 /// The broker seq of a message line. One agent reads one channel, so the
 /// seq names one message.
 fn seq_of(text: &str) -> Option<u64> {
@@ -129,10 +142,11 @@ impl Loop<'_> {
     }
 
     /// Keep a line that the monitor sent while a kept line is not handled
-    /// (review 8 of PR #580). After [`LATER_MAX`] lines, the line is not
-    /// kept: the log says so and names its seq.
+    /// (review 8 of PR #580). After [`LATER_MAX`] lines, a line is not
+    /// kept: the log says so and names its seq. A hold line is always kept,
+    /// so a full list does not lift a FREEZE (PR #580, ruling at f0fbc47c).
     pub(super) fn keep_later(&mut self, text: String) {
-        if self.kept.later.len() < LATER_MAX {
+        if self.kept.later.len() < LATER_MAX || is_hold_line(&text, &self.me) {
             self.kept.later.push_back(text);
             return;
         }
@@ -146,6 +160,11 @@ impl Loop<'_> {
     /// Handle the lines of [`Kept::later`], oldest first. False while one of
     /// them is not handled: it and each line after it stay.
     fn handle_later(&mut self) -> bool {
+        // As in [`Loop::handle_queued`]: the retry of an UNFREEZE finds no
+        // hold in the table and writes nothing (PR #580, ruling at f0fbc47c).
+        if !self.kept.later.is_empty() && !self.save_holds() {
+            return false;
+        }
         while let Some(line) = self.kept.later.pop_front() {
             if !self.handle_kept(&line) {
                 self.kept.later.push_front(line);
