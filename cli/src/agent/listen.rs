@@ -158,29 +158,6 @@ const SETTLE: Duration = Duration::from_millis(250);
 /// The longest [`Loop::settle`]: a stream with no pause must not stop a session.
 const SETTLE_MAX: Duration = Duration::from_secs(5);
 
-/// True when `event` stops the start with no lease lookup (#576).
-/// `own` is false: a HOLD on `#N` that is not direct needs the broker, and
-/// this check does not call it.
-fn stops_at_the_limit(event: &Event, me: &str) -> bool {
-    match event {
-        Event::Ended(_) => true,
-        Event::Note(_) => false,
-        Event::Line(text) => line_stops_at_the_limit(text, me),
-    }
-}
-
-fn line_stops_at_the_limit(text: &str, me: &str) -> bool {
-    let Ok(value) = serde_json::from_str::<Value>(text) else {
-        return false;
-    };
-    let Some(msg) = holds::parse(&value, me, now()) else {
-        return false;
-    };
-    let mut dry = holds::Holds::default();
-    let effect = dry.apply(me, &msg, &|_| false, now());
-    matches!(effect, Effect::Stop(_))
-}
-
 impl Drain for Loop<'_> {
     fn events(&self) -> &Receiver<Event> {
         &self.events
@@ -228,7 +205,7 @@ impl Loop<'_> {
     /// monitor keeps its cursor on the disk between two lines, so a hold can
     /// come some time after the line before it. This waits up to [`SETTLE`]
     /// for each next line, and [`SETTLE_MAX`] in total. One event that already
-    /// waits when the limit ends is taken only when it stops the start (#576).
+    /// waits when the limit ends is taken too (#576).
     pub fn settle(&mut self) {
         self.settle_bounded(SETTLE, SETTLE_MAX);
     }
@@ -239,26 +216,6 @@ impl Loop<'_> {
         self.take_pending();
         self.settle_for(quiet, max);
         self.take_one_at_the_limit();
-    }
-
-    fn take_pending(&mut self) {
-        if let Some(event) = self.pending.take() {
-            self.handle(event);
-        }
-    }
-
-    /// One event that already waits. A stopping hold with no lease lookup,
-    /// or an ended monitor, is handled. Any other event is kept for the next
-    /// pump: one event can call the broker (#565).
-    fn take_one_at_the_limit(&mut self) {
-        let Ok(event) = self.events.try_recv() else {
-            return;
-        };
-        if stops_at_the_limit(&event, &self.me) {
-            self.handle(event);
-        } else {
-            self.pending = Some(event);
-        }
     }
 
     /// True when this round must start no session (#576). A hold still goes
@@ -347,6 +304,9 @@ impl Loop<'_> {
         }
     }
 }
+
+#[path = "listen_pending.rs"]
+mod pending;
 
 #[cfg(test)]
 #[path = "listen_settle_tests.rs"]

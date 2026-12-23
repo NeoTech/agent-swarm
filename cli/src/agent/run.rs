@@ -53,8 +53,6 @@ pub struct Loop<'a> {
     pub agent_env: AgentEnv,
     pub tool: Tool,
     pub monitor_ended: Option<String>,
-    /// One event kept at the settle limit. The next pump handles it (#576).
-    pub pending: Option<Event>,
     /// The pause reason that the log and the status show now.
     pub shown_pause: Option<String>,
     pub shown_cap: bool,
@@ -172,7 +170,6 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         agent_env,
         tool,
         monitor_ended: None,
-        pending: None,
         shown_pause: None,
         shown_cap: false,
         shown_env_error: false,

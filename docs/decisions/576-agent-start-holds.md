@@ -7,21 +7,35 @@ overrule each entry.
 
 - **Status**: proposed.
 - **Chosen**: when `Loop::settle` ends, the loop takes one event that already
-  waits. It handles that event when the event is `Ended`, or when the line is
-  a HOLD or FREEZE that stops this agent with no lease lookup (`HOLD all`,
-  `HOLD <this agent>`, `FREEZE`, and a direct `HOLD #N`). Any other event is
-  kept, and the next `Loop::pump` handles it first. `Drain::settle_for` does
-  not change: it still takes no event after its limit.
+  waits, and handles it at once. So `HOLD all`, `HOLD <this agent>`,
+  `FREEZE`, a direct `HOLD #N` and `Ended` stop this start, and a direct
+  message goes into the inbox file of this session. The one exception is a
+  broadcast `HOLD #N`: it needs a lease lookup at the broker. The loop writes
+  that line to `pending.jsonl` in the agent folder at once, and the next
+  `Loop::pump` (also after a restart) handles it first, then deletes the
+  file. When the file cannot be written, the loop handles the line now, with
+  the lookup. `Drain::settle_for` does not change: it still takes no event
+  after its limit.
+- **Why the disk**: the monitor channel is a rendezvous channel. When the loop
+  takes a line, the send of the monitor returns, and the monitor can move its
+  cursor past the line. A line kept only in memory is lost when the process
+  ends before the next pump (review of PR #580). The inbox file and
+  `pending.jsonl` are on the disk, so a restart has the line. A restart
+  between the handling of `pending.jsonl` and its deletion handles the line
+  a second time: a hold is replaced, not added, and the inbox gets the line
+  twice. A second inbox line is better than a lost hold.
 - **Why**: issue #576. A `HOLD all` can wait while a slow lease lookup of an
   earlier broadcast `HOLD #N` runs past the 5 s limit. Decision 561.2 leaves
-  that line for the next pump, and the session starts. A stopping hold with
-  no lookup is safe to apply here. `Holds::apply` does not call the broker
-  for it. The round then calls `Loop::paused`, so the status leaves `session`
+  that line for the next pump, and the session starts. A line with no lookup
+  is safe to handle here. `Holds::apply` does not call the broker for it. The round then calls `Loop::paused`, so the status leaves `session`
   and the loop waits.
 - **Dropped**: take every line that waits after the limit. One line can call
   the broker (a broadcast `HOLD #N`). The review of PR #565 refused that.
   Leave the stopping hold for the next pump, as 561.2 does. The session then
-  starts, which is the defect. Put the check inside `Drain::settle_for`.
+  starts, which is the defect. Keep the waiting line only in memory: a
+  restart loses it. Hold the send of the monitor until the loop wrote the
+  line: that changes the delivery path of the monitor. Put the check inside
+  `Drain::settle_for`.
   The tests of #561 and #565 pin that function, and a slow lookup must stay
   outside it.
 

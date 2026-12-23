@@ -1,4 +1,4 @@
-//! Tests of the settle limit (NeoTech/agent-swarm#576): a stopping hold or an ended monitor that waits when the limit is over stops the start. A line that does not stop is kept for the next pump.
+//! Tests of the settle limit (NeoTech/agent-swarm#576): a stopping hold or an ended monitor that waits when the limit is over stops the start. Each other line is on the disk when the limit ends: in the inbox file, or in the pending file when it needs a lease lookup.
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -16,7 +16,8 @@ use super::super::holds::Holds;
 use super::super::layout::Layout;
 use super::super::record::Log;
 use super::super::run::Loop;
-use super::{stops_at_the_limit, Event, NEW_INBOX};
+use super::pending::{stops_at_the_limit, PENDING_FILE};
+use super::{Event, NEW_INBOX};
 
 const ME: &str = "bot";
 
@@ -52,7 +53,13 @@ fn harness(name: &str) -> (Harness, mpsc::SyncSender<Event>) {
     let root = std::env::temp_dir().join(format!("coor-576-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join(ME).join("inbox.d")).unwrap();
-    let layout = Layout::new(&root, ME).unwrap();
+    let (agent, tx) = open(&root);
+    (Harness { root, agent }, tx)
+}
+
+/// A new loop on the agent folder of `root`: a restart of the process.
+fn open(root: &std::path::Path) -> (Loop<'static>, mpsc::SyncSender<Event>) {
+    let layout = Layout::new(root, ME).unwrap();
     let token = Token::new("coor_live_0123456789abcdef0123456789abcdef").unwrap();
     let endpoint = Endpoint::parse("http://127.0.0.1:9").unwrap();
     let channel = Channel::parse("NeoTech/agent-swarm").unwrap();
@@ -70,7 +77,6 @@ fn harness(name: &str) -> (Harness, mpsc::SyncSender<Event>) {
         agent_env: AgentEnv::default(),
         tool: Tool::Grok,
         monitor_ended: None,
-        pending: None,
         shown_pause: None,
         shown_cap: false,
         shown_env_error: false,
@@ -79,7 +85,7 @@ fn harness(name: &str) -> (Harness, mpsc::SyncSender<Event>) {
         released_unshown: 0,
         session_beat: None,
     };
-    (Harness { root, agent }, tx)
+    (agent, tx)
 }
 
 #[test]
@@ -120,20 +126,20 @@ fn a_freeze_that_waits_at_the_limit_stops_the_start() {
     );
 }
 
+/// Review of PR #580: the monitor can move its cursor past a line as soon
+/// as the loop took it. A direct ORDER at the limit must be in the inbox
+/// file then, not only in the memory of the loop.
 #[test]
-fn a_line_that_does_not_stop_is_kept_until_the_next_pump() {
+fn a_line_that_does_not_stop_is_on_the_disk_when_the_limit_ends() {
     let (mut h, tx) = harness("inbox");
     tx.send(line(ME, "ORDER review #5")).unwrap();
     h.agent
         .settle_bounded(Duration::from_millis(250), Duration::ZERO);
     let inbox = h.agent.layout.inbox().join(NEW_INBOX);
-    assert!(!inbox.exists(), "the line must not be handled at the limit");
-    assert!(h.agent.holds.stopping().is_none());
-    assert!(h.agent.pending.is_some());
-    h.agent.pump();
     let text = std::fs::read_to_string(&inbox).unwrap();
     assert!(text.contains("ORDER review #5"), "{text}");
-    assert!(h.agent.pending.is_none());
+    assert!(h.agent.holds.stopping().is_none());
+    assert!(!h.agent.layout.root.join(PENDING_FILE).exists());
 }
 
 #[test]
@@ -143,7 +149,31 @@ fn a_hold_on_an_issue_that_needs_a_lease_lookup_is_not_applied_at_the_limit() {
     h.agent
         .settle_bounded(Duration::from_millis(250), Duration::ZERO);
     assert!(h.agent.holds.list.is_empty());
-    assert!(h.agent.pending.is_some());
+    let kept = std::fs::read_to_string(h.agent.layout.root.join(PENDING_FILE)).unwrap();
+    assert!(kept.contains("HOLD #123"), "{kept}");
+}
+
+/// Review of PR #580: a HOLD on an issue kept at the limit survives a
+/// restart before the next pump. The new loop applies it, then deletes
+/// the file, so a second pump does not apply it again.
+#[test]
+fn a_hold_kept_at_the_limit_is_applied_after_a_restart() {
+    let (mut h, tx) = harness("restart");
+    tx.send(line("all", "HOLD #123")).unwrap();
+    h.agent
+        .settle_bounded(Duration::from_millis(250), Duration::ZERO);
+    assert!(h.agent.events.try_recv().is_err(), "the monitor sent it");
+    drop(tx);
+
+    let (mut again, _tx) = open(&h.root);
+    again.pump();
+    assert_eq!(again.holds.list.len(), 1, "{:?}", again.holds.list);
+    assert_eq!(again.holds.list[0].scope, "#123");
+    assert!(!again.layout.root.join(PENDING_FILE).exists());
+    let inbox = again.layout.inbox().join(NEW_INBOX);
+    let text = std::fs::read_to_string(&inbox).unwrap();
+    again.pump();
+    assert_eq!(std::fs::read_to_string(&inbox).unwrap(), text);
 }
 
 #[test]

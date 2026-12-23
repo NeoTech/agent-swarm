@@ -16,6 +16,11 @@
   of the same agent after the failed audit counts; the PR is then listed for
   an audit (#604). An audit that says `changes no label` or `changes nothing`
   is no failed audit (#603).
+- `coor agent run`: a `HOLD all`, a `FREEZE` or an ended monitor that waits
+  when the five-second settle limit ends stops the session start. A broadcast
+  `HOLD #N` at the limit is kept in `pending.jsonl` of the agent folder until
+  the next pump, also over a restart. The fast-failure clock starts when the
+  tool starts, not before the prompt read (#576).
 
 ## 0.1.20 (2026-12-22)
 
