@@ -142,6 +142,9 @@ fn a_maintainer_line_in_a_code_block_or_a_quote_is_not_his_word() {
         // A fence that opens a list item (review of PR #574).
         format!("- ~~~text\n  {line}\n  ~~~"),
         format!("1. ```\n   {line}\n   ```"),
+        // A fence at the left edge after a list fence opens a new block
+        // (third review of PR #574).
+        format!("- ~~~\n  example\n~~~\n{line}\n~~~"),
     ] {
         assert_eq!(
             eval(pr(), &[note("NeoTech", &body, 1)]).word,
@@ -151,6 +154,14 @@ fn a_maintainer_line_in_a_code_block_or_a_quote_is_not_his_word() {
     }
     let after = format!("```\nexample\n```\n{line}");
     assert_eq!(eval(pr(), &[note("NeoTech", &after, 1)]).word, Word::Merge);
+    // A list fence with no end ends with its list item: a newer hold after
+    // the list is his word (third review of PR #574).
+    let hold = format!("- ~~~text\n  example\n\nMaintainer: #5831 · {HEAD} · hold for the cut");
+    let notes = [note("NeoTech", &line, 1), note("NeoTech", &hold, 2)];
+    assert_eq!(
+        eval(pr(), &notes).word,
+        Word::ForHead("hold for the cut".into())
+    );
 }
 
 #[test]

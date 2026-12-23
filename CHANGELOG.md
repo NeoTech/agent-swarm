@@ -18,6 +18,9 @@
   to 3 more columns, nested list marks (`+ 1. Verdict: FAIL`) still mark a
   failed verdict, a period in a link does not end a stacked sentence, and a
   quote in a list item (`- > head ...`) is a quote.
+  After the third review: a fence of a list item also ends with its item (a
+  text line left of the item, a new item), and a list mark with 5 spaces
+  after it (`-     head ...`) starts indented code.
 - `coor digest --help-wanted` has two new settings of the rules file (#601).
   Both are off when the file does not have them: the list is then as in
   0.1.20. The built-in Camcraft profile turns both on.

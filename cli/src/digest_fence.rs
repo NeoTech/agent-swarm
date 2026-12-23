@@ -18,35 +18,59 @@ pub(crate) fn columns(line: &str) -> usize {
         .sum()
 }
 
+/// The first list mark at the start of `text` (`-`, `*`, `+`, `1.`, `2)`):
+/// its length and the columns of the gap after it. A mark needs a gap.
+fn list_mark(text: &str) -> Option<(usize, usize)> {
+    let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let mark = if text.starts_with(['-', '*', '+']) {
+        1
+    } else if (1..=9).contains(&digits)
+        && text
+            .get(digits..)
+            .is_some_and(|r| r.starts_with(['.', ')']))
+    {
+        digits + 1
+    } else {
+        return None;
+    };
+    let gap = text.get(mark..).map(columns)?;
+    (gap > 0).then_some((mark, gap))
+}
+
 /// The text of a line after its list marks (`- `, `* `, `+ `, `1. `, `2) `,
 /// also nested), and the width of those marks in columns. A fence can open
 /// a list item (CommonMark, "List items").
 pub(crate) fn after_list_marks(line: &str) -> (&str, usize) {
     let mut text = line.trim_start_matches([' ', '\t']);
     let mut width = 0;
-    loop {
-        let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        let mark = if text.starts_with(['-', '*', '+']) {
-            1
-        } else if (1..=9).contains(&digits)
-            && text
-                .get(digits..)
-                .is_some_and(|r| r.starts_with(['.', ')']))
-        {
-            digits + 1
-        } else {
-            0
-        };
-        let Some(rest) = text.get(mark..).filter(|_| mark > 0) else {
-            return (text, width);
-        };
-        let gap = columns(rest);
-        if gap == 0 {
-            return (text, width);
-        }
+    while let Some((mark, gap)) = list_mark(text) {
         width += mark + gap;
-        text = rest.trim_start_matches([' ', '\t']);
+        text = text
+            .get(mark..)
+            .unwrap_or("")
+            .trim_start_matches([' ', '\t']);
     }
+    (text, width)
+}
+
+/// True when a line is indented code: an indent of 4 columns or more, or a
+/// list mark with 5 columns or more after it (`-     code`): such an item
+/// starts with an indented code block (CommonMark, "List items").
+pub(crate) fn indented_code(line: &str) -> bool {
+    let mut text = line.trim_start_matches([' ', '\t']);
+    if columns(line) >= 4 {
+        return true;
+    }
+    while let Some((mark, gap)) = list_mark(text) {
+        if gap >= 5 {
+            return true;
+        }
+        text = text
+            .get(mark..)
+            .unwrap_or("")
+            .trim_start_matches([' ', '\t']);
+    }
+    false
 }
 
 /// The text of a line after its list marks ([`after_list_marks`]) and the
@@ -109,6 +133,12 @@ pub(crate) fn unfenced(text: &str) -> Vec<&str> {
     let mut open: Option<Open> = None;
     let mut out = Vec::new();
     for line in text.lines() {
+        // A text line left of the list item that a fence opened ends the
+        // item and the block with it (CommonMark, "List items"); the line is
+        // then read again outside the block.
+        if open.is_some_and(|o| o.item > 0 && !line.trim().is_empty() && columns(line) < o.item) {
+            open = None;
+        }
         match (open, fence(line, open.is_none())) {
             (Some(first), Some((this, rest))) => {
                 // An end fence can have up to 3 columns more than the list
@@ -160,7 +190,14 @@ mod tests {
             // The end fence of a list item can have up to 3 columns more
             // than the item (second review of PR #574).
             ("- ~~~text\n  x\n    ~~~\nb", vec!["b"]),
-            ("- ~~~text\n  x\n      ~~~\nb", vec![]),
+            ("- ~~~text\n  x\n      ~~~\n  y", vec![]),
+            // A text line left of the item ends the item and the block
+            // (third review of PR #574); a blank line does not.
+            ("- ~~~text\n  x\n      ~~~\nb", vec!["b"]),
+            ("- ~~~text\n  x\n\nb", vec!["b"]),
+            ("- ~~~\n  x\n- b", vec!["- b"]),
+            ("- ~~~\n  x\n~~~\nb\n~~~\nc", vec!["c"]),
+            ("- ~~~\n  x\n\n  y\n  ~~~\nb", vec!["b"]),
             // A list mark with no space after it is text.
             ("-```\nb", vec!["-```", "b"]),
             // Inline code is not a fence; a block with no end hides the rest.
@@ -168,6 +205,16 @@ mod tests {
             ("a\n~~~\nb", vec!["a"]),
         ] {
             assert_eq!(unfenced(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn indented_code_is_also_code_after_a_list_mark() {
+        for line in ["    x", "\tx", "-     x", "2.      x", "- -     x"] {
+            assert!(indented_code(line), "{line}");
+        }
+        for line in ["x", "- x", "-    x", "1. x", "   x", "-"] {
+            assert!(!indented_code(line), "{line}");
         }
     }
 }

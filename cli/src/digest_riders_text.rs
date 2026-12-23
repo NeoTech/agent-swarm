@@ -1,7 +1,7 @@
 //! The text readers of `coor digest --riders` (NeoTech/agent-swarm#535): the quick gate record and the `pr-test.yml` run of NeoTech/Camcraft docs/process/review.md ("A review runs each test one time"), the audit marker ("Audit marker"), the "stacked on #M" line of docs/process/issues.md and the set key of the riders (SHA-256, FIPS 180-4).
 
 use crate::digest_eval::{findings, is_sha};
-use crate::digest_fence::{after_list_marks, after_marks, columns, first_sentence, unfenced};
+use crate::digest_fence::{after_list_marks, after_marks, first_sentence, indented_code, unfenced};
 use crate::digest_rules::RiderRules;
 
 /// One workflow run that a PR names, as GitHub gives it ("Get a workflow
@@ -113,19 +113,13 @@ fn own_lines(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// True when a line starts with an indent of 4 columns or more (a tab is 4
-/// columns): in Markdown that can be an indented code block (CommonMark,
-/// "Indented code blocks"). In doubt, such a line is an example.
-fn indented(line: &str) -> bool {
-    columns(line) >= 4
-}
-
 /// [`own_lines`], each trimmed and with a flag that is true when the line
-/// was indented ([`indented`]).
+/// can be an indented code block ([`indented_code`], also in a list item).
+/// In doubt, such a line is an example.
 fn marked_lines(text: &str) -> Vec<(&str, bool)> {
     unfenced(text)
         .into_iter()
-        .map(|raw| (raw.trim(), indented(raw)))
+        .map(|raw| (raw.trim(), indented_code(raw)))
         .filter(|(line, _)| !after_list_marks(line).0.starts_with('>'))
         .collect()
 }

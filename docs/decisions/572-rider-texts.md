@@ -64,5 +64,19 @@ Issue: #572. It continues `535-digest-riders.md`.
 - **A quote in a list item.** A line that is a quote after its list marks
   (`- > head ...`) is a quote: its head is not the head of the record.
 
+## After the third review of PR #574
+
+- **A list fence ends with its item.** A text line with fewer columns than
+  the list item of an open fence ends the item, and the fenced block ends
+  with it (CommonMark, "List items" and "Fenced code blocks"). The line is
+  then read again outside the block: `Verdict: FAIL`, a new item
+  (`- Verdict: FAIL`), a newer `Maintainer:` hold line, or a fence at the
+  left edge that opens a new block. A blank line does not end the item.
+  This takes back the safe side of the second review for this case: a block
+  that does not end hid a failed verdict and a newer hold.
+- **Indented code in a list item.** A list mark with 5 columns or more
+  after it (`-     head ...`) starts an indented code block (CommonMark,
+  "List items"). Its head is not the head of the record.
+
 Dropped: a short id on a different line of the same table or paragraph does
 not stop the record. Such rows often name the base of a trial merge.

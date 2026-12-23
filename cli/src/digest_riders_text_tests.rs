@@ -154,6 +154,9 @@ fn a_quoted_head_is_not_the_head_of_the_record() {
         // A quote in a list item (second review of PR #574).
         format!("- > head {HEAD}\n\n{line}"),
         format!("1. > head {HEAD}\n\n{line}"),
+        // An indented code block in a list item (third review of PR #574).
+        format!("-     head {HEAD}\n\n{line}"),
+        format!("2.      head {HEAD}\n\n{line}"),
     ] {
         assert!(!has_gate_record(&text, HEAD, &rules), "{text}");
     }
@@ -263,6 +266,10 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         "+ Verdict: FAIL",
         // A fence in a list item that a deeper fence ends.
         "- ~~~text\n  example\n    ~~~\n\nVerdict: FAIL",
+        // A list fence with no end ends with its list item (third review
+        // of PR #574).
+        "- ~~~text\n  example\n\nVerdict: FAIL",
+        "- ~~~\n  example\n- Verdict: FAIL",
     ] {
         let text = format!("{clean}\n{fail}");
         assert_eq!(audit_not_passed(&text), verdict, "{fail}");
