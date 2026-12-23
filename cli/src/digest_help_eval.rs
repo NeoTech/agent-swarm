@@ -7,6 +7,7 @@ use crate::digest_eval::{
     Counted, Note, Pr, Word,
 };
 use crate::digest_help_audit::{caller_in_counted, has_valid_audit};
+pub use crate::digest_help_filter::{Capacity, WantedFilter};
 use crate::digest_help_order::Front;
 use crate::digest_help_outside::{void_by_failed_audit, void_text};
 use crate::digest_rules::DigestRules;
@@ -65,35 +66,6 @@ impl HelpKind {
 pub struct CallerIdentity {
     pub agent: Option<String>,
     pub account: Option<String>,
-}
-
-/// Filter options for `coor digest --help-wanted`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct WantedFilter {
-    pub kinds: Vec<HelpKind>,
-    pub idle_min_hours: Option<u32>,
-    pub idle_max_hours: Option<u32>,
-}
-
-impl WantedFilter {
-    pub fn includes(&self, kind: HelpKind) -> bool {
-        self.kinds.is_empty() || self.kinds.contains(&kind)
-    }
-
-    pub fn idle_bounds(&self, rules: &DigestRules) -> Result<(u32, Option<u32>), CoorError> {
-        let min = self
-            .idle_min_hours
-            .unwrap_or_else(|| rules.takeover_idle_min_hours.unwrap_or(1));
-        let max = self.idle_max_hours.or(rules.takeover_idle_max_hours);
-        if let Some(m) = max {
-            if min > m {
-                return Err(CoorError::Usage(format!(
-                    "--idle-min ({min}) cannot be greater than --idle-max ({m})"
-                )));
-            }
-        }
-        Ok((min, max))
-    }
 }
 
 /// One PR classified as needing help.
