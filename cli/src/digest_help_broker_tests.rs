@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use super::tests::pr_item;
 use super::*;
 use crate::digest::parse;
-use crate::digest_help_broker::{confirm_start, start_for, START_WITHIN_S};
+use crate::digest_help_broker::{confirm_start, run_started, start_for, START_WITHIN_S};
 use crate::features::Support;
 
 /// The answer of a fake take.
@@ -126,6 +126,52 @@ fn a_late_confirmation_or_a_take_of_a_different_agent_is_exit_4() {
     ));
 }
 
+/// Review of PR #620: a `200` with the key alone, or with the start limit
+/// still set, is no confirmation: the lease can still end at the limit.
+#[test]
+fn a_confirmation_needs_the_full_lease_with_no_start_limit() {
+    let kept = Recorder::new(|payload| {
+        let mut answer = lease(payload)?;
+        answer["start_limit"] = json!("2026-12-23T08:10:00Z");
+        Ok(answer)
+    });
+    let err = confirm_start(&kept, 42).expect_err("limit kept");
+    assert!(matches!(err, CoorError::Protocol(_)), "{err}");
+    assert!(err.to_string().contains("do not start"), "{err}");
+    let key_only = Recorder::new(|_| Ok(json!({"key": "file:pr/42"})));
+    assert!(matches!(
+        confirm_start(&key_only, 42),
+        Err(CoorError::Protocol(_))
+    ));
+    // A null limit is the same as no limit.
+    let cleared = Recorder::new(|payload| {
+        let mut answer = lease(payload)?;
+        answer["start_limit"] = Value::Null;
+        Ok(answer)
+    });
+    confirm_start(&cleared, 42).expect("confirmed");
+}
+
+/// Review of PR #620: `--started` with a `--repo` that is not the channel
+/// would confirm the lease of the PR with the same number in the channel
+/// repository. It is refused before any broker call (the address does not
+/// answer), as `--take` and `--refuse` are.
+#[test]
+fn started_refuses_a_repo_that_is_not_the_channel() {
+    let s = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+    let home = std::env::temp_dir().join(format!("coor-started-repo-{}", std::process::id()));
+    std::fs::create_dir_all(&home).expect("home");
+    let home_text = home.to_string_lossy().into_owned();
+    let mut words = vec!["--help-wanted", "--started", "42", "--home", &home_text];
+    words.extend(["--channel", "org/a", "--agent-id", "a1"]);
+    words.extend(["--worker-url", "https://coor.example.invalid"]);
+    let other = parse(&s(&[&words[..], &["--repo", "org/b"]].concat())).expect("args");
+    let err = run_started(&other, 42, &|_| None).expect_err("other repo");
+    std::fs::remove_dir_all(&home).ok();
+    assert!(matches!(err, CoorError::Usage(_)), "{err}");
+    assert!(err.to_string().contains("--repo is org/b"), "{err}");
+}
+
 #[test]
 fn started_needs_help_wanted_and_a_pr_and_takes_no_list_option() {
     let s = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
@@ -139,6 +185,16 @@ fn started_needs_help_wanted_and_a_pr_and_takes_no_list_option() {
         &["--help-wanted", "--started", "42", "--json"],
         &["--help-wanted", "--started", "42", "--kind", "review"],
         &["--help-wanted", "--started", "42", "--agent", "a1"],
+        &["--help-wanted", "--started", "42", "--skip", "7"],
+        &[
+            "--help-wanted",
+            "--started",
+            "42",
+            "--refuse",
+            "42",
+            "--reason",
+            "x",
+        ],
     ] {
         assert!(
             matches!(parse(&s(words)), Err(CoorError::Usage(_))),

@@ -10,6 +10,8 @@
   and `coor digest --help-wanted --started <PR>` confirms (exit 4: the take
   ended, do not start). The lease object has `start_limit` until the
   confirmation. An old client and an old broker keep the behaviour of today.
+  `--started` refuses a `--repo` that is not the channel, as `--take` and
+  `--refuse` do, and an answer that still has `start_limit` is no start.
 - Fixed: `coor digest` and `--riders` fail closed on Markdown blocks that
   are not clear (#616). Only a fence at the left edge is read. A fence in a
   list item, in a quote or after an indent, a fence with no end, a tab in

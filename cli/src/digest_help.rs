@@ -35,7 +35,7 @@ fn is_lease_held(err: &CoorError) -> bool {
     matches!(err, CoorError::Refused { status: 409, code, .. } if code == "lease_held")
 }
 
-fn check_pr_lease(answer: &Value, expected_key: &str) -> Result<(), CoorError> {
+pub(crate) fn check_pr_lease(answer: &Value, expected_key: &str) -> Result<(), CoorError> {
     let key = answer.get("key").and_then(Value::as_str);
     let has_text = |field: &str| answer.get(field).is_some_and(Value::is_string);
     if key == Some(expected_key) && has_text("expires_at") && has_text("lease_id") {
@@ -237,7 +237,7 @@ pub(crate) fn take_repo(parsed: &DigestArgs, channel: &str) -> Result<String, Co
         return Ok(parsed.repo.clone());
     }
     Err(CoorError::Usage(format!(
-        "--take leases PRs in the channel {}, but --repo is {}; give --channel {} or no --repo",
+        "the PR leases are in the channel {}, but --repo is {}; give --channel {} or no --repo",
         one_line(channel),
         one_line(&parsed.repo),
         one_line(&parsed.repo)

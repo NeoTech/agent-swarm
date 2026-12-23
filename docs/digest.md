@@ -567,7 +567,10 @@ feature `take-start` the take has a start limit of 10 minutes (#589): the
 lease ends then, whatever the heartbeat, unless the agent confirms the start
 with `coor digest --help-wanted --started <PR>`. Confirm before you write
 the owner record on the PR. Exit code 4 of `--started` means that the take
-ended or that a different agent holds the PR: do not start, take again. The
+ended or that a different agent holds the PR: do not start, take again.
+`--started` also fails (exit 1) when the answer is not the full lease of the
+PR or still has `start_limit`: the lease can still end, so do not start. Like
+`--take`, `--started` refuses a `--repo` that is not the channel. The
 answer of `--take` has `start_limit` while the take is not confirmed. An
 older broker gets no limit. `--take` reads the
 repository of the channel: a `--repo` for another repository is refused

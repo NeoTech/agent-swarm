@@ -89,6 +89,8 @@ pub(crate) fn run_started(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, CoorError> {
     let settings = settings::load(&parsed.overrides, env)?;
+    // The lease of a different repository is not the take to confirm.
+    crate::digest_help::take_repo(parsed, settings.channel.as_str())?;
     features::require_on(&settings.endpoint, TAKE_START)?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
@@ -96,15 +98,23 @@ pub(crate) fn run_started(
 }
 
 /// Confirm the start of the own take of PR `pr`. A take that ended, or one
-/// of a different agent, is exit 4: the caller must not start.
+/// of a different agent, is exit 4: the caller must not start. A success is
+/// only the lease object of the PR with no `start_limit` (docs/protocol.md,
+/// section 7, **Start limit**): an answer that still has the limit means the
+/// lease can still end, so it is an error and not a start.
 pub(crate) fn confirm_start(broker: &dyn LeaseBroker, pr: u64) -> Result<String, CoorError> {
     let key = format!("file:pr/{pr}");
     let payload = json!({"key": key, "kind": "file", "pr": pr, "started": true});
     match broker.take(&payload) {
-        Ok(answer) if answer.get("key").and_then(Value::as_str) == Some(key.as_str()) => {
+        Ok(answer) => {
+            crate::digest_help::check_pr_lease(&answer, &key)?;
+            if answer.get("start_limit").is_some_and(|limit| !limit.is_null()) {
+                return Err(CoorError::Protocol(format!(
+                    "the broker kept the start limit of PR {pr}: the start is not confirmed; do not start"
+                )));
+            }
             Ok(format!("{answer}\n"))
         }
-        Ok(_) => Err(CoorError::Protocol("the answer is not the lease object of the PR".into())),
         Err(CoorError::Refused { status: 404, .. }) => Err(CoorError::NotHolder(format!(
             "the take of PR {pr} ended before the start was confirmed: do not start; take a PR again"
         ))),
