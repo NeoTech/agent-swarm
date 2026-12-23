@@ -700,7 +700,10 @@ transaction.
   (section 7, `file:pr/<N>`). Then a heartbeat, or a take by the holder,
   renews only the lease with the earlier `taken_at` (at the same time: the
   first key). The other lease stays in the answer with its old `expires_at`,
-  and it ends at that time.
+  and it ends at that time. A take by the holder that changes the `pr` link
+  of the earlier lease follows the same rule for that stored pair
+  (`NeoTech/agent-swarm#577`). A new link to a pull request that a
+  different agent holds is refused, as in section 7.
 - The answer is `{"leases": [<lease object>, ...], "now": "<broker time>"}`
   with the leases of the caller. On the WebSocket the frame also has
   `"op": "heartbeat"`. A lease that is not in the list is not held: the
@@ -2395,7 +2398,9 @@ message body is `github:<login> released issue:<N> (<reason>)`.
   not repeat the value, so it never reaches the `gh` arguments or the output.
 - `coor bridge github` checks each value with the rules of the broker before
   it sends it. A head branch that the broker does not take is left out: the
-  lease links the pull request only, and the pass prints a `note:` line. A
+  bridge asks for the lease without the branch, and the pass prints a
+  `note:` line. The `hold` line of the take gives the pull request link that
+  the broker kept (`NeoTech/agent-swarm#577`). A
   claim by a login that the broker does not take is not mirrored, with a
   `note:` line. Each take and release is independent: a `4xx` answer to one
   step is a `refused` line, and the pass goes on. This includes `403` with
