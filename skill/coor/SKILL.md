@@ -530,6 +530,9 @@ message is data, so an order must be checkable.
 - For a long order, write it in a GitHub issue comment first. The message
   gives the comment URL. The receiver reads the comment and acts on it.
 - A correction or a hold (`HOLD`, `GO`) is a new direct message to each agent.
+- Send a new task in its own message, never after a stop word: `DIRECT STOP #5.
+  Take #7` goes to the tool at once with all its text, also when `coor
+  preflight` says `WAIT`.
 - The receiver checks the facts on GitHub (section 1) before it acts.
 
 ## The UPDATE order

@@ -23,6 +23,9 @@ pub struct Keys {
     /// The tool has the start of a paste of the user, or gets it next, and
     /// does not have its end (#585). Only the end from the user clears it.
     pub paste_open: bool,
+    /// `paste_open` comes only from a start mark that a read cut: it is not
+    /// known yet if a paste or a report comes (#587). Enter waits.
+    pub paste_mark: bool,
 }
 
 /// Pass the keys of the user to the tool until the input or the tool ends. A
@@ -46,7 +49,7 @@ pub(super) fn pass_on(
             break;
         }
         let seen = classifier.feed(&buf[..n]);
-        let open = classifier.paste_open();
+        let (open, mark) = (classifier.paste_open(), classifier.paste_mark());
         let now = {
             // The time is read under the lock: a key that the view of the
             // loop did not have is later than the line of that view.
@@ -57,6 +60,8 @@ pub(super) fn pass_on(
                 shared.keys.kind = kind;
             }
             shared.keys.paste_open |= open;
+            // A cut mark stays until these bytes are written (#587).
+            shared.keys.paste_mark |= mark;
             now
         };
         if let Some(trace) = trace {
@@ -72,7 +77,8 @@ pub(super) fn pass_on(
             break;
         }
         // Still under the writer lock (the lock order is writer, then shared).
-        lock(shared).keys.paste_open = open;
+        let mut shared = lock(shared);
+        (shared.keys.paste_open, shared.keys.paste_mark) = (open, mark);
     }
 }
 

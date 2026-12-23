@@ -94,6 +94,12 @@ impl Deliverer {
         {
             return None;
         }
+        // A lost level line waits again. This Enter gives it to the tool, so
+        // the queued copy goes (#579). With no Enter, `level` brings it back.
+        let copy = |text: &String| is_level(text) && screen::visible(text) == *line;
+        if self.notice.front().is_some_and(copy) {
+            self.level = self.notice.pop_front();
+        }
         self.lost = None;
         self.last_enter = Some(now);
         Some(Step::LateEnter(since))
@@ -207,6 +213,11 @@ impl Deliverer {
 
     pub(in crate::wrap) fn set_hold_tasks(&mut self, hold: bool) {
         self.hold_tasks = hold;
+    }
+
+    /// True one time after a `GO` or a `resume`: the gate checks again (#579).
+    pub(in crate::wrap) fn take_go(&mut self) -> bool {
+        std::mem::take(&mut self.go)
     }
 
     pub(in crate::wrap) fn has_notice(&self) -> bool {

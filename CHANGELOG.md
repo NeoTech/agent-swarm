@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed: `coor wrap` keeps a mode change of the tool (mode 2004) that a read
+  cuts, also when a resize cuts a dialog before the rest of the change comes
+  (#587). A start mark of a paste of the user that stops after `ESC [ 2` now
+  holds the lines of coor, as an open paste does. Enter waits for the rest
+  of such a start, and coor then reads the field again: a report of the
+  terminal (`ESC [ 20 ; 5 R`) with the same first bytes does not stop Enter.
 - Fix: `coor digest` does not read a `Maintainer:` line in a fenced code
   block as the word of the maintainer (#572). `coor digest --riders` also
   reads a failed audit verdict after a list number (`1. Verdict: FAIL`), and
@@ -57,6 +63,15 @@
   ended monitor at the session start sets the status to `stopped`; the
   reason stays in the local log. The fast-failure clock starts when the tool
   starts, not before the prompt read, and uses the monotonic clock (#576).
+- Fix: rare cases of `coor repo prune` and `coor repo restore` (#578).
+  - `restore` refuses a last log line that no cut write can leave: a value
+    that does not start as a text, or a cut character in the tip.
+  - An all-zero commit id in the log is refused.
+  - `prune --closed-days` reads the close time of the PR that closed last,
+    not of the PR that was opened last.
+  - Two `prune --apply` runs with one log do not log an old tip after a real
+    delete, also when they name the log by two different paths. On Windows
+    they use the new lock file `<log>.lock`.
 - Fix: `coor digest --help-wanted` says when the commits of a possible
   takeover could not be read (#598). The idle time is then from the last
   update of the PR, and the PR could be missing in the list with no sign.
@@ -77,6 +92,29 @@
   not start on a numbered menu or a dialog text above a stale input field,
   also in the `ask` session. The check before an Enter reads one capture of
   the screen.
+- Fix: the preflight gate of `coor wrap` (#579).
+  - A `GO` or a `resume` ends the retry time of a `WAIT`: the next check
+    decides at once. Before, an agent could wait up to 10 minutes more.
+  - A start from the shell of a different tool (for example codex from a
+    Claude Code shell) does not wait with `tool mismatch` any more.
+  - A check in flight counts after the change to typed delivery, and the 60 s
+    of a `READY` start when its check ends. A `READY` that is too old tells
+    no level. A level line that no channel server read goes through the
+    typed gate: an old level does not come after a new one. The typed gate
+    takes that line and the check in flight under one lock, so a change
+    between two locks cannot give an old `full` after `review-only`.
+  - Nudges next to each other need one check in the channel delivery.
+  - A text `HOLD`, `STOP` or `FREEZE` to a group does not wait for the gate.
+  - A level line that gets a late Enter is not typed a second time.
+  - The checks keep the broker, the channel and the agent id of the start.
+  - A broker with no preflight route gives a warning in the log and on stderr,
+    also while a `WAIT` holds the start.
+- Fix: `coor preflight` with codex (#579). Session files with no usage line
+  give a retry of at most 60 s. Under `coor wrap`, a broken link above the
+  session folder, or a `path` that does not exist, is no first run.
+- `coor agent run` starts the first session of a new Codex folder (#579).
+  A relative `TOOL_CONFIG_DIR` starts in the clone for its checks, as for the
+  session.
 - Fix: three rare cases of the live test of `coor wrap` (#607). A dialog that
   shows in one capture only fails the case and is named. The first case of a
   session names the preflight lines of the session start. A scratch path with

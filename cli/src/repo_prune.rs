@@ -14,7 +14,7 @@ use crate::merge_audit::format_time;
 use crate::message::contains_token;
 use crate::repo_prune_args::{check_patterns, parse, RepoArgs, Verb, USAGE};
 use crate::repo_prune_github::{read_branch, read_fork, update_ref, Branch, Fork, NO_COMMIT};
-use crate::repo_prune_log::{append, check, newest, Entry, LOG_FILE};
+use crate::repo_prune_log::{append, check, hold_deletes, newest, Entry, LOG_FILE};
 use crate::repo_prune_plan::{decide, Choice, Rules};
 use crate::settings::{home_dir, read_config, Overrides, CONFIG_FILE};
 
@@ -93,6 +93,9 @@ fn delete(
     gh: Gh<'_>,
     now: i64,
 ) -> Result<Result<String, String>, CoorError> {
+    // Until the end of this function: the read, the entry and the delete of
+    // two runs with one log do not mix.
+    let _held = hold_deletes(log)?;
     let (fork, branch, reason) = match recheck(parsed, planned, rules, gh, now)? {
         Ok(found) => found,
         Err(why) => return Ok(Err(why)),

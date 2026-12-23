@@ -42,7 +42,8 @@ bracketed paste, the field shows only the mark.
    A second, small parser reads the same output only for the mode, and no
    resize changes it. Thus a mode change that comes in two reads, with a resize
    between them, is not lost. A window that is too small for the screen model,
-   and a failure of that model, do not lose the mode.
+   and a failure of that model, do not lose the mode. The clear that coor
+   makes after a resize goes only to the screen model (#587).
 7. **Nothing goes while a paste of the user is open.** The input classifier
    looks for the start and the end of a paste in the bytes of the user, also
    when a read cuts a mark. Between them, coor sends no line, no key and no
@@ -83,6 +84,9 @@ bracketed paste, the field shows only the mark.
   goes as a paste.
 - If the end of a paste of the user never comes, coor sends nothing more in
   that session. The log line tells the reason.
+- A start mark of a paste of the user that stops after `ESC` or `ESC [` does
+  not hold the lines: these are also the Escape key and Alt+`[`. A stop after
+  `ESC [ 2` holds (#587).
 - A paste that starts and ends between the check of the field and the write
   does not hold the line, as for a key at that time. The line then goes behind
   the text of the user and gets no Enter.
@@ -105,5 +109,6 @@ bracketed paste, the field shows only the mark.
 - `write_tests.rs`: coor reads the mode while it holds the writer lock. An
   open paste stops the line and the Enter.
 - `model_tests.rs`: the mode goes on and off, and a resize keeps it,
-  also at each point in the middle of a mode change.
+  also at each point in the middle of a mode change, also with a resize that
+  cuts a dialog (#587).
 - Not run by the worker: `scripts/wrap-live-test.sh` with Claude Code.

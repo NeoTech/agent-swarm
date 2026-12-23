@@ -1,6 +1,8 @@
 //! The usage check of the agent's own tool with its usage note for the host
 //! snapshot (#364, #358); implements the tool resolution of docs/protocol.md section 29.
 
+use std::path::Path;
+
 use jiff::Timestamp;
 use serde_json::Value;
 
@@ -65,6 +67,7 @@ pub fn tool_usage_note_with(
         }
     };
     let mut profile = table.profile(tool);
+    let own_path = profile.path.is_some();
     if profile.format.reads_file() {
         // The file comes from `env`, the same as the login folder of a command (#378, #506).
         profile.path = crate::preflight_usage_file::resolve_path(&profile, env)
@@ -81,7 +84,12 @@ pub fn tool_usage_note_with(
         };
         return (None, Some(note));
     }
-    let (check, readings) = usage_check_readings(&profile, model, now, run);
+    let (mut check, readings) = usage_check_readings(&profile, model, now, run);
+    // A `path` of the user that does not exist can be a wrong one: no first run (#579).
+    let exists = |path: &String| Path::new(path).exists();
+    if own_path && !profile.path.as_ref().is_some_and(exists) {
+        check.no_session_yet = false;
+    }
     // A failed command gives no reading, but the tool is known: each window shows `-` (#374).
     let note = UsageNote {
         tool,

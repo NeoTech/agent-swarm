@@ -45,6 +45,7 @@ fn keys(last: Instant) -> Keys {
         last,
         kind: Kind::Text,
         paste_open: false,
+        paste_mark: false,
     }
 }
 
@@ -67,6 +68,51 @@ fn an_open_paste_of_the_user_stops_the_line_and_the_enter() {
     }
     assert!(tool.0.lock().unwrap().is_empty());
     assert!(notes.is_empty(), "no typed line in the log: {notes:?}");
+}
+
+#[test]
+fn a_cut_start_mark_holds_enter_as_if_the_step_did_not_occur() {
+    // #587 review: the start `ESC [ 20` can be a paste or a report. No Enter
+    // goes and no line is lost: the next step reads the field again.
+    use super::super::classify::Action;
+    use super::super::deliver::{Step, Timings, View};
+    use super::super::screen::{visible, Field};
+    let tool = Tool::default();
+    let w = writer(tool.clone());
+    let (t0, sent) = (Instant::now(), 1_797_084_300);
+    let view = |field, text: &str| View {
+        field,
+        text: visible(text),
+        quiet: Duration::from_secs(600),
+        keys_idle: Duration::from_secs(600),
+        clock: sent,
+    };
+    let mut d = Deliverer::new(Timings::default(), None);
+    d.push(Action::Direct {
+        line: "D1".into(),
+        sent,
+    });
+    assert_eq!(d.step(t0, view(Field::Empty, "")), Step::Type("D1".into()));
+    let mut typed_at = Some(t0);
+    let mark = Keys {
+        paste_open: true,
+        paste_mark: true,
+        ..keys(t0)
+    };
+    let later = t0 + Duration::from_millis(400);
+    let before = d.clone();
+    assert_eq!(d.step(later, view(Field::Text, "D1")), Step::Enter);
+    let got = submit(&w, &mut d, before, &mut typed_at, || mark);
+    assert_eq!((got, typed_at), (Enter::Held, Some(t0)));
+    assert!(tool.0.lock().unwrap().is_empty());
+    // A different text shows now: no Enter. The typed line shows: Enter.
+    let mut other = d.clone();
+    assert_eq!(other.step(later, view(Field::Text, "OTHER")), Step::Wait);
+    let before = d.clone();
+    assert_eq!(d.step(later, view(Field::Text, "D1")), Step::Enter);
+    let got = submit(&w, &mut d, before, &mut typed_at, || keys(t0));
+    assert_eq!((got, typed_at), (Enter::Sent, None));
+    assert_eq!(*tool.0.lock().unwrap(), b"\r");
 }
 
 #[test]

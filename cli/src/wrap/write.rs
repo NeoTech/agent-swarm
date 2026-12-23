@@ -99,6 +99,10 @@ fn type_line(
 #[derive(Debug, PartialEq, Eq)]
 pub enum Enter {
     Sent,
+    /// Nothing went to the tool: a start mark of the user is cut (#587). The
+    /// loop reads the field again and decides again, as if the step did not
+    /// occur.
+    Held,
     /// A key of the user came after the typed line: no Enter.
     KeyAfterText(Kind),
     /// The write of Enter failed. The text is the log line.
@@ -111,9 +115,15 @@ pub enum Enter {
 /// The writer is locked first, then `keys` reads the state of the keys. A key that comes now waits for the writer, and a key
 /// that came before shows in `keys`. Thus no key can go to the tool
 /// between the check and Enter.
+///
+/// A cut start mark (`Keys::paste_mark`) is not a key yet (#587). There is no
+/// wait here for its rest: the field can change in that time.
 pub fn enter(writer: &Writer, typed_at: Option<Instant>, keys: impl FnOnce() -> Keys) -> Enter {
     let mut tool = lock(writer);
     let keys = keys();
+    if keys.paste_mark {
+        return Enter::Held;
+    }
     if keys.paste_open {
         return Enter::KeyAfterText(Kind::Paste);
     }
@@ -129,14 +139,21 @@ pub fn enter(writer: &Writer, typed_at: Option<Instant>, keys: impl FnOnce() -> 
 }
 
 /// [`enter`] for the line of the deliverer: with no Enter, the deliverer
-/// types a preflight level line again (#541).
+/// types a preflight level line again (#541). A held Enter puts back `before`,
+/// the deliverer from before the step, and keeps `typed_at` (#587).
 pub fn submit(
     writer: &Writer,
     deliverer: &mut Deliverer,
-    typed_at: Option<Instant>,
+    before: Deliverer,
+    typed_at: &mut Option<Instant>,
     keys: impl FnOnce() -> Keys,
 ) -> Enter {
-    let result = enter(writer, typed_at, keys);
+    let result = enter(writer, *typed_at, keys);
+    if result == Enter::Held {
+        *deliverer = before;
+        return result;
+    }
+    *typed_at = None;
     if result != Enter::Sent {
         deliverer.not_entered();
     }

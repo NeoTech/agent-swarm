@@ -2529,11 +2529,17 @@ reading does not give a WAIT that never ends. The 85 / 95 limits,
 `pace_margin` and `pace_action` apply to the file readings the same as to
 `claude` and `agy`. A Codex home with no session yet, or one with no session
 for longer than `max_age`, waits: start one session by hand or set
-`unknown_action`.
+`unknown_action`. The next paragraphs have the exceptions.
 
-**No session file yet (#541).** `coor wrap` runs `coor preflight` with the
-option `--allow-no-session`. With it, a `codex-sessions` folder that does not
-exist, or that has no session file, gives no `WAIT`: the usage check is
+Codex session files with no `rate_limits` line at all give a `WAIT` with
+`retry=60`, or `retry` of the profile when it is lower (#579): the end of one
+turn gives the line.
+
+**No session file yet (#541).** `coor wrap` and `coor agent run` (#579) run
+`coor preflight` with the option `--allow-no-session`. With it, a
+`codex-sessions` folder that does not exist, or that has no session file,
+gives no `WAIT`. A folder below a broken link, and a `path` of the profile
+that does not exist, still give it. With no `WAIT`, the usage check is
 `READY full` (or the level of `unknown_action`), and stdout gets the line
 `USAGE no-session-yet` before the result line. The result line stays the last
 line. Each other unknown usage stays as above. Without the option, the output
