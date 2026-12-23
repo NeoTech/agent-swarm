@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A link change on the earlier lease of a stored `issue:<N>` and
+  `file:pr/<N>` pair follows the same rule as a renewal: the earlier lease
+  stays. `coor bridge github` prints the pull request link that the broker
+  kept, not the one that it asked for. The note of a head branch that the
+  broker does not take no longer says that the pull request link stays (#577).
 - `coor digest --help-wanted` has two new settings of the rules file (#601).
   Both are off when the file does not have them: the list is then as in
   0.1.20. The built-in Camcraft profile turns both on.
