@@ -110,7 +110,8 @@ impl Loop<'_> {
     /// loop pauses ([`Kept::stuck`]). In one process each kept line
     /// is handled one time ([`Kept::done`]). A restart between the
     /// handling and the deletion handles a line again: a hold is replaced,
-    /// not added, and a lost line is worse than a second inbox line.
+    /// not added, and the inbox does not take a record that it has already
+    /// ([`append_record`], review 7 of PR #580).
     pub(super) fn take_pending(&mut self) -> bool {
         self.kept.stuck = !(self.handle_queued() && self.handle_pending());
         !self.kept.stuck
@@ -121,6 +122,12 @@ impl Loop<'_> {
     /// after it stay. They are older than each line in [`PENDING_FILE`]:
     /// the loop takes no line while a kept line is not handled.
     fn handle_queued(&mut self) -> bool {
+        // As in [`Loop::handle_pending`]: the retry of an UNFREEZE finds no
+        // hold in the table and writes nothing, so the table of the failed
+        // try is written first (review 7 of PR #580).
+        if !self.kept.queued.is_empty() && !self.save_holds() {
+            return false;
+        }
         let queued = std::mem::take(&mut self.kept.queued);
         let done = queued
             .iter()
@@ -290,9 +297,24 @@ fn write_record(file: &mut std::fs::File, record: &[u8]) -> std::io::Result<()> 
 /// Append `line` and a newline to `path` as one whole record (#576). A write
 /// that fails after a part of the record (a full disk, a file size limit) is
 /// cut back to the old length, so a retry does not add the line after a part
-/// of it (review 5 of PR #580).
+/// of it (review 5 of PR #580). A record that the file has already is not
+/// added again: a restart after the inbox write and before the update of
+/// [`PENDING_FILE`] handles the kept line again (review 7 of PR #580). Each
+/// record has the broker seq, so two equal records are one message.
 pub(super) fn append_record(path: &std::path::Path, line: &str) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
+    match std::fs::read(path) {
+        Ok(text)
+            if text
+                .split(|b| *b == b'\n')
+                .any(|old| old == line.as_bytes()) =>
+        {
+            return Ok(());
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

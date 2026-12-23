@@ -193,3 +193,54 @@ fn an_order_whose_inbox_and_pending_writes_fail_is_not_lost() {
     assert_eq!(first, [true, false], "{text}");
     assert!(h.agent.pause_reason().is_none());
 }
+
+/// Review 7 of PR #580, finding 2: a kept order went to the inbox, then the
+/// update of the pending file failed, then the process restarted. The new
+/// process handles the kept line again; the inbox must not take it again.
+#[test]
+fn a_kept_order_handled_before_a_restart_is_one_time_in_the_inbox() {
+    let (mut h, tx) = harness("restart-update-fails");
+    keep_an_order(&mut h, &tx);
+    super::pending::FAIL_UPDATE.with(|f| f.set(true));
+    h.agent.pump();
+    super::pending::FAIL_UPDATE.with(|f| f.set(false));
+    assert_eq!(inbox(&h).matches("ORDER review #5").count(), 1);
+    drop(tx);
+
+    let (mut again, _tx) = super::limit_tests::open(&h.root);
+    again.pump();
+    assert!(!again.layout.root.join(PENDING_FILE).exists());
+    let text = inbox(&h);
+    assert_eq!(text.matches("ORDER review #5").count(), 1, "{text}");
+}
+
+/// Review 7 of PR #580, finding 3: an UNFREEZE whose holds write and pending
+/// write both fail waits in memory. Its retry finds no FREEZE in the table,
+/// but the FREEZE is still on the disk: the retry must write the table, so
+/// a restart does not bring the FREEZE back.
+#[test]
+fn an_unfreeze_kept_in_memory_ends_the_freeze_on_the_disk() {
+    let (mut h, tx) = harness("unfreeze-in-memory");
+    tx.send(line_seq(1, "all", "FREEZE")).unwrap();
+    h.agent.pump();
+    let file = h.agent.holds_file();
+    assert_eq!(Holds::read(&file).unwrap().list.len(), 1);
+
+    let holds_block = block_holds(&h);
+    let pending_block = h
+        .agent
+        .layout
+        .root
+        .join(PENDING_FILE)
+        .with_extension("jsonl.new");
+    std::fs::create_dir(&pending_block).unwrap();
+    tx.send(line_seq(2, "all", "UNFREEZE")).unwrap();
+    h.agent.pump();
+    assert_eq!(h.agent.kept.queued.len(), 1, "the line waits in memory");
+    std::fs::remove_dir(&holds_block).unwrap();
+    std::fs::remove_dir(&pending_block).unwrap();
+
+    h.agent.pump();
+    assert!(Holds::read(&file).unwrap().list.is_empty());
+    assert!(h.agent.pause_reason().is_none());
+}
