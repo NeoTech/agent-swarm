@@ -17,12 +17,31 @@ pub const PENDING_FILE: &str = "record-release.json";
 /// One call of the GitHub CLI with its arguments and its time limit.
 pub type GhCall<'a> = &'a dyn Fn(&[String], Duration) -> Result<String, CoorError>;
 
-/// One release that the loop owes: the thread number, the released key and the reason.
+/// One release that the loop owes: the thread number, the released key and
+/// the reason. `records` and `stopped` bound a retry to the records of the
+/// stop: a record that this agent writes later is never released by it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Owed {
     pub number: u64,
     pub key: String,
     pub reason: String,
+    /// The URLs of the open records at the stop; `None` until the thread is read.
+    pub records: Option<Vec<String>>,
+    /// The UTC time of the stop, set when the release failed. It is the bound
+    /// when the thread was not read at the stop.
+    pub stopped: Option<String>,
+}
+
+impl Owed {
+    /// True when this release covers the record: it was open at the stop.
+    fn covers(&self, open: &Open) -> bool {
+        match (&self.records, &self.stopped) {
+            (Some(urls), _) => urls.contains(&open.url),
+            // Both are RFC 3339 texts in UTC with whole seconds.
+            (None, Some(stopped)) => open.created <= *stopped,
+            (None, None) => true,
+        }
+    }
 }
 
 /// The GitHub side of one record step: the CLI, the repository, this agent and the time limit.
@@ -38,7 +57,20 @@ pub struct Ctx<'a> {
 pub struct Comment {
     pub url: String,
     pub author: String,
+    /// The `created_at` time of GitHub, for example `2026-12-23T13:00:00Z`.
+    pub created: String,
     pub body: String,
+}
+
+/// What the comments after a record say about its result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Later {
+    /// No later comment can be of this agent.
+    None,
+    /// A comment of this login names no agent: it can be of this agent.
+    Unclear,
+    /// This agent wrote a later comment (it can hold a verdict).
+    Own,
 }
 
 /// An active ownership record of this agent with no release.
@@ -47,9 +79,10 @@ pub struct Open {
     pub url: String,
     pub role: String,
     pub owner: String,
-    /// True when this agent wrote a later comment in the thread (it can hold a verdict).
-    pub later: bool,
-    /// The last full head that this agent named in the record or after it.
+    pub created: String,
+    pub later: Later,
+    /// The last full head that this agent named in the record or after it;
+    /// `None` when a later head has no clear author.
     pub head: Option<String>,
 }
 
@@ -106,13 +139,18 @@ fn releases(body: &str, url: &str) -> bool {
         let Some(rest) = line.trim().strip_prefix("Ownership released:") else {
             return false;
         };
-        match comment_id(url) {
-            Some(id) => rest
-                .match_indices(id)
-                .any(|(at, _)| !rest[at + id.len()..].starts_with(|c: char| c.is_ascii_digit())),
-            None => rest.contains(url),
-        }
+        names_record(rest, url)
     })
+}
+
+/// True when the text holds the comment id of the record URL.
+fn names_record(text: &str, url: &str) -> bool {
+    match comment_id(url) {
+        Some(id) => text
+            .match_indices(id)
+            .any(|(at, _)| !text[at + id.len()..].starts_with(|c: char| c.is_ascii_digit())),
+        None => text.contains(url),
+    }
 }
 
 /// A full commit SHA (40 hexadecimal digits).
@@ -121,17 +159,59 @@ fn full_sha(text: &str) -> Option<String> {
     (word.len() == 40 && word.bytes().all(|b| b.is_ascii_hexdigit())).then(|| word.to_string())
 }
 
-/// The last full head that these comments name.
-fn last_head<'c>(comments: impl Iterator<Item = &'c Comment>) -> Option<String> {
-    let mut head = None;
-    for comment in comments {
-        for name in ["Starting head:", "Expected remote:", "Published head:"] {
-            if let Some(sha) = field(&comment.body, name).and_then(full_sha) {
-                head = Some(sha);
+/// The last full head that one comment names.
+fn head_in(body: &str) -> Option<String> {
+    ["Published head:", "Expected remote:", "Starting head:"]
+        .iter()
+        .find_map(|name| field(body, name).and_then(full_sha))
+}
+
+/// Whose comment this is, for a comment of the login of this loop: more than
+/// one agent can use one login. An `Owner:` or `Agent:` line names the agent;
+/// a progress comment can name only the URL of the record
+/// (references/ownership.md, "Immediately before a push").
+fn whose(body: &str, record: &str, me: &str) -> Later {
+    let owner = field(body, "Owner:").map(|owner| owner_is(owner, me));
+    let agent = field(body, "Agent:").map(|agent| {
+        agent
+            .split(|c: char| !c.is_ascii_alphanumeric() && !"-_.".contains(c))
+            .any(|word| word == me)
+    });
+    match owner.or(agent) {
+        Some(true) => Later::Own,
+        Some(false) => Later::None,
+        None if names_record(body, record) => Later::Own,
+        None => Later::Unclear,
+    }
+}
+
+/// The result state and the last head of a record after its later comments
+/// (all of the login of this loop).
+fn follow<'c>(
+    record: &Comment,
+    after: impl Iterator<Item = &'c Comment>,
+    me: &str,
+) -> (Later, Option<String>) {
+    let (mut state, mut head) = (Later::None, head_in(&record.body));
+    for comment in after {
+        let named = head_in(&comment.body);
+        match whose(&comment.body, &record.url, me) {
+            Later::None => {}
+            Later::Own => {
+                state = Later::Own;
+                head = named.or(head);
+            }
+            Later::Unclear => {
+                if state == Later::None {
+                    state = Later::Unclear;
+                }
+                if named.is_some() {
+                    head = None;
+                }
             }
         }
     }
-    head
+    (state, head)
 }
 
 /// The active records of this agent in a thread with no release after them.
@@ -153,13 +233,14 @@ pub fn open_records(comments: &[Comment], login: &str, me: &str) -> Vec<Open> {
             if after.iter().any(|later| releases(&later.body, &c.url)) {
                 return None;
             }
-            let own_later = || after.iter().filter(|later| mine(later));
+            let (later, head) = follow(c, after.iter().filter(|later| mine(later)), me);
             Some(Open {
                 url: c.url.clone(),
                 role,
                 owner: owner.to_string(),
-                later: own_later().next().is_some(),
-                head: last_head(std::iter::once(c).chain(own_later())),
+                created: c.created.clone(),
+                later,
+                head,
             })
         })
         .collect()
@@ -169,9 +250,12 @@ pub fn open_records(comments: &[Comment], login: &str, me: &str) -> Vec<Open> {
 pub fn release_text(open: &Open, head: Option<&str>, owed: &Owed, me: &str) -> String {
     let head = head.or(open.head.as_deref()).unwrap_or("unknown");
     let result = match (open.later, open.role.as_str()) {
-        (true, _) => "a later comment of this agent holds any result",
-        (false, "reviewer") => "no verdict was posted",
-        (false, _) => "the saved work is on the branch of the record",
+        (Later::Own, _) => "a later comment of this agent holds any result",
+        (Later::None, "reviewer") => "no verdict was posted",
+        (Later::Unclear, "reviewer") => {
+            "no verdict with the name of this agent was found, but a later comment names no agent"
+        }
+        (_, _) => "the saved work is on the branch of the record",
     };
     format!(
         "Ownership released: {}\nRole: {}\nOwner: {}\nFinal head: {head}\nResult: stopped ({}); {result}. \
@@ -214,7 +298,7 @@ impl Ctx<'_> {
 
     fn comments(&self, number: u64) -> Result<Vec<Comment>, CoorError> {
         let path = format!("repos/{}/issues/{number}/comments", self.repo);
-        let jq = ".[] | {url: .html_url, author: .user.login, body: (.body // \"\")} | tojson";
+        let jq = ".[] | {url: .html_url, author: .user.login, created: .created_at, body: (.body // \"\")} | tojson";
         let text = self.call(&words(&["api", "--paginate", &path, "--jq", jq]))?;
         text.lines()
             .filter(|line| !line.trim().is_empty())
@@ -226,25 +310,35 @@ impl Ctx<'_> {
             .collect()
     }
 
-    /// The head of PR `number`; `None` when the call fails (an issue has no head).
-    fn pr_head(&self, number: u64) -> Option<String> {
+    /// The head of PR `number`. A failed read is an error: the head of the
+    /// record can be old, and a release must not name an old head as final.
+    fn pr_head(&self, number: u64) -> Result<String, CoorError> {
         let path = format!("repos/{}/pulls/{number}", self.repo);
-        let text = self
-            .call(&words(&["api", &path, "--jq", ".head.sha"]))
-            .ok()?;
-        full_sha(text.trim())
+        let text = self.call(&words(&["api", &path, "--jq", ".head.sha"]))?;
+        full_sha(&text)
+            .ok_or_else(|| CoorError::Transport(format!("the head of PR #{number} is not valid")))
     }
 
     /// Release each open record of this agent in the thread of `owed`. The
     /// answer is the URLs of the posted releases. The thread is read before
     /// each step, so a second run after a post (also a post whose answer
-    /// was lost) finds the release and posts nothing.
-    pub fn release(&self, login: &str, owed: &Owed) -> Result<Vec<String>, CoorError> {
-        let open = open_records(&self.comments(owed.number)?, login, self.me);
+    /// was lost) finds the release and posts nothing. The first read fixes
+    /// the records of `owed`, so a retry never releases a newer record.
+    pub fn release(&self, login: &str, owed: &mut Owed) -> Result<Vec<String>, CoorError> {
+        let mut open = open_records(&self.comments(owed.number)?, login, self.me);
+        open.retain(|record| owed.covers(record));
+        owed.records
+            .get_or_insert_with(|| open.iter().map(|record| record.url.clone()).collect());
         if open.is_empty() {
             return Ok(Vec::new());
         }
-        let head = self.pr_head(owed.number);
+        // GitHub gives a PR comment a `/pull/<N>` URL; an issue has no head.
+        let pull = format!("/pull/{}#", owed.number);
+        let head = if open.iter().any(|record| record.url.contains(&pull)) {
+            Some(self.pr_head(owed.number)?)
+        } else {
+            None
+        };
         let path = format!("repos/{}/issues/{}/comments", self.repo, owed.number);
         let mut posted = Vec::new();
         for record in &open {
@@ -296,6 +390,9 @@ pub fn write_owed(path: &Path, owed: &[Owed]) -> Result<(), CoorError> {
     std::fs::rename(&new, path).map_err(io)
 }
 
+#[cfg(test)]
+#[path = "record_retry_tests.rs"]
+mod retry_tests;
 #[cfg(test)]
 #[path = "record_release_tests.rs"]
 pub(crate) mod tests;

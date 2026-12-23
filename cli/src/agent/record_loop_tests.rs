@@ -44,6 +44,18 @@ fn the_released_keys_owe_one_release_for_each_thread() {
 }
 
 #[test]
+fn two_stops_on_one_thread_stay_two_entries_with_their_stop_times() {
+    let owed = owed_for(&["issue:7".to_string()], "session ended");
+    let mut all = Vec::new();
+    keep(&mut all, owed.clone(), "2026-12-23T13:00:00Z");
+    keep(&mut all, owed.clone(), "2026-12-23T13:00:00Z");
+    assert_eq!(all.len(), 1, "the same entry is kept one time");
+    keep(&mut all, owed, "2026-12-23T14:00:00Z");
+    let times: Vec<_> = all.iter().filter_map(|o| o.stopped.as_deref()).collect();
+    assert_eq!(times, ["2026-12-23T13:00:00Z", "2026-12-23T14:00:00Z"]);
+}
+
+#[test]
 fn a_failed_login_read_keeps_each_release_and_posts_nothing() {
     let fake = Fake::new(vec![comment(1, "bot", &record("reviewer", "bot / w1"))]);
     let gh = |args: &[String], left: Duration| {

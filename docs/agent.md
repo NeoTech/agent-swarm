@@ -507,7 +507,9 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   6 seconds (`gh`, or the program in `COOR_GH`; the repository is `REPO` of
   `agent.env`). A failure is one log line and an entry in
   `record-release.json`; the next round start tries one more time, then
-  logs `gave up ... post it by hand`.
+  logs `gave up ... post it by hand`. A failed read of the PR head and a
+  missing `REPO` are failures too. The retry covers only the records that
+  were open at the stop, never a newer record.
 - **Pauses.** The `STOP` file; the `PAUSE` file (#537), with the same
   effect, for a tool that is not the operator, for example a budget pacer:
   it writes `PAUSE` with the reason in its first line and removes it to

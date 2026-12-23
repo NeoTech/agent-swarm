@@ -19,8 +19,17 @@ pub fn comment(n: usize, author: &str, body: &str) -> Comment {
     Comment {
         url: format!("https://github.com/a/b/pull/7#issuecomment-{n}"),
         author: author.into(),
+        created: format!("2026-12-23T13:{:02}:00Z", n % 60),
         body: body.into(),
     }
+}
+
+/// Make the thread an issue: `/issues/` URLs and no PR head.
+pub fn on_issue(fake: &Fake) {
+    for c in fake.thread.borrow_mut().iter_mut() {
+        c.url = c.url.replace("/pull/", "/issues/");
+    }
+    fake.pr.set(false);
 }
 
 /// A fake GitHub: one thread, the login `bot`, and a post that can fail.
@@ -29,7 +38,8 @@ pub struct Fake {
     pub calls: RefCell<Vec<String>>,
     /// 0: posts work; 1: the post fails; 2: the post arrives but the answer is lost.
     pub post_mode: Cell<u8>,
-    pub pr: bool,
+    /// False: the read of the PR head fails.
+    pub pr: Cell<bool>,
 }
 
 impl Fake {
@@ -38,7 +48,7 @@ impl Fake {
             thread: RefCell::new(thread),
             calls: RefCell::new(Vec::new()),
             post_mode: Cell::new(0),
-            pr: true,
+            pr: Cell::new(true),
         }
     }
 
@@ -76,7 +86,7 @@ impl Fake {
             };
         }
         if line.contains("/pulls/") {
-            return if self.pr {
+            return if self.pr.get() {
                 Ok(format!("{PR_HEAD}\n"))
             } else {
                 failed()
@@ -88,8 +98,9 @@ impl Fake {
                 .borrow()
                 .iter()
                 .map(|c| {
-                    serde_json::json!({"url": c.url, "author": c.author, "body": c.body})
-                        .to_string()
+                    serde_json::json!({"url": c.url, "author": c.author,
+                        "created": c.created, "body": c.body})
+                    .to_string()
                 })
                 .collect();
             return Ok(text.join("\n"));
@@ -103,10 +114,16 @@ pub fn owed() -> Owed {
         number: 7,
         key: "issue:7".into(),
         reason: "the PAUSE file of the agent, for example a budget stop".into(),
+        records: None,
+        stopped: None,
     }
 }
 
 pub fn run(fake: &Fake) -> Result<Vec<String>, CoorError> {
+    run_owed(fake, &mut owed())
+}
+
+pub fn run_owed(fake: &Fake, owed: &mut Owed) -> Result<Vec<String>, CoorError> {
     let gh = |args: &[String], left: Duration| fake.gh(args, left);
     let ctx = Ctx {
         gh: &gh,
@@ -114,7 +131,7 @@ pub fn run(fake: &Fake) -> Result<Vec<String>, CoorError> {
         me: "w1",
         deadline: Instant::now() + BUDGET,
     };
-    ctx.release("bot", &owed())
+    ctx.release("bot", owed)
 }
 
 #[test]
@@ -253,7 +270,7 @@ fn a_failed_post_is_tried_again_and_a_lost_answer_is_not_posted_twice() {
 
 #[test]
 fn a_writer_record_on_an_issue_names_its_last_head_and_a_later_comment() {
-    let mut fake = Fake::new(vec![
+    let fake = Fake::new(vec![
         comment(
             1,
             "bot",
@@ -262,10 +279,13 @@ fn a_writer_record_on_an_issue_names_its_last_head_and_a_later_comment() {
         comment(
             2,
             "bot",
-            &format!("Published head: {PR_HEAD}\nExpected remote: {PR_HEAD}"),
+            &format!(
+                "Progress of https://github.com/a/b/issues/7#issuecomment-1\n\
+                 Published head: {PR_HEAD}\nExpected remote: {PR_HEAD}"
+            ),
         ),
     ]);
-    fake.pr = false;
+    on_issue(&fake);
     run(&fake).expect("the release is posted");
     let text = fake.thread.borrow()[2].body.clone();
     assert!(
@@ -288,7 +308,7 @@ fn no_call_starts_after_the_time_limit() {
         me: "w1",
         deadline: Instant::now(),
     };
-    assert!(ctx.release("bot", &owed()).is_err());
+    assert!(ctx.release("bot", &mut owed()).is_err());
     assert!(fake.calls.borrow().is_empty());
 }
 

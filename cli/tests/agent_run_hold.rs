@@ -100,7 +100,7 @@ mod unix {
         take(&agent, "7");
         let record = "<!-- ownership: reviewer -->\nOwner: bot / session 1 / sender-from-token\nState: active";
         let line = serde_json::json!({"url": "https://github.com/a/b/pull/7#issuecomment-1",
-            "author": "bot", "body": record});
+            "author": "bot", "created": "2026-12-23T13:00:00Z", "body": record});
         std::fs::write(agent.fake.join("gh.thread"), format!("{line}\n")).unwrap();
         hold_all(&agent);
         std::fs::remove_file(agent.root().join("STOP")).unwrap();
@@ -121,6 +121,24 @@ mod unix {
             "{posts}"
         );
         assert!(!agent.root().join("record-release.json").exists());
+    }
+
+    /// #623: with no REPO in agent.env the release is kept for the retry.
+    #[test]
+    fn a_record_release_with_no_repo_is_kept_for_the_next_round() {
+        let agent = Agent::new("claude", &[("REPO", "")]);
+        let mut child = paused(&agent);
+        take(&agent, "7");
+        hold_all(&agent);
+        std::fs::remove_file(agent.root().join("STOP")).unwrap();
+        agent.wait_log("agent.env has no REPO", 10);
+        let kept = agent.root().join("record-release.json");
+        wait_for("the kept release", || kept.exists());
+        term(&child);
+        assert!(child.wait().unwrap().success());
+        let kept = std::fs::read_to_string(kept).unwrap();
+        assert!(kept.contains("\"issue:7\""), "{kept}");
+        assert!(!agent.fake.join("gh.calls").exists(), "a call was made");
     }
 
     /// The case of #595: the process ended and was reaped before the signal.

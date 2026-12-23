@@ -48,14 +48,14 @@ esac
 "#;
 
 /// The fake GitHub CLI (#623): it records each call, answers the login
-/// `bot`, the comments of `gh.thread` (JSON lines), and a post. A PR head
-/// read fails. The loop gets it in COOR_GH, so no test reaches a real `gh`.
+/// `bot`, the comments of `gh.thread` (JSON lines), a post, and one head for
+/// each PR. The loop gets it in COOR_GH, so no test reaches a real `gh`.
 const FAKE_GH: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_DIR/gh.calls"
 case "$*" in
   "api user"*) echo bot ;;
   *POST*) printf '%s\n' "$*" >> "$FAKE_DIR/gh.posts"; echo url ;;
-  *"/pulls/"*) exit 1 ;;
+  *"/pulls/"*) echo 89abcdef0123456789abcdef0123456789abcdef ;;
   *"/comments"*) cat "$FAKE_DIR/gh.thread" 2>/dev/null ;;
   *) exit 1 ;;
 esac

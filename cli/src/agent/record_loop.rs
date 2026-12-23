@@ -6,6 +6,7 @@ use crate::error::CoorError;
 use crate::issue_source::{run_program, ENV_GH};
 
 use super::env_file as keys;
+use super::record;
 use super::record_release::{self as rr, Ctx, Owed};
 use super::run::Loop;
 
@@ -38,10 +39,24 @@ pub fn owed_for(keys: &[String], reason: &str) -> Vec<Owed> {
                 number,
                 key: key.clone(),
                 reason: reason.to_string(),
+                records: None,
+                stopped: None,
             });
         }
     }
     owed
+}
+
+/// Add the failed releases of a stop to the kept ones. The time of the stop
+/// bounds the retry when the thread was not read. Two stops on one thread
+/// stay two entries, because each covers only its own records.
+pub fn keep(all: &mut Vec<Owed>, failed: Vec<Owed>, stopped: &str) {
+    for mut item in failed {
+        item.stopped = Some(stopped.to_string());
+        if !all.contains(&item) {
+            all.push(item);
+        }
+    }
 }
 
 /// Do each owed release in one time limit. The answer is the releases that
@@ -61,8 +76,8 @@ pub fn settle(ctx: &Ctx<'_>, owed: Vec<Owed>) -> Vec<(Owed, CoorError)> {
         }
     };
     let mut failed = Vec::new();
-    for item in owed {
-        if let Err(err) = ctx.release(&login, &item) {
+    for mut item in owed {
+        if let Err(err) = ctx.release(&login, &mut item) {
             failed.push((item, err));
         }
     }
@@ -76,7 +91,7 @@ impl Loop<'_> {
             .unwrap_or_else(|| "gh".into())
     }
 
-    /// Run the owed releases; log each post and each failure.
+    /// Run the owed releases; log each failure and answer the failed ones.
     fn run_owed(&self, owed: Vec<Owed>) -> Vec<Owed> {
         if owed.is_empty() {
             return owed;
@@ -84,7 +99,7 @@ impl Loop<'_> {
         let Some(repo) = self.agent_env.get(keys::REPO).filter(|r| !r.is_empty()) else {
             self.log
                 .line("cannot release the ownership records: agent.env has no REPO");
-            return Vec::new();
+            return owed;
         };
         let program = self.gh_program();
         let gh = |args: &[String], left: Duration| run_program(&program, args, left);
@@ -110,6 +125,7 @@ impl Loop<'_> {
     /// After the release of left leases: release the open records of this
     /// agent on their threads. A failure is kept for the next round start.
     pub(super) fn release_records(&self, released: &[String], when: &str) {
+        let stopped = record::rfc3339(record::now());
         let why = reason(self.pause_reason().as_deref(), when);
         let failed = self.run_owed(owed_for(released, &why));
         if failed.is_empty() {
@@ -120,11 +136,7 @@ impl Loop<'_> {
             self.log.line(&format!("{err}; it is written again"));
             Vec::new()
         });
-        for item in failed {
-            if all.iter().all(|o| o.number != item.number) {
-                all.push(item);
-            }
-        }
+        keep(&mut all, failed, &stopped);
         match rr::write_owed(&path, &all) {
             Ok(()) => self
                 .log
