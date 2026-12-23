@@ -42,7 +42,9 @@
   - A check in flight counts after the change to typed delivery, and the 60 s
     of a `READY` start when its check ends. A `READY` that is too old tells
     no level. A level line that no channel server read goes through the
-    typed gate: an old level does not come after a new one.
+    typed gate: an old level does not come after a new one. The typed gate
+    takes that line and the check in flight under one lock, so a change
+    between two locks cannot give an old `full` after `review-only`.
   - Nudges next to each other need one check in the channel delivery.
   - A text `HOLD`, `STOP` or `FREEZE` to a group does not wait for the gate.
   - A level line that gets a late Enter is not typed a second time.

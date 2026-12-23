@@ -43,6 +43,19 @@ impl Running {
         }
     }
 
+    /// A check that has ended with `outcome` at `at` (tests only).
+    #[cfg(test)]
+    pub fn ended(outcome: Outcome, task: Option<Task>, at: Instant) -> Running {
+        let (tx, result) = mpsc::channel();
+        let _ = tx.send((outcome, Duration::ZERO));
+        Running {
+            task,
+            started: at,
+            result,
+            again: false,
+        }
+    }
+
     /// The result, or `None` while the check runs.
     pub fn poll(&self, now: Instant) -> Option<Ended> {
         match self.result.try_recv() {

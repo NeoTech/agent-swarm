@@ -12,7 +12,9 @@ item. The base rules are in [541-wrap-preflight.md](541-wrap-preflight.md).
    check. The last level line that no channel server read goes to the typed
    gate too, not to the typed feed. The typed gate gives it before the level
    of the check in flight. Else an old `full` can come after a new
-   `review-only`.
+   `review-only`. The typed gate takes the line and the check under one
+   lock: with two locks, a change between them gives the check first and the
+   old line at the next poll.
 2. **The age of a `READY` starts when its check ends.** The thread of the
    check measures its time. The time of the poll does not count, because the
    gate does not poll while the channel is away. A `READY` that is too old

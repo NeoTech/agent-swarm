@@ -144,6 +144,8 @@ impl Gate {
     }
 
     fn shared(&self) -> MutexGuard<'_, Shared> {
+        #[cfg(test)]
+        tests::case_tests::before_lock();
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -154,16 +156,15 @@ impl Gate {
         task: Option<Task>,
         note: &mut dyn FnMut(&str),
     ) -> Decision {
-        let mut decision = Decision {
-            hold: true,
-            notice: self.shared().untold.take(),
-        };
-        if !matches!(self.state, GateState::Checking(..)) {
-            let other = self.shared().handed_over.take();
-            if let Some(mut running) = other {
-                running.task = None;
-                self.state = GateState::Checking(running);
-            }
+        // One lock: a hand-over between two locks gave an old level (#579).
+        let mut shared = self.shared();
+        let idle = !matches!(self.state, GateState::Checking(..));
+        let (notice, other) = (shared.untold.take(), shared.handed_over.take_if(|_| idle));
+        drop(shared);
+        let mut decision = Decision { hold: true, notice };
+        if let Some(mut running) = other {
+            running.task = None;
+            self.state = GateState::Checking(running);
         }
         if let GateState::Checking(running) = &self.state {
             let (checked, again) = (running.task, running.again);

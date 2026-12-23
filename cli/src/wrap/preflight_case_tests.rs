@@ -1,4 +1,5 @@
 //! Tests of the preflight gate of `coor wrap` for the cases of NeoTech/agent-swarm#579: a check in flight at the change to the typed delivery, the age of a `READY`, and a `GO` or a `resume` during a `WAIT`; rules from docs/decisions/579-wrap-preflight-cases.md.
+use std::cell::RefCell;
 use std::sync::mpsc::{channel, Sender};
 
 use super::*;
@@ -144,5 +145,52 @@ fn the_typed_delivery_gives_a_go_to_the_gate() {
         );
         assert_eq!(gate.shared().until, None, "{order:?}");
         assert!(!deliverer.take_go(), "one time only");
+    }
+}
+
+thread_local! {
+    /// The test seam of `Gate::shared`: runs before each lock of this thread.
+    static BEFORE_LOCK: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) };
+}
+
+/// Run the hook of this thread. A lock inside the hook runs no hook.
+pub(in super::super) fn before_lock() {
+    let Some(mut hook) = BEFORE_LOCK.with(|slot| slot.borrow_mut().take()) else {
+        return;
+    };
+    hook();
+    BEFORE_LOCK.with(|slot| *slot.borrow_mut() = Some(hook));
+}
+
+/// The channel ends between two locks of a typed poll: its unread `full`
+/// line must not come after the `review-only` of its ended check (#579).
+#[test]
+fn a_hand_over_between_two_locks_of_a_poll_gives_no_old_level() {
+    for at_lock in 1..=4 {
+        let mut channel = Gate::new(Level::ReviewOnly, seq_checker(vec![FULL]));
+        let t0 = Instant::now();
+        let told = poll_until(&mut channel, t0, DIRECT, &mut Vec::new());
+        assert_eq!(told, allow(FULL_NOTICE));
+        channel.state = GateState::Checking(Running::ended(REVIEW, DIRECT, t0));
+        let mut typed = channel.twin();
+        let mut locks = 0;
+        let hook: Box<dyn FnMut()> = Box::new(move || {
+            locks += 1;
+            if locks == at_lock {
+                channel.hand_over(Some(FULL_NOTICE));
+            }
+        });
+        BEFORE_LOCK.with(|slot| *slot.borrow_mut() = Some(hook));
+        let mut notices = Vec::new();
+        for _ in 0..3 {
+            notices.extend(typed.poll(t0, None, &mut |_| {}).notice);
+        }
+        BEFORE_LOCK.with(|slot| slot.borrow_mut().take());
+        assert_eq!(
+            notices.last(),
+            Some(&REVIEW_ONLY_NOTICE),
+            "{at_lock}: {notices:?}"
+        );
+        assert!(typed.shared().told_review, "{at_lock}");
     }
 }
