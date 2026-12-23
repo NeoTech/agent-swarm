@@ -17,7 +17,8 @@ pub const PENDING_FILE: &str = "pending.jsonl";
 /// The state of the kept lines in the loop (#576).
 #[derive(Debug, Default)]
 pub struct Kept {
-    /// A kept line is not handled: the loop pauses and takes no newer line.
+    /// A kept line is not handled: the loop pauses, and each newer line
+    /// goes to [`Kept::later`].
     pub stuck: bool,
     /// The seq of each kept line that this process handled. A retry of the
     /// pending file and a replay of the monitor skip it (review 4 of PR #580).
@@ -26,7 +27,17 @@ pub struct Kept {
     /// read-only disk, review 6 of PR #580), oldest first. The next pump
     /// handles them before the file and before a newer line.
     pub queued: Vec<String>,
+    /// The lines that the monitor sent while a kept line was not handled,
+    /// oldest first (review 8 of PR #580). The loop keeps taking events, so
+    /// the monitor thread does not stop and its heartbeat renews the leases.
+    /// They are handled after [`Kept::queued`] and [`PENDING_FILE`].
+    pub later: std::collections::VecDeque<String>,
 }
+
+/// The most lines in [`Kept::later`]. A message body is at most 8 KiB
+/// (`MAX_BODY_BYTES` of the broker), so the list stays under some tens of
+/// MiB. A line after the limit is not kept, and the log names its seq.
+pub const LATER_MAX: usize = 4096;
 
 #[cfg(test)]
 thread_local! {
@@ -105,22 +116,50 @@ impl Loop<'_> {
     }
 
     /// Handle the lines kept at the settle limit, then delete their file.
-    /// False while a kept line is not handled: the caller then takes no
-    /// newer line, so an old hold cannot come after a newer `GO`, and the
-    /// loop pauses ([`Kept::stuck`]). In one process each kept line
+    /// False while a kept line is not handled: a newer line then waits in
+    /// [`Kept::later`], so an old hold cannot come after a newer `GO`, and
+    /// the loop pauses ([`Kept::stuck`]). In one process each kept line
     /// is handled one time ([`Kept::done`]). A restart between the
     /// handling and the deletion handles a line again: a hold is replaced,
     /// not added, and the inbox does not take a record that it has already
     /// ([`append_record`], review 7 of PR #580).
     pub(super) fn take_pending(&mut self) -> bool {
-        self.kept.stuck = !(self.handle_queued() && self.handle_pending());
+        self.kept.stuck = !(self.handle_queued() && self.handle_pending() && self.handle_later());
         !self.kept.stuck
+    }
+
+    /// Keep a line that the monitor sent while a kept line is not handled
+    /// (review 8 of PR #580). After [`LATER_MAX`] lines, the line is not
+    /// kept: the log says so and names its seq.
+    pub(super) fn keep_later(&mut self, text: String) {
+        if self.kept.later.len() < LATER_MAX {
+            self.kept.later.push_back(text);
+            return;
+        }
+        let seq = seq_of(&text).map_or_else(|| "with no seq".to_string(), |s| format!("seq {s}"));
+        self.log.line(&format!(
+            "monitor: LOST {seq}: {LATER_MAX} lines wait behind a line that is \
+             not handled; this line is not kept and does not go to the inbox"
+        ));
+    }
+
+    /// Handle the lines of [`Kept::later`], oldest first. False while one of
+    /// them is not handled: it and each line after it stay.
+    fn handle_later(&mut self) -> bool {
+        while let Some(line) = self.kept.later.pop_front() {
+            if !self.handle_kept(&line) {
+                self.kept.later.push_front(line);
+                return false;
+            }
+        }
+        true
     }
 
     /// Handle the lines kept in memory only ([`Kept::queued`]), oldest
     /// first. False while one of them is not handled: it and each line
     /// after it stay. They are older than each line in [`PENDING_FILE`]:
-    /// the loop takes no line while a kept line is not handled.
+    /// while a kept line is not handled, a newer line goes to
+    /// [`Kept::later`], not to the file.
     fn handle_queued(&mut self) -> bool {
         // As in [`Loop::handle_pending`]: the retry of an UNFREEZE finds no
         // hold in the table and writes nothing, so the table of the failed
@@ -229,8 +268,8 @@ impl Loop<'_> {
     }
 
     /// Keep a line whose holds or inbox write failed: the monitor can move
-    /// its cursor past it. The loop pauses and takes no newer line until a
-    /// pump handled this one. When [`PENDING_FILE`] cannot be written either,
+    /// its cursor past it. The loop pauses, and each newer line waits in
+    /// [`Kept::later`] until a pump handled this one. When [`PENDING_FILE`] cannot be written either,
     /// the line stays in memory ([`Kept::queued`], review 6 of PR #580).
     pub(super) fn keep_failed(&mut self, text: &str) {
         self.kept.stuck = true;
@@ -248,7 +287,7 @@ impl Loop<'_> {
 
     /// Write the line to [`PENDING_FILE`]. False when it cannot. The file does
     /// not exist here: [`Loop::take_pending`] removed it before the loop took
-    /// a line, and the loop takes no line after a kept one.
+    /// a line, and a line after a kept one goes to [`Kept::later`].
     fn keep_pending(&self, text: &str) -> bool {
         let written = self.write_pending(text);
         if let Err(err) = &written {

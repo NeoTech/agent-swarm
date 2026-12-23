@@ -106,11 +106,6 @@ pub(super) trait Drain {
     fn beat(&self);
     /// End the holds that are too old.
     fn end_old_holds(&mut self);
-    /// True while a line that was taken is not handled: no newer line is
-    /// taken before it (#576).
-    fn blocked(&self) -> bool {
-        false
-    }
 
     /// Handle each waiting event. The heartbeat comes after each event too,
     /// so a stream of events with no pause and no log line still gets a
@@ -124,9 +119,6 @@ pub(super) trait Drain {
         // A short wait for each line: the monitor sends the next one only
         // after the loop took this one (a rendezvous channel).
         for _ in 0..DRAIN_MAX {
-            if self.blocked() {
-                break;
-            }
             let Ok(event) = self.events().recv_timeout(Duration::from_millis(5)) else {
                 break;
             };
@@ -144,7 +136,7 @@ pub(super) trait Drain {
         let end = Instant::now() + max;
         loop {
             let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() || self.blocked() {
+            if left.is_zero() {
                 break;
             }
             let Ok(event) = self.events().recv_timeout(quiet.min(left)) else {
@@ -177,7 +169,11 @@ impl Drain for Loop<'_> {
                 if self.handled_as_kept(&text) {
                     return;
                 }
-                if !self.on_line(&text) {
+                // A kept line is not handled: this newer line waits behind
+                // it, and the monitor keeps sending (review 8 of PR #580).
+                if self.kept.stuck {
+                    self.keep_later(text);
+                } else if !self.on_line(&text) {
                     self.keep_failed(&text);
                 }
             }
@@ -190,10 +186,6 @@ impl Drain for Loop<'_> {
                 self.monitor_ended = Some(why);
             }
         }
-    }
-
-    fn blocked(&self) -> bool {
-        self.kept.stuck
     }
 
     fn beat(&self) {
@@ -214,12 +206,11 @@ impl Drain for Loop<'_> {
 
 impl Loop<'_> {
     /// Handle each event that the monitor sent, and end old holds.
+    /// While a kept line is not handled, the events are still taken: a newer
+    /// line waits behind it in [`Kept::later`] (review 8 of PR #580).
     pub fn pump(&mut self) {
-        if self.take_pending() {
-            self.drain();
-        } else {
-            self.beat();
-        }
+        self.take_pending();
+        self.drain();
         self.end_old_holds();
     }
 
@@ -236,8 +227,9 @@ impl Loop<'_> {
     /// of zero so the waiting line is the one case of #576.
     fn settle_bounded(&mut self, quiet: Duration, max: Duration) {
         if !self.take_pending() {
-            // A kept line is not handled: no newer line comes before it.
-            self.beat();
+            // A kept line is not handled: the session does not start, and
+            // the newer lines wait behind it in [`Kept::later`].
+            self.drain();
             self.end_old_holds();
             return;
         }
@@ -357,3 +349,7 @@ mod limit_tests;
 #[cfg(test)]
 #[path = "listen_failed_write_tests.rs"]
 mod failed_write_tests;
+
+#[cfg(test)]
+#[path = "listen_later_tests.rs"]
+mod later_tests;

@@ -84,6 +84,10 @@
   the lease lookup fails, does not add an inbox line that the inbox file has
   already (also after a restart), and writes the holds file before an
   `UNFREEZE` that waited in memory.
+  While a message waits, the loop keeps taking the monitor events, so the
+  monitor heartbeat goes on and the leases do not expire. Each newer message
+  waits in memory behind it (at most 4096; the log names the seq of each
+  message after that limit) and is handled after it, in order.
 - Fix: rare cases of `coor repo prune` and `coor repo restore` (#578).
   - `restore` refuses a last log line that no cut write can leave: a value
     that does not start as a text, or a cut character in the tip.

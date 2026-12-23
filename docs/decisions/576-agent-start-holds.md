@@ -25,23 +25,39 @@ overrule each entry.
   twice. A second inbox line is better than a lost hold.
 - **A kept line that fails** (review 2 of PR #580): a line of
   `pending.jsonl` whose holds or inbox write fails stays in the file. While
-  a kept line is not handled (it cannot be read, written or deleted), the
-  pump takes no newer line from the monitor. So an old `HOLD #N` cannot come
-  after a newer `GO` of the same sender. The loop pauses with the reason
+  a kept line is not handled (it cannot be read, written or deleted), each
+  newer line from the monitor waits behind it (see "Newer lines while a line
+  waits" below). So an old `HOLD #N` cannot come after a newer `GO` of the
+  same sender. The loop pauses with the reason
   `a line in pending.jsonl is not handled yet`, so no session starts with
   no listener. Each pump tries the file again; the pause ends when it is
   handled.
 - **A new line that fails** (review 3 of PR #580): each line from the monitor
   whose holds or inbox write fails goes to `pending.jsonl` too, at the limit
-  and in each pump. `drain` and `settle_for` then take no newer line. A
+  and in each pump. Each newer line then waits behind it. A
   scoped hold goes to the inbox only after a good holds write, so a retry adds
   it one time. The retry writes the holds table first: a `GO` that ended a hold
   only in memory is then on the disk. When `pending.jsonl` cannot be written
   either (a full or a read-only disk, review 6 of PR #580), the line stays in
-  memory, the loop still pauses and takes no newer line, and the next pump
+  memory, the loop still pauses, each newer line waits behind it, and the next pump
   handles it before each newer line. A restart before then loses that line,
   and the log says so. Dropped: a line that is lost at once and a loop that
   takes newer lines before it.
+- **Newer lines while a line waits** (review 8 of PR #580): the loop keeps
+  taking events from the monitor while a kept line is not handled. A new
+  line goes to the in-memory list `Kept::later`. Each pump handles it after
+  the lines in memory and in `pending.jsonl`, in the order of arrival, and
+  stops at the first line that fails. Notes and `Ended` are handled at once.
+  Why: the monitor channel is a rendezvous channel. A loop that takes no event
+  stops the monitor thread in its send, so its heartbeat stops and the leases
+  of the running session expire after 15 min (a double lease). The list
+  holds at most 4096 lines (`LATER_MAX`; a body is at most 8 KiB). A line
+  after the limit is not kept: the log line starts `monitor: LOST` and names
+  its seq. A restart loses the list: the monitor moved its cursor past each
+  line in it. Dropped: stop taking events (the leases expire), write each
+  newer line to `pending.jsonl` (the disk fault that holds the first line
+  often fails that write too), and stop taking events at the limit (the
+  leases expire again).
 - **A line handled one time** (review 4 of PR #580): the loop keeps the seq
   of each kept line that it handled in this process. When the update of
   `pending.jsonl` fails, the next pump does not handle that line again. When
