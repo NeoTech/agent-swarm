@@ -35,7 +35,9 @@ Issue: NeoTech/agent-swarm#590 (six points and one comment).
    (`cli/src/digest_help_fix.rs`). `names_fix` of `--riders` does not change:
    there, a PR in doubt must not ride. After the number, the PR is the
    subject of the fix only when a fix word or a linking word (`is`, `will`)
-   comes first: `#30 blocks the fix #31` calls only #31 the fix.
+   comes first: `#30 blocks the fix #31` calls only #31 the fix. When the
+   number before is the subject of the fix, the fix words are its own:
+   `#31 fixes the regression introduced by #30` calls only #31 the fix.
 9. **`BrokerClaims` moved to `digest_help_claims.rs`, and `WantedFilter` to
    `digest_help_filter.rs`**, because of the 400-line limit.
 

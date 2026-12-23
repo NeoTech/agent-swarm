@@ -89,10 +89,32 @@ fn is_object(words: &[&str]) -> bool {
 }
 
 /// True when the words before the number call it the fix. In `the fix for
-/// #30 is #31`, [`before`] reads past `#30 is`, and #31 is the fix.
+/// #30 is #31`, [`before`] reads past `#30 is`, and #31 is the fix. When the
+/// number before is the subject of the fix, the fix words are its own: in
+/// `#31 fixes the regression of #30`, #30 is not the fix.
 fn before_says_fix(head: &str) -> bool {
+    if last_number_end(head)
+        .is_some_and(|end| after_says_fix(&after(head.get(end..).unwrap_or(""))))
+    {
+        return false;
+    }
     let (words, linked) = before(head);
     says_fix(&words) && (linked || !is_object(&words))
+}
+
+/// The byte position after the last `#<digits>` of the text that is a whole
+/// word, as [`is_number`] reads it.
+fn last_number_end(text: &str) -> Option<usize> {
+    text.match_indices('#').rev().find_map(|(at, _)| {
+        let rest = text.get(at + 1..)?;
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let end = at + 1 + digits;
+        let whole = !text
+            .get(end..)
+            .and_then(|t| t.chars().next())
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '#');
+        (digits > 0 && whole).then_some(end)
+    })
 }
 
 /// The words before the number, back to the number before it, and true when
@@ -213,6 +235,9 @@ mod tests {
             "#30 and the fix #31",
             "The fix for #30 is #31",
             "The fix for #30 is open",
+            // Review of PR 615 at 49871a0f: the fix word belongs to #31.
+            "#31 fixes the regression introduced by #30",
+            "#31 will fix the bug of #30",
             "The fix is #300",
             "",
         ] {
@@ -221,5 +246,9 @@ mod tests {
         assert!(is_called_fix("Broken by #30, the fix is #31", 31));
         assert!(is_called_fix("#30 blocks the fix #31", 31));
         assert!(is_called_fix("The fix for #30 is #31", 31));
+        assert!(is_called_fix(
+            "#31 fixes the regression introduced by #30",
+            31
+        ));
     }
 }

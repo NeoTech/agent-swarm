@@ -69,7 +69,8 @@
     audit.
   - Changed: a PR comes first as the fix of a red main only when a comment
     calls it the fix. A comment that only names the PR is not enough, and
-    in `the fix for #30 is #31`, #31 is the fix.
+    in `the fix for #30 is #31`, #31 is the fix. In `#31 fixes the
+    regression introduced by #30`, only #31 is the fix.
     `--riders` still holds each named PR.
 - Fix: rare cases of `coor repo prune` and `coor repo restore` (#578).
   - `restore` refuses a last log line that no cut write can leave: a value
