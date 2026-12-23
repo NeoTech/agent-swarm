@@ -215,7 +215,7 @@ pub fn value_notes(rules: &ClaimRules, issues: &[Issue], holds: &[Hold]) -> Vec<
     for hold in holds {
         if let (Some(pr), None) = (hold.pr, &hold.branch) {
             notes.push(format!(
-                "issue:{}: the head branch of pull request {pr} is not a branch name that the broker takes: the lease links the pull request only",
+                "issue:{}: the head branch of pull request {pr} is not a branch name that the broker takes: the bridge asks for the lease without the branch",
                 hold.issue
             ));
         }
@@ -290,6 +290,23 @@ pub fn request(action: &Action) -> Value {
         Action::Take(hold) => {
             json!({"op": "take", "key": format!("issue:{}", hold.issue), "holder": hold.holder(), "pr": hold.pr, "branch": hold.branch})
         }
+    }
+}
+
+/// The line of a take that the broker accepted: the pull request link that
+/// the broker kept, not the one that the bridge asked for. The broker leaves
+/// out a link that a lease of a different agent has (docs/protocol.md, section 24).
+pub fn describe_taken(hold: &Hold, answer: &Value) -> String {
+    let kept = answer["pr"].as_u64();
+    let line = describe(&Action::Take(Hold {
+        pr: kept,
+        ..hold.clone()
+    }));
+    match hold.pr {
+        Some(asked) if kept != Some(asked) => format!(
+            "{line} (the broker did not keep the link to pull request {asked}: a lease of a different agent has it)"
+        ),
+        _ => line,
     }
 }
 
