@@ -228,7 +228,8 @@ fn a_blocker_without_a_count_is_a_blocker() {
             blockers: 2,
             should_fix: 0,
             unreadable: false,
-            not_built: false
+            not_built: false,
+            unclear: false,
         }
     );
     // Not the canonical line: bold label, plural tag, text after the counts.
