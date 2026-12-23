@@ -11,7 +11,9 @@
 #   --list           print the case names and exit
 # Needs: bash, tmux, script(1), cargo, and a Claude Code login. It uses tokens.
 # It starts its own tmux server (-L coor-wrap-live-<pid>), never the default server,
-# and it signals only the processes that it started.
+# and it signals only the processes that it started. Each session asks for
+# permissions: the script never uses a mode that skips the questions (#583).
+# No folder trust answer; a preflight that is not READY full stops it (docs/wrap-test.md).
 # Exit status: 0 each case passed, 1 a case failed, 2 the run could not start.
 
 set -u
@@ -38,7 +40,7 @@ type:stop-70s-second-line type:nudge-in-turn type:direct-old type:not-direct-sen
 type:broadcast-no-nudge type:monitor-end ask:permission-dialog hold:when-busy-hold"
 
 usage() {
-  sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -80,12 +82,18 @@ RUN_ID="wl$(date +%s)$$"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 BROKER_PID=""
 STOPPED_PID=""
+# The sessions whose program the script ended (end_session).
+ENDED=""
+SHOT_OF=""
+SHOT=""
 SEQ=0
 RESULTS=""
 PASSED=0
 FAILED=0
 LAST_NUDGE=0
 MARK=0
+# The mark at the start of the current case (cases move MARK).
+CASE_MARK=0
 WHY=""
 
 cleanup() {
@@ -154,12 +162,6 @@ wait_for() {
   done
 }
 
-screen() { tmux -L "$SOCKET" capture-pane -p -t "$1" 2>/dev/null; }
-field_shows() { screen "$1" | grep -q '^❯'; }
-is_busy() { screen "$1" | grep -qi 'esc to interrupt'; }
-dialog_shows() { screen "$1" | grep -Eq 'Do you want to|Esc to cancel|Enter to confirm|enter to confirm'; }
-is_idle() { field_shows "$1" && ! is_busy "$1" && ! dialog_shows "$1"; }
-
 # attach_client <session>: a tmux client on a pseudo-terminal of script(1),
 # as a person who looks at the session. Its input is the FIFO on fd 3, which
 # stays open and quiet until the end of the run.
@@ -194,45 +196,6 @@ start_session() {
   attach_client "$name"
 }
 
-# ready <session>: the input field shows. The script selects yes in the folder trust
-# question. It does not accept the warning of --dangerously-skip-permissions (a person does).
-ready() {
-  local name="$1" end=$(($(date +%s) + 120)) text
-  while [ "$(date +%s)" -lt "$end" ]; do
-    text="$(screen "$name")"
-    case "$text" in
-      *"Yes, I accept"*)
-        screen "$name" >"$WORK/$name-start.txt"
-        echo "wrap-live-test: accept the --dangerously-skip-permissions warning once by hand, then run again" >&2
-        return 1
-        ;;
-      *"trust the files"* | *"trust this folder"*)
-        # Claude Code 2.1.346 marks "No, exit" first: move to the yes item.
-        if printf '%s\n' "$text" | grep -Eq '❯ *([0-9]\. *)?Yes'; then
-          tmux -L "$SOCKET" send-keys -t "$name" Enter
-        else
-          tmux -L "$SOCKET" send-keys -t "$name" Down
-        fi
-        ;;
-    esac
-    if field_shows "$name" && ! dialog_shows "$name"; then
-      sleep 3
-      return 0
-    fi
-    sleep 1
-  done
-  screen "$name" >"$WORK/$name-start.txt"
-  echo "wrap-live-test: the $name session showed no input field in 120 s (no login?)" >&2
-  return 1
-}
-
-# tool_pid <session>: the process of the tool, a child of coor wrap.
-tool_pid() {
-  local wrap
-  wrap="$(tmux -L "$SOCKET" display-message -p -t "$1" '#{pane_pid}')" || return 1
-  pgrep -P "$wrap" | head -n 1
-}
-
 # --- evidence ------------------------------------------------------------------
 
 log_size() {
@@ -250,12 +213,6 @@ no_enter() { window "$1" | grep -q '^coor wrap: no Enter'; }
 # The number of the first window line that has the text.
 line_of() { window "$1" | grep -nF -- "$2" | head -n 1 | cut -d: -f1; }
 
-transcripts() { cat "$CLAUDE_DIR"/projects/*"$RUN_ID$1"/*.jsonl 2>/dev/null; }
-# A line of the user, or a line that Claude Code queued during a turn.
-transcript_has() { transcripts "$1" | grep -F -- "$2" | grep -Eq '"type":"(user|queue-operation)"'; }
-queued_has() { transcripts "$1" | grep -F -- "$2" | grep -q '"type":"queue-operation"'; }
-transcript_count() { transcripts "$1" | grep -F -- "$2" | grep -Ec '"type":"(user|queue-operation)"'; }
-
 # The first line of the wrap log that tells the failure.
 first_line() {
   local line
@@ -267,6 +224,34 @@ first_line() {
 
 tok() { echo "$RUN_ID$1$RANDOM"; }
 
+# --- the preflight level (#583) --------------------------------------------------
+
+# preflight_full <session>: coor wrap runs `coor preflight` before each task. A
+# level other than READY full types a line that no case expects, and the model
+# starts a turn. Run the same check with the same settings before the start.
+preflight_full() {
+  local out status
+  clean_env_args
+  out="$("${CLEAN_ENV[@]}" "$COOR" preflight --tool claude --home "$(home_of "$1")" --allow-no-session \
+    2>"$WORK/preflight-$1.err")"
+  status=$?
+  out="$(printf '%s\n' "$out" | grep -v '^ *$' | tail -n 1)"
+  [ "$status" -eq 0 ] && [ "$out" = "READY full" ] && return 0
+  echo "wrap-live-test: coor preflight for the $1 session gives \"${out:-no result}\" (exit $status), not \"READY full\"." \
+    "coor wrap would type a line of the level into the sessions. Run when the check gives READY full" \
+    "(stderr: preflight-$1.err in the scratch folder, with --keep)" >&2
+  return 1
+}
+
+# level_note <session>: the preflight lines of coor wrap since the start of the
+# case: a changed level or a WAIT, for the FAIL line.
+level_note() {
+  local lines
+  lines="$(tail -c "+$((CASE_MARK + 1))" "$(log_of "$1")" 2>/dev/null |
+    grep -E '^coor wrap: preflight (READY|WAIT)' | sed 's/^coor wrap: //' | sort -u | paste -sd ';' - | sed 's/;/; /g')"
+  [ -n "$lines" ] && echo " (the preflight level changed: $lines)" | sed "s|$WORK|<scratch>|g"
+}
+
 # --- run -----------------------------------------------------------------------
 
 record() {
@@ -275,36 +260,74 @@ record() {
 }
 
 run_case() {
-  local session="$1" name="$2" fn
+  local session="$1" name="$2" fn status
   fn="case_$(echo "$name" | tr - _)"
   if [ -n "$ONLY" ]; then
     case " $ONLY " in *" $name "*) ;; *) return 0 ;; esac
   fi
   echo "wrap-live-test: $session: $name" >&2
+  if ended "$session"; then
+    FAILED=$((FAILED + 1))
+    record "FAIL $name: the script stopped the $session session after an earlier failure | log: $(first_line "$session")"
+    return 0
+  fi
+  # The preflight lines of the wait belong to this case, not to the last one.
+  mark "$session"
+  CASE_MARK="$MARK"
   # A case starts only on an idle session: no idle field in 180 s is a FAIL
   # of this case, and the case does not run (#489 review).
-  if ! wait_for 180 is_idle "$session"; then
+  if ! wait_for 180 may_start "$session"; then
+    WHY="the $session session was not idle in 180 s"
+    refuse_dialog "$session"
     FAILED=$((FAILED + 1))
-    record "FAIL $name: the $session session was not idle in 180 s | log: $(first_line "$session")"
+    record "FAIL $name: $WHY$(level_note "$session") | log: $(first_line "$session")"
     return 0
   fi
   mark "$session"
   WHY=""
-  if "$fn" "$session"; then
-    PASSED=$((PASSED + 1))
-    record "PASS $name"
-  else
-    FAILED=$((FAILED + 1))
-    record "FAIL $name: ${WHY:-failed} | log: $(first_line "$session")"
-  fi
+  "$fn" "$session"
+  status=$?
   if [ -n "$STOPPED_PID" ]; then
     kill -CONT "$STOPPED_PID" 2>/dev/null
     STOPPED_PID=""
   fi
+  # A question can come after the last check of the case: wait for the end of
+  # the turn, so that the case that caused the question gets the FAIL.
+  if ! settle "$session"; then
+    status=1
+    WHY="the $session session was not idle 120 s after the case${WHY:+ (also: $WHY)}"
+  fi
+  refuse_dialog "$session" && status=1
+  if [ "$status" -eq 0 ]; then
+    PASSED=$((PASSED + 1))
+    record "PASS $name"
+  else
+    FAILED=$((FAILED + 1))
+    record "FAIL $name: ${WHY:-failed}$(level_note "$session") | log: $(first_line "$session")"
+  fi
 }
 
+# shellcheck source=scripts/wrap-live-test-screen.sh
+. "$ROOT/scripts/wrap-live-test-screen.sh"
 # shellcheck source=scripts/wrap-live-test-cases.sh
 . "$ROOT/scripts/wrap-live-test-cases.sh"
+
+# Each session starts only when one of its cases runs.
+needed() {
+  local c
+  for c in $CASES; do
+    [ "${c%%:*}" = "$1" ] || continue
+    [ -z "$ONLY" ] && return 0
+    case " $ONLY " in *" ${c#*:} "*) return 0 ;; esac
+  done
+  return 1
+}
+# The settings files first: a scratch path that they cannot hold stops the
+# run before the build.
+for session in type hold ask; do
+  needed "$session" || continue
+  permission_settings "$session" >"$WORK/$session-settings.json" || die "no settings file for the $session session"
+done
 
 if [ -z "$COOR" ]; then
   echo "wrap-live-test: build target/release/coor" >&2
@@ -326,62 +349,19 @@ printf 'set -g window-size manual\nset -g default-size %sx%s\nset -g exit-empty 
 mkfifo "$WORK/client-in" || die "no FIFO for the clients"
 exec 3<>"$WORK/client-in"
 
-# Each session starts only when one of its cases runs.
-needed() {
-  local c
-  for c in $CASES; do
-    [ "${c%%:*}" = "$1" ] || continue
-    [ -z "$ONLY" ] && return 0
-    case " $ONLY " in *" ${c#*:} "*) return 0 ;; esac
-  done
-  return 1
-}
 for session in type hold ask; do
   needed "$session" || continue
-  if [ "$session" = ask ]; then
-    printf '{"permissions":{"defaultMode":"manual","ask":["Bash","Bash(*)"]}}\n' >"$WORK/ask-settings.json"
-    start_session ask --permission-mode manual --settings "$WORK/ask-settings.json" || die "the ask session did not start"
-  else
-    start_session "$session" --dangerously-skip-permissions || die "the $session session did not start"
-  fi
+  preflight_full "$session" || die "the preflight check is not READY full"
+done
+for session in type hold ask; do
+  needed "$session" || continue
+  permission_args "$session"
+  start_session "$session" "${PERMISSION_ARGS[@]}" || die "the $session session did not start"
 done
 for session in type hold ask; do
   needed "$session" || continue
   ready "$session" || die "the $session session is not ready"
 done
-
-stop_sessions() {
-  local s end
-  [ -n "$STOPPED_PID" ] && kill -CONT "$STOPPED_PID" 2>/dev/null
-  STOPPED_PID=""
-  for s in type hold ask; do
-    tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null || continue
-    is_idle "$s" || { tmux -L "$SOCKET" send-keys -t "$s" Escape 2>/dev/null; wait_for 10 is_idle "$s" >/dev/null 2>&1; }
-    tmux -L "$SOCKET" send-keys -t "$s" C-u 2>/dev/null
-    tmux -L "$SOCKET" send-keys -t "$s" -l /exit 2>/dev/null
-    sleep 1
-    tmux -L "$SOCKET" send-keys -t "$s" Enter 2>/dev/null
-  done
-  for s in type hold ask; do
-    end=$(($(date +%s) + 15))
-    while tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null; do
-      [ "$(date +%s)" -lt "$end" ] || { tmux -L "$SOCKET" send-keys -t "$s" C-d 2>/dev/null; sleep 2; break; }
-      sleep 1
-    done
-  done
-}
-
-wrap_exit_report() {
-  local s log line
-  for s in type hold ask; do
-    log="$(log_of "$s")"
-    [ -f "$log" ] || continue
-    line="$(grep '^coor wrap: .*line(s) were not sent to the program:' "$log" | tail -n 1)"
-    if tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null; then echo "exit $s: did not exit cleanly"
-    elif [ -n "$line" ]; then echo "exit $s: $(echo "$line" | sed "s|$WORK|<scratch>|g")"
-    else echo "exit $s: 0 not typed, 0 typed with no Enter"; fi
-  done
-}
 
 for c in $CASES; do
   run_case "${c%%:*}" "${c#*:}"

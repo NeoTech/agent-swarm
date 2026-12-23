@@ -31,13 +31,31 @@ scripts/wrap-live-test.sh --list                    # the case names
 ```
 
 It needs `bash`, `tmux`, `script(1)`, `cargo` and `claude` with a login.
-The first `--dangerously-skip-permissions` session on a machine shows a
-warning that a person must accept once by hand. The script does not accept
-it: it stops with exit 2 and names the warning.
+
+The script never starts Claude Code in a mode that skips the permission
+questions (#583). It never accepts the warning of that mode, and it writes
+no setting for it. If a session shows the warning or runs in that mode, the
+script stops with exit 2.
 
 Exit status: 0 when each case passed, 1 when a case failed, 2 when the run
-could not start (a missing tool, no login, a build that failed, a broker
-that did not start).
+could not start (a missing tool, no login, a work folder with no trust, a
+scratch path that a settings file cannot hold, a preflight check that is not
+`READY full`, a build that failed, a broker that did not start).
+
+### The preflight level
+
+`coor wrap` runs `coor preflight --tool claude` before each task. A level
+other than `READY full` types a line into the session (for example
+`[coor wrap] Preflight level: review-only. ...`), and the model starts a
+turn that no case expects. Thus the script runs the same check, with the
+same settings folder and environment, after the broker starts and before
+the first session. If the result is not `READY full`, it stops with exit 2
+and prints the result line. Run again when the check gives `READY full`, for
+example after the reset of the usage limit.
+
+If the level changes during the run, the `FAIL` line of the case names the
+preflight lines of `coor wrap` in that case, for example
+`(the preflight level changed: preflight READY review-only)`.
 
 ## What it starts
 
@@ -57,20 +75,70 @@ that did not start).
 
 | Session | Settings |
 | --- | --- |
-| `type` | `direct_from = ["gh-1.boss"]`, the default `when_busy`, `--dangerously-skip-permissions` |
-| `hold` | `direct_from = ["gh-1.boss"]`, `when_busy = "hold"`, `--dangerously-skip-permissions` |
+| `type` | `direct_from = ["gh-1.boss"]`, the default `when_busy`, `--permission-mode manual` with a short allow list |
+| `hold` | `direct_from = ["gh-1.boss"]`, `when_busy = "hold"`, `--permission-mode manual` with a short allow list |
 | `ask` | `direct_from = ["gh-1.boss"]`, `--permission-mode manual` with Bash permission questions |
 
-The script signals only the processes that it started: `SIGSTOP` and
-`SIGCONT` to the tool under its own `coor wrap`, `/exit` to each live
-session at the end so `coor wrap` writes its exit counts before the server
-stops, and then the stop of its tmux server and its broker. A `SIGSTOP`
-always gets its `SIGCONT`, also when a case fails.
+### Permissions
 
-The script answers the folder trust question of a new work folder with
-yes, as a person does. Claude Code 2.1.346 marks `No, exit` first: the
-script moves to the yes item, then presses Enter. In the `permission-dialog` case it presses
-Escape on the permission dialog, as a person does.
+Each session gets a settings file in the scratch folder. For `type` and
+`hold`, the file allows only what the cases make the model do:
+
+| Rule | Why |
+| --- | --- |
+| `Bash(sleep 6)` | The turn of `direct-in-turn`, `nudge-in-turn` and `when-busy-hold` runs this command four times. |
+| `Read(//<home>/wrap/monitor.log)` | The nudge line asks the agent to read this file. It is outside the work folder. |
+
+These two sessions also start with `--setting-sources project`. Claude Code
+then does not load the user settings, so an allow rule of the user does not
+make the list wider. A login that comes from the user settings (for example
+`apiKeyHelper`) does not work in these sessions.
+
+Claude Code runs some read-only commands with no question in each mode. Each
+other command opens a permission dialog. No case of `type` and `hold`
+expects a dialog: the case fails, and its `FAIL` line has the text of the
+dialog. A numbered menu counts as a dialog, also when its question is not on
+the screen, and also when no option shows as selected (a row that starts with
+a number). The script waits for the end of the turn before it records a
+case, so the `FAIL` is on the case that caused the dialog. A session that is
+not idle 120 seconds after a case fails that case.
+
+Then the script presses Escape, which refuses the command, and the next case
+runs. If Escape cannot be sent or the prompt does not come back, the script
+stops the session. Each later case of that session fails.
+
+### Keys
+
+The script sends Enter, a digit or `y` only to a session that shows the idle
+input prompt and no numbered menu. The idle prompt is the `❯` field between
+its two frame lines, with no turn and no dialog on the screen.
+
+To end a session, the script presses Escape and reads the screen. If the idle
+prompt shows, it types `/exit`, checks that the field has only `/exit`, and
+presses Enter. `coor wrap` then writes its exit counts. In each other case the
+script sends `SIGTERM` to the tool that it started, and the `exit` line of the
+report says so.
+
+The script signals only the processes that it started: `SIGSTOP`, `SIGCONT`
+and `SIGTERM` to the tool under its own `coor wrap`, and then the stop of its
+tmux server and its broker. A `SIGSTOP` always gets its `SIGCONT`, also when
+a case fails.
+
+### Folder trust
+
+Claude Code asks for trust in a new work folder. That question is a menu, so
+the script does not answer it: it stops with exit 2 and names the question.
+A person must trust a parent folder one time, by hand:
+
+1. Make an empty folder that is not in a repository.
+2. Start `claude` in it, read the question, and answer it.
+3. Run the script with `TMPDIR=<that folder>`. The scratch folder is then
+   inside the trusted folder.
+
+The path of the scratch folder goes into the settings file (JSON and a
+`Read` rule) with no escape. It can have only letters, digits, spaces and
+`. _ - / + @ , ~`. Another character stops the run with exit 2 before the
+build.
 
 ## Evidence
 
@@ -140,6 +208,17 @@ broker output and the screen of a session that did not start.
 - The model can do a different thing than the script asks (for example
   one Bash call for the four `sleep` commands). The cases check the log
   and the transcript, not the reply.
+- A numbered list in a reply of the model looks like a menu with no
+  selection. In `type` and `hold` the case then fails, and the `FAIL` line
+  has the rows. The script cannot tell the two apart, so it takes the safe
+  side: it sends no Enter and records no `PASS`.
+- A dialog text (`Do you want to`, `Esc to cancel`, `Enter to confirm`)
+  in a reply of the model also fails a case of `type` and `hold`. A
+  case of each session starts only on the idle prompt with no numbered
+  row and no dialog text.
+- Each check before a key reads one capture of the screen. A menu that
+  opens after that capture and before the key is not seen. The
+  script cannot close this gap: tmux sends a key with no check.
 - The transcripts of the run stay in the Claude Code configuration folder,
   in project folders named after the scratch folder.
 - Not run on Windows. `script(1)` of util-linux and of macOS are supported.
