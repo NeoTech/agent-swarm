@@ -10,6 +10,21 @@
   and `coor digest --help-wanted --started <PR>` confirms (exit 4: the take
   ended, do not start). The lease object has `start_limit` until the
   confirmation. An old client and an old broker keep the behaviour of today.
+- Fixed: `coor digest` and `--riders` fail closed on Markdown blocks that
+  are not clear (#616). Only a fence at the left edge is read. A fence in a
+  list item, in a quote or after an indent, a fence with no end, a tab in
+  the marks of a line, a comment over more than one line, an end fence with
+  white space other than spaces and tabs after it or a carriage return with
+  no line feed after it makes the text
+  unclear: it gives no clean findings (`findings unreadable (unclear
+  Markdown blocks)`), no merge word and no green gate record, and its holds
+  and fail verdicts count from each line (a carriage return alone also
+  starts a line). An indented `Maintainer:` hold
+  now counts; an indented merge line is still an example.
+- Fixed: `coor digest --riders` names the newest reviewed old head in
+  `(reviewed at <id>)`, as `--help-wanted` does, and `--help-wanted` puts a
+  PR on the release list only through a linked issue, not a linked open PR
+  (#600).
 - Fixed: `coor wrap` keeps a mode change of the tool (mode 2004) that a read
   cuts, also when a resize cuts a dialog before the rest of the change comes
   (#587). A start mark of a paste of the user that stops after `ESC [ 2` now

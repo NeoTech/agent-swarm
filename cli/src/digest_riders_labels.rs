@@ -22,8 +22,8 @@ fn removal<'a>(
 }
 
 /// True when the maintainer account wrote a `Maintainer:` line with a merge
-/// decision for this head after the time `after`. `clean` holds only the
-/// records that no different account edited.
+/// decision for this head after the time `after`, in a clear place (#616).
+/// `clean` holds only the records that no different account edited.
 pub fn merge_line_after(clean: &[Note], f: &Facts, ctx: &Ctx<'_>, after: i64) -> bool {
     let head = f.pr.head.to_ascii_lowercase();
     clean.iter().any(|note| {
@@ -33,7 +33,8 @@ pub fn merge_line_after(clean: &[Note], f: &Facts, ctx: &Ctx<'_>, after: i64) ->
             && maintainer_lines(&note.body, f.pr.number)
                 .iter()
                 .any(|line| {
-                    line.head == head
+                    line.clear
+                        && line.head == head
                         && is_merge_decision(&line.decision, &ctx.rules.merge_decisions)
                 })
     })
