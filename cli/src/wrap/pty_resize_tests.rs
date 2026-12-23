@@ -38,6 +38,7 @@ fn keys_output_and_size_pass_through_when_a_resize_cuts_a_wide_character() {
             note: &mut |_| {},
             trace: false,
             before_enter: None,
+            on_spawn: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),

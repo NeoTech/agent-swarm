@@ -12,7 +12,7 @@ use crate::preflight_tool::Tool;
 /// program (`find`, `awk`, `python3`, `node`, `make`, `cargo`) can run any
 /// command (docs/decisions/330-agent-run.md). coor itself refuses the coor
 /// rules in a session (`session_guard`). docs/agent.md lists each rule.
-pub const DENY: [&str; 33] = [
+pub const DENY: [&str; 34] = [
     "Bash(sudo:*)",
     "Bash(su:*)",
     "Bash(git push --force:*)",
@@ -46,6 +46,7 @@ pub const DENY: [&str; 33] = [
     "Bash(coor runner:*)",
     "Bash(coor wrap:*)",
     "Bash(coor channel:*)",
+    "Bash(coor repo:*)",
 ];
 
 /// The tools of a headless claude session (`--permission-mode acceptEdits`).

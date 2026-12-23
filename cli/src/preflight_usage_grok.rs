@@ -53,7 +53,7 @@ pub fn command_check(
         });
     match read {
         Ok(readings) => (judge(&readings, profile, now), readings),
-        Err(why) => (unknown(profile, &why), Vec::new()),
+        Err(why) => (unknown(profile, why.into()), Vec::new()),
     }
 }
 

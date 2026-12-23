@@ -5,12 +5,12 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use super::tests::{pr_item, HEAD, NOW};
+use super::tests::{pr_item, rules_all_audits, HEAD, NOW};
 use super::*;
 use crate::digest::parse;
 use crate::digest_eval::{Note, Pr};
+use crate::digest_help_eval::evaluate_candidate;
 use crate::digest_help_render::{render_text, to_json};
-use crate::digest_rules::camcraft;
 
 fn s(items: &[&str]) -> Vec<String> {
     items.iter().map(|w| w.to_string()).collect()
@@ -39,7 +39,7 @@ fn review(author: &str, agent: &str) -> Note {
 }
 
 fn eval(pr: Pr, notes: &[Note], caller: &CallerIdentity) -> Option<WantedEntry> {
-    let rules = camcraft().expect("camcraft");
+    let rules = rules_all_audits();
     evaluate_candidate(
         pr,
         notes,
@@ -99,7 +99,8 @@ impl LeaseBroker for FakeBroker {
         self.taken.borrow_mut().push(lease.clone());
         Ok(lease)
     }
-    fn release(&self, key: &str) -> Result<Value, CoorError> {
+    fn release(&self, key: &str, lease_id: &str) -> Result<Value, CoorError> {
+        assert!(lease_id.starts_with("own-"), "{lease_id}");
         self.released.borrow_mut().push(key.to_string());
         Ok(json!({"released": key}))
     }
@@ -119,6 +120,7 @@ fn take_gives_back_a_takeover_when_its_linked_issue_got_a_lease() {
             needed: 1,
             idle_secs: 7200,
             reason: String::new(),
+            front: Default::default(),
         }
     };
     let broker = FakeBroker {
@@ -196,7 +198,7 @@ fn account_only_caller_is_not_offered_an_audit_of_its_own_review() {
 
 #[test]
 fn priority_shows_the_label_of_the_rules() {
-    let mut rules = camcraft().expect("camcraft");
+    let mut rules = rules_all_audits();
     rules.priorities = vec!["P1".into(), "P3".into()];
     let caller = CallerIdentity::default();
     let entry = evaluate_candidate(
@@ -229,6 +231,7 @@ fn wanted(number: u64, kind: HelpKind) -> WantedEntry {
         needed: 1,
         idle_secs: 7200,
         reason: String::new(),
+        front: Default::default(),
     }
 }
 

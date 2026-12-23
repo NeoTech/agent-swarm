@@ -82,6 +82,8 @@ pub enum Kind {
     Nudge,
     /// A fixed line of coor itself: the monitor ended.
     Notice,
+    /// A fixed line of coor itself: the preflight level changed (#541).
+    Preflight,
 }
 
 impl Kind {
@@ -91,6 +93,7 @@ impl Kind {
             Kind::Direct => "direct",
             Kind::Nudge => "nudge",
             Kind::Notice => "notice",
+            Kind::Preflight => "preflight",
         }
     }
 }

@@ -267,6 +267,27 @@ fn a_paste_split_over_reads_is_a_paste_to_its_end() {
 }
 
 #[test]
+fn a_paste_is_open_from_its_start_to_its_end_at_each_cut() {
+    let bytes = b"\x1b[200~a\x1b[20\x1b[200~\r\x1b[201~";
+    let (start, end) = (6, bytes.len());
+    for cut in 0..=end {
+        let mut input = Input::default();
+        for (at, part) in [(cut, &bytes[..cut]), (end, &bytes[cut..])] {
+            input.feed(part);
+            assert_eq!(input.paste_open(), at >= start && at < end, "{cut} {at}");
+        }
+    }
+    let mut input = Input::default();
+    for (at, b) in (1..).zip(bytes) {
+        input.feed(&[*b]);
+        assert_eq!(input.paste_open(), at >= start && at < end, "{at}");
+    }
+    // The end of a paste with no start opens nothing.
+    input.feed(b"\x1b[201~");
+    assert!(!input.paste_open());
+}
+
+#[test]
 fn a_key_inside_a_broken_string_still_counts() {
     // An OSC with no end, then Enter of the user: the control byte ends it.
     let mut input = Input::default();

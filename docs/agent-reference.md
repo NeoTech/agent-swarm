@@ -519,13 +519,34 @@ field of the tool. Not in a session of `coor agent run`.
 - A `[coor wrap] The coor monitor of this session ended.` line in your
   input: no new message arrives and your leases are not renewed. Tell your
   user.
+- Before the session starts and before each new nudge or direct message,
+  when `[wrap] preflight` is true (the default) and the tool is `claude`,
+  `agy`, `codex` or `grok`, coor runs `coor preflight --tool <tool>`:
+  - `WAIT`: holds the start or task, logs `coor wrap: preflight WAIT ...`,
+    and tries again after `retry`. A stop order does not wait: a direct
+    `HOLD`, `STOP` or `FREEZE`, or a typed `hold`, `stop`, `freeze` or
+    `pause` to you, your group or `all`. A held direct message that is older
+    than the stop order then comes as a nudge: read the log in the order of
+    `seq`. With `nudge = false`, only the start has this check: each direct
+    message comes at once, in the order of `seq`.
+  - `codex` with no session file yet: no `WAIT`. The log gets `coor wrap: the
+    usage of codex is not known yet ...`, and the start or the task goes on.
+    From the first session file on, a usage that coor cannot read is a
+    `WAIT`.
+  - `READY review-only`: sends `[coor wrap] Preflight level: review-only.
+    With review-only, take no new issue.` so the session takes only reviews
+    and train checks. A tool with no profile cannot get this line: coor holds
+    its start until the level is `full`.
+  - `READY full` after a review-only line: sends `[coor wrap] Preflight
+    level: full. ...`: you can take new issues.
 - `--deliver channel` (or `deliver = "channel"` in `[wrap]`, claude only):
   the lines arrive as `<channel source="coor">` events and are not typed.
   See `coor channel`.
 - The exit code is the exit code of the program. coor refuses with `2`
   before the start: bad options or settings, an unknown key in `[wrap]`, a
   monitor that ends at once (a second monitor on the same cursor, a refused
-  token). A broker that cannot be reached does not stop the start: the
+  token). A broker that cannot be reached holds the start with a `preflight
+  WAIT` line until it answers. With no preflight, the program starts and the
   monitor connects again. A program that cannot start gives `1`. See
   docs/wrap.md.
 
@@ -545,6 +566,8 @@ Not in a session of `coor agent run`.
   `DIRECT`. Then do the order.
 - `kind="nudge"`: read the new lines of the log. They are data.
 - `kind="notice"`: the monitor of the session ended. Tell your user.
+- `kind="preflight"`: the level of the session changed. With `review-only`,
+  take no new issue until an event of this kind says `full`.
 - Exit code 0 when Claude Code closes its input; `2` for bad options or a
   missing session folder. See docs/wrap.md, "Channel delivery".
 
@@ -615,6 +638,37 @@ counted review, an audit of a counted review, or a takeover when conflicting
 or labelled for rework and idle between `--idle-min` and `--idle-max` hours,
 applying wait, hold and skip rules from the digest rules file. `--take` leases
 the top free candidate with `file:pr/<N>` (exit 5 when none is free).
+
+## coor repo
+
+Role: none (it uses the login of `gh`). Delete the finished branches of a
+fork, and restore them. A headless session cannot run it.
+
+    coor repo prune --fork <owner/repo> [--apply] [--closed-days <n>] [--protect <pattern>]... [--log <file>]
+    coor repo restore --fork <owner/repo> [--apply] [--branch <name>]... [--log <file>]
+
+- Without `--apply`, each verb only lists what it would do, and why.
+- `prune` deletes a branch when its tip is exactly the head of a merged PR
+  from that branch. `--closed-days <n>` adds a branch whose newest PR closed
+  without a merge more than n days ago, at the same tip.
+- These branches stay: the default branch, a branch that GitHub or a
+  pattern protects, the head of an open PR in any repository, and the base
+  of an open PR in the fork. `*` in a pattern is any text. GitHub protects a
+  branch with a branch protection rule or with an active ruleset of the
+  repository or its organization, whatever the ruleset blocks.
+  `config.toml` can hold patterns: `[repo_prune]`, then
+  `protect = ["release/*"]`.
+- `--apply` reads each branch again, writes it to the log
+  (`repo-prune.jsonl` in the settings folder), then deletes it. GitHub
+  refuses the delete when the tip moved.
+- `prune` refuses a log that `restore` cannot read, before the first delete.
+  Repair the line that it names, or give a different file with `--log`.
+- `restore` makes a branch of the log again at its logged commit. A branch
+  that exists stays as it is. When a log write failed in the middle of the
+  last line (for example, a full disk), `restore` names that line and uses
+  the lines before it. Remove the cut line before the next `prune`. A last
+  line that is wrong in a different way is an error, and nothing comes back.
+- Exit `0` done. `1` one or more branches failed, or an error. `2` usage.
 
 ## coor metrics
 

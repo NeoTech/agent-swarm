@@ -110,11 +110,13 @@ pub fn pace_check(
             name: "usage".into(),
             outcome: Outcome::wait(&reason, Some(pace.retry)),
             detail: detail.to_string(),
+            no_session_yet: false,
         },
         PaceAction::ReviewOnly => Check {
             name: "usage".into(),
             outcome: Outcome::Ready(Level::ReviewOnly),
             detail: format!("{detail}; {reason}"),
+            no_session_yet: false,
         },
     })
 }

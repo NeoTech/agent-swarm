@@ -690,6 +690,7 @@ Bash(coor job:*)
 Bash(coor runner:*)
 Bash(coor wrap:*)
 Bash(coor channel:*)
+Bash(coor repo:*)
 ```
 
 ### codex
@@ -751,7 +752,9 @@ coor token: a headless session of coor agent run cannot run 'coor token' with th
 ```
 
 coor does not refuse a command with a different settings folder: a test with
-its own `COOR_HOME`, or a `coor job run` folder. This check is not a security
+its own `COOR_HOME`, or a `coor job run` folder. The one exception is `coor
+repo`: it changes branches with the GitHub login, so coor refuses it in a
+session with any settings folder. This check is not a security
 boundary either. A session that removes the variable or copies the
 credentials file goes around it. The real limit is the role of the agent
 token on the broker: give each agent the lowest role that its work needs.

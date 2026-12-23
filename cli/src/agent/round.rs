@@ -204,16 +204,19 @@ impl Loop<'_> {
         let body =
             json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
         self.set_status(body.clone());
-        // #537: the broker requests above, the session status included, can
-        // take seconds. A pause that came in that time starts no session:
-        // the check comes before the inbox moves, so the inbox stays new.
+        // #561: the read of the prompt file of the clone can block. It comes before the pause check.
+        let clone = std::path::PathBuf::from(self.value(keys::CLONE).unwrap_or_default());
+        let (template, source) = prompt::template(&clone);
+        // #537, #561: the broker requests and the prompt read above can take
+        // seconds. A pause that came in that time starts no session: a hold
+        // waits in the monitor until the loop takes it, and the check comes
+        // before the inbox moves, so the inbox stays new.
+        self.settle();
         if self.paused() {
             return Ok(None);
         }
         self.released_unshown = 0;
         let inbox = self.take_inbox(&ts);
-        let clone = std::path::PathBuf::from(self.value(keys::CLONE).unwrap_or_default());
-        let (template, source) = prompt::template(&clone);
         let coor_home = self.layout.coor_home().display().to_string();
         let host = self.value(keys::HOST_LABEL).unwrap_or_default();
         let text = prompt::fill(

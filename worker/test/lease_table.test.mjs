@@ -48,6 +48,28 @@ test("take, a second take by a different agent is refused, release, then the key
   assert.notEqual(third.lease.lease_id, first.lease.lease_id);
 });
 
+test("a release with an old lease id deletes nothing, for each role and also as a repeat (#566)", () => {
+  for (const force of [false, "needs_reason", true]) {
+    const leases = table();
+    const old = leases.take(work("issue:7", "agent-a"), T0).lease.lease_id;
+    assert.equal(leases.release("issue:7", "agent-a", T0, force, old).status, "released", String(force));
+    assert.equal(leases.release("issue:7", "agent-a", T0, force, old).status, "not_found", "a repeat, no new lease");
+    // A different agent takes the key. The late repeat of the old release does not end its lease.
+    const next = leases.take(work("issue:7", "agent-b"), T0 + MIN).lease;
+    for (const caller of ["agent-a", "agent-b", "admin-1"]) {
+      const late = leases.release("issue:7", caller, T0 + MIN, force, old);
+      assert.deepEqual([late.status, late.lease.lease_id], ["changed", next.lease_id], `${caller} ${force}`);
+    }
+    assert.deepEqual(
+      leases.list(T0 + MIN).leases.map((row) => [row.holder, row.lease_id]),
+      [["agent-b", next.lease_id]],
+    );
+    // The right id does not replace the holder check.
+    const stranger = leases.release("issue:7", "agent-a", T0 + MIN, force, next.lease_id).status;
+    assert.equal(stranger, { false: "not_holder", needs_reason: "needs_reason", true: "released" }[String(force)]);
+  }
+});
+
 test("a lease expires 15 minutes after the last heartbeat, by the broker clock", () => {
   const leases = table();
   leases.take(work("issue:7", "agent-a"), T0);

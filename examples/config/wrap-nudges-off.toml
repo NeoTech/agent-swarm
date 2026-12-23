@@ -7,10 +7,12 @@
 # <settings folder>/wrap/monitor.log. With `nudge = false`, coor types no
 # nudge line. The session must read the log itself.
 #
-# coor still types two kinds of lines:
+# coor still types three kinds of lines:
 # - a direct message of a sender in `direct_from` (none in this file);
 # - one fixed line when the monitor ends, because then no new message
-#   arrives and the leases are not renewed.
+#   arrives and the leases are not renewed;
+# - one fixed line when `coor preflight` gives review-only at the start. With
+#   the nudges off, no later check runs.
 #
 # An unknown key in [wrap] is an error (exit 2). See docs/wrap.md.
 

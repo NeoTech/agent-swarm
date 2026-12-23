@@ -339,6 +339,7 @@ fn cases() -> Vec<Case> {
         ),
         crate::notes::tests::repo_option_case(),
         crate::runner::tests::repo_option_case(),
+        crate::repo_prune::tests::repo_option_case(),
         #[cfg(feature = "wrap")]
         crate::wrap::tests::repo_option_case(),
     ]

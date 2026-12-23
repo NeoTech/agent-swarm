@@ -59,6 +59,7 @@ pub fn tool_usage_note_with(
                 name: "tool".into(),
                 outcome: Outcome::wait(&reason, None),
                 detail: reason,
+                no_session_yet: false,
             };
             return (Some(check), None);
         }

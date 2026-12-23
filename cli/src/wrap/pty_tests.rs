@@ -123,17 +123,20 @@ fn start_in(
         dir.display().to_string(),
         mode.to_string(),
     ];
+    let mark = profile.as_ref().and_then(|p| p.paste_mark.clone());
+    let deliverer = Deliverer::new(timings(), Some("NUDGE read the log".into())).paste_mark(mark);
     let handle = std::thread::spawn(move || {
         let mut note = |line: &str| notes.lock().unwrap().push(line.to_string());
         let run = Run {
             program: &program,
             env: &[],
             profile,
-            deliverer: Deliverer::new(timings(), Some("NUDGE read the log".into())),
+            deliverer,
             feed: feed_rx,
             note: &mut note,
             trace: false,
             before_enter: None,
+            on_spawn: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),

@@ -86,8 +86,11 @@ test("CLI and Worker: take --branch, renew --pr, queue --branch, and the chain i
   assert.ok(Array.isArray(list.queue.entries));
   const example = /coor lease list --jq '(.*)'/.exec(help)[1];
   assert.deepEqual(ok(await coor(worker, ["lease", "list", "--jq", example])), ["issue:188"]);
-  // NeoTech/agent-swarm#425: the job that drives PR 202 holds file:pr/202, linked at the take.
+  // NeoTech/agent-swarm#556: file:pr/202 is refused while m5-worker-1 holds issue:188 with pr 202.
   const finisher = await home("m5-worker-2", channel);
+  assert.equal((await coor(finisher, ["lease", "take", "file:pr/202", "--pr", "202"])).code, 4);
+  ok(await coor(worker, ["lease", "release", "188"]));
+  // NeoTech/agent-swarm#425: once issue:188 is released, the job that drives PR 202 holds file:pr/202, linked at the take.
   const driver = ok(await coor(finisher, ["lease", "take", "file:pr/202", "--pr", "202"]));
   assert.deepEqual([driver.key, driver.kind, driver.pr], ["file:pr/202", "file", 202]);
   assert.equal((await coor(worker, ["lease", "take", "file:pr/202", "--pr", "202"])).code, 4, "one driver for one PR");

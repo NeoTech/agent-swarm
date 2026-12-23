@@ -403,8 +403,19 @@ coor digest --help-wanted --kind takeover --idle-min 1 --idle-max 48 --json
 coor digest --help-wanted --take
 ```
 
-Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
-`takeover`), then age:
+Each eligible PR is sorted by its front class, then priority, then help
+kind (`audit`, `review`, `takeover`), then age. The front classes are, in
+this order (#588): the fix of a red main (a comment of an open issue with
+the `red_main_title` of the rules names the PR; a `Fixes #N` line in the PR
+is not enough), then the release list (the PR, or an open issue that it
+links, has a label of `release_labels`; who set the label is not read). A
+closed issue with the label does not count, and an issue whose state was
+not read does not count. The
+reason of such an entry starts with `fix of a red main;` or `release list;`.
+The reason of a `review` entry names the newest old head with a clean review
+(`clean review at old head <sha>: classify the later commits first`): the
+review can still be valid, or the later commits can need only a delta
+review. The kinds are:
 
 - **`audit`**: has the needed counted reviews (`p1_reviews` or `reviews`), is
   not a `P1` with two counted reviews, and has no valid
@@ -412,8 +423,15 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
   independent collaborator. The auditor is not the author and not a counted
   reviewer (by agent id, or by account when the PR has no `Agent:` line). An
   audit with a `BLOCKER` line or a failed `Verdict` line (also after a list
-  prefix such as `-` or `1.`) does not clear the PR. A negated word does not
-  fail the verdict (`Verdict: pass, no changes requested`).
+  prefix such as `-` or `1.`) does not clear the PR. `Verdict: rejected` and
+  `Verdict: not a pass` are failed verdicts too. A negated word does not
+  fail the verdict (`Verdict: pass, no changes requested`), and `changes`
+  with a negation right after it does not (`This audit changes no label`).
+  With `audit_safety_only = true` in the rules (the built-in profile has
+  it, #588), only a PR under the safety floor is listed: a hit of
+  `safety_paths`, of `safety_words` or of `audit_paths` of `[riders]`, or a
+  diff that could not be read. The diffs are read only when the kinds
+  include `audit`.
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current
   head than `needed`.
@@ -423,12 +441,41 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
   and `M` hours (`--idle-min` / rules `takeover_idle_min_hours`, default
   `1`, and `--idle-max` / `takeover_idle_max_hours`).
 
+Two settings of the rules file change what counts as a review (#601). Both
+are `false` when the file does not have them: the list is then as before.
+The built-in Camcraft profile has both `true`, because they are rules of
+that repository.
+
+- **`outside_reviews = true`**: a record with the review marker of an
+  account without push access (a contributor) is read as the record of a
+  collaborator. Its clean review counts, and its blocker or change request
+  holds the PR (the PR is then not a `review` entry). Such a record is read
+  only when each of these is true: its account is not the account of the PR
+  author; GitHub lists it and no different account edited it; and its
+  findings line can be read. Each other such record is not read, as before.
+  The editors need one more read (GraphQL `editor`), only for a PR that has
+  such a record; it is tried two times, and a read that fails means that the
+  records of contributors on that PR are not read. An audit counts only from
+  a collaborator, with or without this setting.
+- **`failed_audit_voids_review = true`**: when the newest audit of the head
+  failed, each counted review of the head that is not newer than that audit
+  does not count. The PR is then a `review` entry, and its reason ends with
+  `a review failed its audit: a new counted review is needed`. An audit that
+  passes later ends the failed one. A review that is newer than the failed
+  audit counts, also from the agent whose older review failed it. Without the setting, such a PR is an
+  `audit` entry (`counted review by <agent> without audit`).
+
+`coor digest --riders` does not read these two settings.
+
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
 `--account` excludes the caller's own PRs and own reviews to audit (by
 account when no agent id is given). Without `--agent`, the agent id comes
-from `--agent-id`, `COOR_AGENT_ID` or `agent_id` in `config.toml`. The
-priority shows the label of the rules. Passing `--take` checks live leases
+from `--agent-id`, `COOR_AGENT_ID` or `agent_id` in `config.toml`. When
+`--take` gets no agent id there and no `--account`, it asks the broker for
+the agent id of the token, and it refuses (no lease) when the broker gives
+none. An agent id does not match a PR with no `Agent:` line: give `--account`
+also to exclude your own PRs of that kind. The priority shows the label of the rules. Passing `--take` checks live leases
 and queue slots on the broker and takes `file:pr/<N>` (`--pr <N>`) on the
 top free candidate (exit code 5 when none is free). `--take` reads the
 repository of the channel: a `--repo` for another repository is refused
@@ -438,8 +485,13 @@ with that `pr`, a queue entry) or, for a takeover, a lease on a linked issue
 came in during the GitHub reads, it releases the PR lease and tries the next
 candidate. When its own lease (the same `lease_id`) is not in that second
 read, the lease is lost: it also tries the next candidate, and it does not
-release the key. A claim that comes in after that second read is not seen:
-the broker checks only the key that it leases.
+release the key. The release names the `lease_id`, so it cannot end the lease
+of another agent that got the key in the meantime (#566). A claim of a different agent on the PR
+that comes in later is refused: the broker does not give `issue:<N>`, or a
+lease with `pr` `<N>`, while a different agent holds `file:pr/<N>` (#556).
+The broker does not check a queue entry or a lease on a linked issue: such a
+claim is not seen after that second read. A broker of an older version checks
+only the key that it leases.
 
 ## Limits
 

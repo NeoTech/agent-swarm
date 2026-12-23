@@ -39,8 +39,14 @@ work folder, skill and a start script) in one step, use
   bad settings (also an unknown key in `[wrap]`), no agent id or no token,
   a [deny policy](#deny-policy) that coor cannot apply to the tool, or a
   monitor that ends at once (for example a second monitor on the same
-  cursor or a refused token). A broker that coor cannot reach does not stop
-  the start: the monitor connects again, as `coor monitor` does.
+  cursor or a refused token). A broker that coor cannot reach is no refusal.
+  With `[wrap] preflight` on (the default) and a tool that preflight knows,
+  the start waits: coor writes `coor wrap: preflight WAIT broker unreachable`
+  and tries again each 60 s until the broker answers. Else the program starts
+  and the monitor connects again, as `coor monitor` does.
+- A new Codex folder with no session file does not hold the start (#541). The
+  file cannot exist before the tool runs once. coor writes one line to the
+  log and to stderr: the usage is not known yet.
 - coor exits with `1` when it cannot start the program (for example an
   unknown program name), open the pseudo-terminal or open the log file.
 - A headless session of `coor agent run` cannot run `coor wrap`.
@@ -207,6 +213,11 @@ owned by another user, or the log is not a regular file (#452).
   folder with no cursor starts at the newest message. A cursor that is too
   far behind moves to the last page, and one log line names the skipped
   range. The skipped direct messages stay unread in `coor inbox`.
+- The monitor holds each message line and each cursor move (also the move to
+  the last page) until the program runs (#546). A
+  start step after the monitor start that fails (the deny rules, the
+  channel session, the start of the program) ends the monitor before its
+  cursor moves. The next start gets the message.
 - The monitor sends the heartbeat that keeps the leases of the agent alive.
 - The stream of the monitor tells the broker that it is a `wrap` stream,
   with the tool profile (or none) and if nudges are on (#463). `coor who`
@@ -324,9 +335,23 @@ log.
 [wrap]
 direct_from = ["gh-12.coordinator"]
 nudge = true
+preflight = true     # false: no `coor preflight` before the start and before each task
 when_busy = "type"   # or "hold": a direct message waits for a quiet tool (no limit)
 quiet_limit = 0      # the longest wait of a nudge for a quiet tool, or false
 ```
+
+`preflight` (#541) holds the start, and each nudge or direct message, while
+`coor preflight` gives `WAIT`. With `nudge = false`, only the start has this
+check: each direct message goes to the tool at once, in the order of its
+`seq`, and a review-only line of the start stays valid for the whole session.
+
+While the session folder of `codex` has no session file or does not exist, the
+usage is not known yet. This holds neither the start nor a task: the usage
+check counts as `full`, and the log gets a line for each such check. Each
+other check still applies. From the first session file on, the normal rule
+applies. A session file that coor cannot read, one with no usage, and old data
+give `WAIT usage unknown`. If you set `unknown_action = "review-only"`, the
+level is review-only also with no session file.
 
 `direct_from` takes agent ids and web console senders
 (`web-console-<user>`). `all` and `group:<name>` are refused. Use the long id
@@ -384,6 +409,49 @@ Else the line waits. The order is: the line of an ended monitor first, then
 the direct messages in the order of the log, then the nudge. A direct
 message never goes before the line of an ended monitor: while that line
 waits for a quiet tool, the direct messages wait too.
+
+### How a line is sent
+
+coor writes the line and Enter separately. Enter goes only after the check
+of the field (see [During a turn](#during-a-turn)). The line goes in one of
+two ways (#585):
+
+- **As a bracketed paste**, when the tool has bracketed paste on (it wrote
+  `ESC [ ? 2004 h`) and the profile has `bracketed_paste = true` (built-in
+  `claude`). coor writes `ESC [ 200 ~`, the line and `ESC [ 201 ~` in one
+  write. Enter is not in the paste.
+- **As keys**, for each other tool.
+
+Claude Code 2.1.354 to 2.1.356 left old text behind the paste mark when a
+long line came as fast keys. The line then got no Enter and held each later
+line. With a bracketed paste, the field shows only the mark.
+
+In both ways, coor first replaces each control character of the line with a
+space: `ESC`, CR, LF, Tab and the other C0 characters, DEL, and the C1
+characters (also U+009B). Thus the text of a message cannot end the paste,
+press a control key or send Enter. A part such as `[201~` stays as visible text. The
+log has the line in the same form.
+
+**While a paste of the user is open, coor sends nothing.** A paste is open
+from its start (`ESC [ 200 ~`) to its end (`ESC [ 201 ~`), also when the
+terminal stops for a long time between them. In this time coor types no line
+and no key, and it sends no Enter. A line of coor would go into the paste, and
+its end would close the paste of the user. coor checks this again immediately
+before it writes the line and before Enter. The messages wait, and the log
+gets one line for the paste:
+
+```text
+coor wrap: a paste of the user has started and its end did not come yet: coor sends nothing to the tool until the paste ends. The messages wait
+```
+
+After the end of the paste, the usual rules apply: the field has text of the
+user, so the messages wait until it is empty. If the end never comes, coor
+continues to wait. It never ends the paste of the user.
+
+coor knows the mode only from the output of the tool. It reads the mode
+immediately before the write, not at the check of the field. A resize of the
+window does not change the mode, also when it comes in the middle of a mode
+change.
 
 ### A prompt suggestion
 
@@ -765,6 +833,8 @@ The model gets an event as data from the channel, not as text of the user:
   message of an other sender, or one that is too old, gives a nudge only.
   Nudges in a row give one event.
 - `kind="notice"`: the fixed line of an ended monitor.
+- `kind="preflight"`: the fixed line of a changed preflight level (#541):
+  `review-only`, or `full` when the limit ended.
 - `from_agent`, `seq` and `ts` come from the envelope of the broker, never
   from the body. A notice has no sender.
 - `nudge = false` in `[wrap]` also turns off the nudge events.
@@ -946,13 +1016,16 @@ name of the profile is `--tool`, else the file name of the program.
 
 | Tool | Profile |
 | --- | --- |
-| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). The dim hints are `Try "*"` and `Press up to edit queued messages` (#451). Paste mark: `[Pasted text #` (#476). `dim_is_suggestion = true` (#483). |
+| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). The dim hints are `Try "*"` and `Press up to edit queued messages` (#451). Paste mark: `[Pasted text #` (#476). `dim_is_suggestion = true` (#483). `bracketed_paste = true` (#585). |
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
-writes the log, but it types nothing. Write a profile in `config.toml` to
-use a different tool. A profile in the file replaces the built-in profile of
-the same name:
+writes the log, but it types nothing. Thus it cannot give the tool the
+review-only line of `coor preflight` (#541): with `[wrap] preflight` on and
+the level `review-only`, it holds the start and tries again each 300 s.
+
+Write a profile in `config.toml` to use a different tool. A profile in the
+file replaces the built-in profile of the same name:
 
 ```toml
 [wrap.tool.codex]
@@ -963,6 +1036,7 @@ input_when_busy = true        # false: a direct message waits for a quiet tool (
 hint = ["Ask anything*"]      # dim hint texts of an empty field; * matches any text
 paste_mark = "[Pasted "       # the start of the field text that the tool shows for a long line
 dim_is_suggestion = false     # true: dim text alone in the field is a suggestion; the field is empty
+bracketed_paste = false       # true: a line goes as a bracketed paste while the tool has mode 2004 on
 ```
 
 - `prompt` (needed): visible text at the left edge of the input line. coor
@@ -1005,6 +1079,13 @@ dim_is_suggestion = false     # true: dim text alone in the field is a suggestio
   `true`. A profile `claude` in `config.toml` replaces the built-in one, so
   set it there too. Test a new tool: type one character into a field with a
   suggestion and check that the suggestion goes away.
+- `bracketed_paste`: `true` when coor can send a line as a bracketed paste
+  while the tool has mode 2004 on (#585, see
+  [How a line is sent](#how-a-line-is-sent)). Default `false`: the line goes
+  as keys. The built-in `claude` profile has `true`. A profile `claude` in
+  `config.toml` replaces the built-in one, so set it there too. Test a new
+  tool: paste a short and a long line, and check that the field shows the
+  text or one mark that matches `paste_mark`.
 - An unknown key in `[wrap.tool.<name>]` is an error.
 
 ### Record the screen of a new tool

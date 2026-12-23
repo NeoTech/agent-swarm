@@ -28,19 +28,23 @@ fn is_own(lease: &Value, own: &Value) -> bool {
         .all(|field| lease.get(field) == own.get(field))
 }
 
-/// Release the own lease only if a new read of the leases still shows it: the
-/// broker deletes by key, and an admin token can delete the lease of another.
+/// Release the own lease by its key and its `lease_id`: the broker refuses the
+/// release when another lease has the key now, also for an admin token (#566).
+/// A lease that is gone needs no release, so that refusal is not an error.
 pub(crate) fn release_own(
     broker: &dyn LeaseBroker,
     key: &str,
     own: &Value,
 ) -> Result<(), CoorError> {
-    let answer = broker.leases()?;
-    let leases = answer.get("leases").and_then(Value::as_array);
-    if leases.is_some_and(|list| list.iter().any(|lease| is_own(lease, own))) {
-        broker.release(key)?;
+    let lease_id = own
+        .get("lease_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| CoorError::Protocol("the own lease has no lease_id".into()))?;
+    match broker.release(key, lease_id) {
+        Err(err) if !crate::lease_release::is_gone(&err) => Err(err),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Compare the lease list with `own`, the answer of the take.

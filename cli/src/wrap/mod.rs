@@ -10,8 +10,15 @@ pub mod input;
 pub mod invisible;
 pub mod log_file;
 pub mod model;
+mod options;
 pub mod pace;
+pub mod paste;
+pub mod preflight;
+mod preflight_run;
 pub mod pty;
+mod pty_keys;
+mod pty_start;
+mod raw;
 pub mod report;
 pub mod screen;
 pub mod write;
@@ -21,7 +28,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
-use crate::args::{no_value, settings_option, unknown, Word, Words};
 use crate::client_kind::ClientKind;
 use crate::error::CoorError;
 use crate::settings::{self, Overrides};
@@ -30,120 +36,15 @@ use classify::{nudge_text, Receiver};
 use config::Deliver;
 use deliver::{Deliverer, Timings};
 use feed::Feed;
+pub use options::{parse, tool_name, WrapArgs, USAGE};
+use raw::RawMode;
 pub use report::{channel_line, end_lines, quiet_rule, start_line, Start};
-
-/// The usage text of `coor wrap`.
-pub const USAGE: &str = "\
-Usage: coor wrap [--tool <name>] [--deliver <type|channel>] [settings] -- <program> [args...]
-
-Run <program> (for example claude) in a pseudo-terminal of coor. The keys
-and the screen of the user pass through. coor runs the one monitor of the
-agent and appends each line to <home>/wrap/monitor.log. When a line for the
-agent arrives, coor types a fixed nudge line and Enter into the input field
-of the tool. A message of 'coor send --direct' from a sender in 'direct_from'
-of [wrap] in config.toml is typed as it is (no control characters, at most
-2000 characters, at most 15 minutes old). coor types only when the input
-field shows and is empty and the user pressed no key. A direct message and
-a nudge are typed also while the tool works on a turn, unless
-'when_busy = \"hold\"' in [wrap]. 'quiet_limit' of [wrap] makes a nudge wait
-for a quiet tool: seconds, or false for no limit (the old rule). The default
-is 0: no wait.
-
-  --tool <name>   the profile of the input field (default: the file name of
-                  <program>). Built in: claude. Other profiles come from
-                  [wrap.tool.<name>]. With no profile, coor types nothing
-  --deliver <type|channel>
-                  how a line reaches the tool (default: 'deliver' of
-                  [wrap], else type). channel: only for the claude profile;
-                  coor adds --mcp-config <file> and
-                  --dangerously-load-development-channels server:coor to the
-                  program, and sends each line as a channel event. Accept
-                  the warning dialog of claude at each start
-
-The tool gets the deny policy of [wrap.deny]: a built-in baseline (no force
-push, no push to the default branch or to upstream, no gh merge or close, no
-git reset --hard, no sudo, no curl, no ssh, rsync or other remote shell
-and file transfer) and your commands. claude gets it as
---disallowedTools, codex as a file in $CODEX_HOME/rules. coor does not start
-a tool whose rules it cannot apply, unless 'unguarded' names the tool.
-
-The program gets COOR_HOME (the settings folder) and COOR_WRAP_LOG (the log
-file). The exit code is the exit code of <program> (1 after a signal). A
-headless session of coor agent run cannot run coor wrap.
-";
 
 /// The environment variable that turns on the trace of the input kinds.
 pub const TRACE_ENV: &str = "COOR_WRAP_TRACE";
 
 /// The wait for a monitor that ends at once (an other monitor holds the cursor).
 const START_WAIT: Duration = Duration::from_millis(1500);
-
-/// The options of `coor wrap`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct WrapArgs {
-    pub overrides: Overrides,
-    pub tool: Option<String>,
-    /// `--deliver`: it wins over `deliver` of `[wrap]` (#480).
-    pub deliver: Option<Deliver>,
-    pub program: Vec<String>,
-}
-
-/// Parse the words after `coor wrap`. `Ok(None)` asks for the help text.
-pub fn parse(words: &[String]) -> Result<Option<WrapArgs>, CoorError> {
-    let usage = || CoorError::Usage(USAGE.lines().next().unwrap_or_default().into());
-    let split = words.iter().position(|w| w == "--");
-    let mut parsed = WrapArgs::default();
-    let mut options = Words::new(&words[..split.unwrap_or(words.len())]);
-    while let Some(word) = options.next() {
-        let Word::Option(name, inline) = word else {
-            return Err(usage());
-        };
-        match name.as_str() {
-            "help" => {
-                no_value(&name, &inline)?;
-                return Ok(None);
-            }
-            "tool" => {
-                if parsed.tool.is_some() {
-                    return Err(CoorError::Usage("--tool was given twice".into()));
-                }
-                let tool = options.value(&name, inline)?;
-                if tool.is_empty() || tool.chars().any(char::is_control) {
-                    return Err(CoorError::Usage("--tool needs a name".into()));
-                }
-                parsed.tool = Some(tool);
-            }
-            "deliver" => {
-                let value = options.value(&name, inline)?;
-                if parsed.deliver.is_some() {
-                    return Err(CoorError::Usage("--deliver was given twice".into()));
-                }
-                parsed.deliver =
-                    Some(Deliver::from_word(&value).ok_or_else(|| {
-                        CoorError::Usage("--deliver must be type or channel".into())
-                    })?);
-            }
-            _ if settings_option(&mut parsed.overrides, &mut options, &name, inline.clone())? => {}
-            _ => return Err(unknown("wrap", &name)),
-        }
-    }
-    parsed.program = split.map(|at| words[at + 1..].to_vec()).unwrap_or_default();
-    if parsed.program.is_empty() {
-        return Err(usage());
-    }
-    Ok(Some(parsed))
-}
-
-/// The tool name: `--tool`, else the file name of the program.
-pub fn tool_name(args: &WrapArgs) -> String {
-    args.tool.clone().unwrap_or_else(|| {
-        args.program
-            .first()
-            .and_then(|program| Path::new(program).file_stem())
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    })
-}
 
 /// The client kind that the stream of the wrap names (#463): the tool profile, and if nudges
 /// are typed. With no profile coor types nothing, so the nudges are off.
@@ -171,25 +72,6 @@ pub fn child_env(home: &Path, log: &Path, flags: &Overrides) -> Vec<(String, Str
         }
     }
     env
-}
-
-/// The raw mode of the terminal of the user. A drop restores it, also
-/// after an error.
-struct RawMode;
-
-impl RawMode {
-    fn on() -> Result<RawMode, CoorError> {
-        crossterm::terminal::enable_raw_mode().map_err(|err| {
-            CoorError::Io(format!("cannot set the raw mode of the terminal: {err}"))
-        })?;
-        Ok(RawMode)
-    }
-}
-
-impl Drop for RawMode {
-    fn drop(&mut self) {
-        let _ = crossterm::terminal::disable_raw_mode();
-    }
 }
 
 /// Run `coor wrap`: the exit code of the program.
@@ -228,6 +110,13 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let _ = log.line(&guard.line);
     eprintln!("{}", guard.line);
     let log_text = log_path.display().to_string();
+    let checks = preflight::Checks {
+        start: config.preflight,
+        tasks: config.nudge,
+        can_tell: profile.is_some(),
+    };
+    let (channel_gate, pty_gate, review_only) =
+        preflight::prepare(checks, &tool, &home, &args.overrides, &log);
     let timings = Timings {
         quiet_limit: config.quiet_limit,
         ..Timings::default()
@@ -242,7 +131,9 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         direct_from: config.direct_from.clone(),
     };
     let kind = client_kind(&config, profile.as_ref()).with_deny(guard.version);
-    let rx = feed::start(settings, token, me, log.clone(), kind, channel);
+    // The monitor holds its message lines until the tool runs: a start step below that fails
+    // drops `opener`, and the monitor ends before its cursor moves (#546).
+    let (rx, opener) = feed::start(settings, token, me, log.clone(), kind, channel);
     let mut early = Vec::new();
     // A second monitor on the same cursor ends at once: refuse before the start.
     let deadline = Instant::now() + START_WAIT;
@@ -251,6 +142,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         match rx.recv_timeout(left) {
             Ok(Feed::Action(action)) => deliverer.push(action),
             Ok(event @ Feed::Event(..)) => early.push(event),
+            Ok(Feed::Notice(t)) if channel => early.push(Feed::Notice(t)),
+            Ok(Feed::Notice(t)) => deliverer.notice(t),
             Ok(Feed::Ended(why)) => {
                 return Err(CoorError::Config(format!(
                     "the monitor of the agent ended before the start: {why}"
@@ -266,6 +159,13 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     }
     // This start holds the monitor now: only now can it change the rules of the agent.
     guard.change.commit()?;
+    if review_only {
+        if channel {
+            early.insert(0, Feed::Notice(preflight::REVIEW_ONLY_NOTICE.into()));
+        } else {
+            deliverer.notice(preflight::REVIEW_ONLY_NOTICE.into());
+        }
+    }
     let typing = match &profile {
         Some(profile) => format!("tool profile {}", profile.name),
         None => format!("no profile for '{tool}': nothing is typed"),
@@ -286,7 +186,15 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         let note = Box::new(move |line: &str| {
             let _ = note.line(line);
         });
-        let started = channel::session::start(&home, &program, feed, early, options, note)?;
+        let started = channel::session::start_gated(
+            &home,
+            &program,
+            feed,
+            early,
+            options,
+            note,
+            channel_gate,
+        )?;
         let line = channel_line(&started.config, config.channel_wait);
         let _ = log.line(&line);
         eprintln!("{line}");
@@ -321,6 +229,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         note: &mut note,
         trace: env(TRACE_ENV).as_deref() == Some("1"),
         before_enter: None,
+        on_spawn: Some(Box::new(move || opener.open())),
     };
     let raw = if std::io::stdin().is_terminal() {
         Some(RawMode::on()?)
@@ -332,7 +241,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         output: Box::new(std::io::stdout()),
         size: Box::new(|| crossterm::terminal::size().ok()),
     };
-    let outcome = pty::run(run, terminal);
+    let outcome = pty::run_gated(run, terminal, pty_gate);
     // The terminal of the user is restored before the end lines.
     drop(raw);
     let end = session.map(channel::session::Session::finish);
@@ -387,6 +296,14 @@ mod pty_field_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_other_text_tests.rs"]
 mod pty_other_text_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_paste_tests.rs"]
+mod pty_paste_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_open_paste_tests.rs"]
+mod pty_open_paste_tests;
 
 #[cfg(all(test, unix))]
 #[path = "pty_suggestion_tests.rs"]

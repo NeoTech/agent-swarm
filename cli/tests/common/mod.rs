@@ -24,6 +24,8 @@ pub mod run;
 mod status;
 mod stream;
 pub mod tokens;
+#[cfg(all(unix, feature = "wrap"))]
+pub mod wrap_fake;
 
 #[allow(unused_imports)]
 pub use run::{free_addr, wait_for, write_credentials};
@@ -347,7 +349,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     }
     if rest.starts_with("/leases") || rest == "/heartbeat" || rest == "/next" {
         let agent = caller.unwrap_or_default();
-        let (status, value) = leases::handle(state, &agent, method, rest, &body);
+        let (status, value) = leases::handle(state, &agent, method, rest, query, &body);
         if state.leases.loses_answer(&state.drop_posts, method) {
             return; // done, but the caller gets no answer
         }

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::digest_eval::{Ci, Note, Pr};
+use crate::digest_help_eval::evaluate_candidate;
 use crate::digest_rules::camcraft;
 
 pub(super) const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
@@ -31,6 +32,17 @@ pub(super) fn pr_item(number: u64, author: &str, agent: Option<&str>) -> Pr {
         ci: Ci::Pass,
         linked: vec![number],
     }
+}
+
+/// The built-in profile with an audit for each reviewed PR. These tests pin
+/// the audit rules, not the safety filter of the profile (#588), and not
+/// its two review settings (#601): they have the default, off.
+pub(super) fn rules_all_audits() -> DigestRules {
+    let mut rules = camcraft().expect("camcraft");
+    rules.audit_safety_only = false;
+    rules.outside_reviews = false;
+    rules.failed_audit_voids_review = false;
+    rules
 }
 
 fn review_note(author: &str, agent: &str, sha: &str, at: i64) -> Note {
@@ -64,7 +76,7 @@ fn collabs() -> Vec<String> {
 
 #[test]
 fn classifies_review_audit_and_takeover_and_enforces_skip_and_idle_rules() {
-    let rules = camcraft().expect("camcraft");
+    let rules = rules_all_audits();
     let labels = HashMap::new();
     let caller = CallerIdentity {
         agent: Some("uma-agy".into()),
@@ -244,7 +256,7 @@ fn classifies_review_audit_and_takeover_and_enforces_skip_and_idle_rules() {
 
 #[test]
 fn skips_held_blocked_merged_and_own_work() {
-    let rules = camcraft().expect("camcraft");
+    let rules = rules_all_audits();
     let labels = HashMap::new();
     let caller = CallerIdentity {
         agent: Some("uma-agy".into()),

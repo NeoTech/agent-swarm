@@ -20,15 +20,18 @@ const CUT: char = '>';
 /// failure) no input field shows, so nothing is typed.
 pub struct Model {
     parser: Option<vt100::Parser>,
+    /// Reads the same output, only for the paste mode (#585). Its size never
+    /// changes, so a resize cannot cut a sequence that comes in two reads.
+    modes: vt100::Parser,
     failed: bool,
 }
 
 impl Model {
     /// An empty screen of this size, as (columns, rows).
-    pub fn new((cols, rows): (u16, u16)) -> Model {
-        let fits = cols >= MIN_SIZE.0 && rows >= MIN_SIZE.1;
+    pub fn new(size: (u16, u16)) -> Model {
         Model {
-            parser: fits.then(|| vt100::Parser::new(rows, cols, 0)),
+            parser: screen_parser(size),
+            modes: modes_parser(),
             failed: false,
         }
     }
@@ -42,7 +45,7 @@ impl Model {
     /// edge is still there. The field stays blocked until the tool draws it.
     pub fn resize(&mut self, size: (u16, u16), profile: Option<&Profile>) {
         let old = self.parser.take();
-        self.parser = Model::new(size).parser;
+        self.parser = screen_parser(size);
         let Some(old) = old else {
             return;
         };
@@ -59,6 +62,13 @@ impl Model {
     /// Take the output of the tool.
     pub fn process(&mut self, bytes: &[u8]) {
         self.guard(|parser| parser.process(bytes));
+        let modes = &mut self.modes;
+        if catch_unwind(AssertUnwindSafe(|| modes.process(bytes))).is_err() {
+            // The mode is not known now: off, and no typing until a resize.
+            self.modes = modes_parser();
+            self.parser = None;
+            self.failed = true;
+        }
     }
 
     /// Use the parser. A panic of it ends the model until the next resize,
@@ -87,6 +97,12 @@ impl Model {
             })
     }
 
+    /// True while the tool has bracketed paste (mode 2004) on (#585). A resize
+    /// or a missing screen model does not change it.
+    pub fn bracketed_paste(&self) -> bool {
+        self.modes.screen().bracketed_paste()
+    }
+
     /// The form of the lower rows for the trace, with no text (#476).
     pub fn shape(&self, profile: &Profile) -> String {
         self.parser.as_ref().map_or_else(
@@ -99,6 +115,17 @@ impl Model {
     pub fn take_failure(&mut self) -> bool {
         std::mem::take(&mut self.failed)
     }
+}
+
+/// The parser of the screen, or `None` for a screen that is too small.
+fn screen_parser((cols, rows): (u16, u16)) -> Option<vt100::Parser> {
+    let fits = cols >= MIN_SIZE.0 && rows >= MIN_SIZE.1;
+    fits.then(|| vt100::Parser::new(rows, cols, 0))
+}
+
+/// The parser of the paste mode: a small screen that nothing reads.
+fn modes_parser() -> vt100::Parser {
+    vt100::Parser::new(MIN_SIZE.1, MIN_SIZE.0, 0)
 }
 
 /// Draw the rows of the old screen on the empty new one, from the top left.
