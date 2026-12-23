@@ -55,7 +55,8 @@ example after the reset of the usage limit.
 
 If the level changes during the run, the `FAIL` line of the case names the
 preflight lines of `coor wrap` in that case, for example
-`(the preflight level changed: preflight READY review-only)`.
+`(the preflight level changed: preflight READY review-only)`. The first case of
+a session also names the preflight lines of the session start.
 
 ## What it starts
 
@@ -104,7 +105,8 @@ case, so the `FAIL` is on the case that caused the dialog. A session that is
 not idle 120 seconds after a case fails that case.
 
 Then the script presses Escape, which refuses the command, and the next case
-runs. If Escape cannot be sent or the prompt does not come back, the script
+runs. A dialog that closed before the script could press Escape also fails the
+case; it gets no key when the idle prompt shows again. If Escape cannot be sent or the prompt does not come back, the script
 stops the session. Each later case of that session fails.
 
 ### Keys
@@ -136,9 +138,9 @@ A person must trust a parent folder one time, by hand:
    inside the trusted folder.
 
 The path of the scratch folder goes into the settings file (JSON and a
-`Read` rule) with no escape. It can have only letters, digits, spaces and
-`. _ - / + @ , ~`. Another character stops the run with exit 2 before the
-build.
+`Read` rule) with no escape, and into `sed`, which hides it in the report. It
+can have only letters, digits, spaces and `. _ - / + @ , ~`. Another character
+stops the run with exit 2 before the build, for each session.
 
 ## Evidence
 
