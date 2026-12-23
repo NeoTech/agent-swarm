@@ -94,6 +94,10 @@ LAST_NUDGE=0
 MARK=0
 # The mark at the start of the current case (cases move MARK).
 CASE_MARK=0
+# The sessions that had their first case (run_case).
+BEGUN=""
+# The text of a dialog that settle saw and refuse_dialog did not handle yet.
+SEEN=""
 WHY=""
 
 cleanup() {
@@ -244,7 +248,7 @@ preflight_full() {
 }
 
 # level_note <session>: the preflight lines of coor wrap since the start of the
-# case: a changed level or a WAIT, for the FAIL line.
+# case (the first case: of the session): a changed level or a WAIT.
 level_note() {
   local lines
   lines="$(tail -c "+$((CASE_MARK + 1))" "$(log_of "$1")" 2>/dev/null |
@@ -274,6 +278,12 @@ run_case() {
   # The preflight lines of the wait belong to this case, not to the last one.
   mark "$session"
   CASE_MARK="$MARK"
+  # The log is new in each run, so the first case of a session also owns the
+  # preflight lines of the session start (#607).
+  case " $BEGUN " in
+    *" $session "*) ;;
+    *) BEGUN="$BEGUN $session"; CASE_MARK=0 ;;
+  esac
   # A case starts only on an idle session: no idle field in 180 s is a FAIL
   # of this case, and the case does not run (#489 review).
   if ! wait_for 180 may_start "$session"; then

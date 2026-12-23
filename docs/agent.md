@@ -359,6 +359,8 @@ keys. With `--check`, a model that the tool does not take or a missing or
 bad file is a setting problem, and the exit is 1.
 
 `--tool-config-dir <dir>` sets `TOOL_CONFIG_DIR` to the real path of `<dir>`.
+A relative `TOOL_CONFIG_DIR` that you write by hand starts in the clone, where
+the session runs.
 It replaces the value in `agent.env`, also for a tool that did not change. The
 usage check of the preflight reads that login: `init` gives the folder to the
 tool in its own variable (`CLAUDE_CONFIG_DIR` for claude, `CODEX_HOME` for
@@ -464,7 +466,8 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   logs the skipped range (`monitor: skipped the messages A to B unread`);
   direct messages stay in `coor inbox`.
 - **One round.** Read `agent.env` again, run `coor preflight --tool <tool>`
-  (exit 0 or 10: go; 20: wait `retry`), then start ONE headless session in the
+  (exit 0 or 10: go; 20: wait `retry`; a new codex folder with no session file
+  does not wait, #579), then start ONE headless session in the
   clone with a closed stdin. The prompt is the marked section of the coor
   skill (`.claude/skills/coor/SKILL.md` of the clone, else the skill built into
   coor). The new direct messages go to the session as

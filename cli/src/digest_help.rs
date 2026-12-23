@@ -6,10 +6,10 @@ use serde_json::{json, Value};
 
 use crate::credentials;
 use crate::digest::{load_rules, DigestArgs, Gh, DEFAULT_REPO};
-use crate::digest_eval::{has_label, DiffCheck, Note, Pr};
+use crate::digest_eval::{DiffCheck, Note};
 use crate::digest_github::{
     diff_check, list_open_prs, parallel, read_collaborators, read_issue_labels_open,
-    read_last_commit, resolve_overflow_files,
+    read_last_commits, resolve_overflow_files,
 };
 use crate::digest_help_audit::floor_path_hit;
 use crate::digest_help_caller::take_caller;
@@ -20,7 +20,9 @@ use crate::digest_help_eval::{
 use crate::digest_help_order::front;
 use crate::digest_help_outside::{self as outside, read_notes_checked};
 use crate::digest_help_recheck::{recheck, release_own, Recheck};
-use crate::digest_help_render::{merge_lease_json, render_text, to_json};
+use crate::digest_help_render::{
+    merge_lease_json, notes_to_stderr, render_text, to_json, to_stderr,
+};
 use crate::digest_help_writer::{drop_commit_writers, has_writer_record};
 use crate::digest_riders_red::read_red_main;
 use crate::digest_rules::DigestRules;
@@ -79,23 +81,9 @@ pub fn collect(
     let collaborators = read_collaborators(repo, gh)?;
     let (issue_labels, open) = read_issue_labels_open(repo, &prs, rules, gh, &mut notes_out)?;
     prs.retain(|pr| !filter.skip.contains(&pr.number) && !pre_skip(pr, rules, caller));
-    // #592: the PR list has no commits. Only a PR that can be a takeover
-    // needs the time of its last commit: one small read for each.
+    // #592: the PR list has no commits; only a takeover needs their time.
     if filter.includes(HelpKind::Takeover) {
-        let late = |pr: &Pr| {
-            pr.mergeable.eq_ignore_ascii_case("CONFLICTING")
-                || rules.block_labels.iter().any(|label| has_label(pr, label))
-        };
-        let times = parallel(&prs, |pr| {
-            late(pr)
-                .then(|| read_last_commit(repo, pr.number, gh))
-                .flatten()
-        });
-        for (pr, time) in prs.iter_mut().zip(times) {
-            if let Some(at) = time.flatten() {
-                pr.last_commit_at = Some(at);
-            }
-        }
+        read_last_commits(repo, &mut prs, rules, gh, &mut notes_out);
     }
     // The diffs are read only for the audit list.
     let audits = rules.audit_safety_only && filter.includes(HelpKind::Audit);
@@ -193,6 +181,9 @@ pub fn run(
     };
     let (rules, source) = load_rules(parsed, gh)?;
     let (entries, notes) = collect(&parsed.repo, &rules, &caller, &filter, gh, now)?;
+    if parsed.json || jq.is_some() {
+        notes_to_stderr(&notes);
+    }
     if let Some(jq) = jq {
         let line = format!("{}\n", to_json(&entries));
         return jq.render_lines(&line);
@@ -236,7 +227,8 @@ fn run_take(
         || with_retries(|| client.get_json("identity")),
     )?;
     let (rules, _) = load_rules(&effective, gh)?;
-    let (entries, _) = collect(&effective.repo, &rules, &caller, filter, gh, now)?;
+    let (entries, notes) = collect(&effective.repo, &rules, &caller, filter, gh, now)?;
+    notes_to_stderr(&notes);
     let candidates: Vec<WantedEntry> = entries
         .into_iter()
         .filter(|entry| !claims.blocks(entry))
@@ -322,7 +314,7 @@ pub(crate) fn take_first(
             }
             Err(err) => {
                 if let Err(release) = release_own(broker, &key, &answer) {
-                    eprintln!("coor digest: the lease {key} was not released: {release}");
+                    to_stderr(&format!("the lease {key} was not released: {release}"));
                 }
                 return Err(err);
             }
@@ -346,6 +338,10 @@ mod run_tests;
 #[cfg(test)]
 #[path = "digest_help_review_fix_tests.rs"]
 mod review_fix_tests;
+
+#[cfg(test)]
+#[path = "digest_help_commit_tests.rs"]
+mod commit_tests;
 
 #[cfg(test)]
 #[path = "digest_help_recheck_tests.rs"]

@@ -339,3 +339,6 @@ fn a_level_line_with_no_enter_is_typed_again_before_the_task() {
         assert_eq!(task, Step::Type(line.clone()), "{name}");
     }
 }
+
+#[path = "preflight_case_tests.rs"]
+pub(super) mod case_tests;

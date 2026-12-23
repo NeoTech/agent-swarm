@@ -98,3 +98,34 @@ fn the_mark_is_one_full_line() {
     assert!(!is_marked("WAIT usage unknown: no codex session file\n"));
     assert!(!is_marked("WAIT USAGE no-session-yet\n"));
 }
+
+/// Issue #579: a path below a link that goes nowhere also reads "not found".
+#[cfg(unix)]
+#[test]
+fn a_broken_link_above_the_folder_proves_nothing() {
+    let dir = temp();
+    std::fs::create_dir_all(dir.join("real")).unwrap();
+    let link = |to: &str, name: &str| {
+        std::os::unix::fs::symlink(dir.join(to), dir.join(name)).unwrap();
+    };
+    link("gone", "broken");
+    link("real", "good");
+    assert!(!proves_no_session(&dir.join("broken/sessions")));
+    assert!(!proves_no_session(&dir.join("broken/codex/sessions")));
+    assert!(proves_no_session(&dir.join("good/codex/sessions")));
+    assert!(proves_no_session(&dir.join("real/codex/sessions")));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Issue #579: one turn gives the usage line, so the next try comes soon.
+#[test]
+fn a_session_with_no_usage_line_has_a_short_retry() {
+    let dir = temp();
+    write(&dir.join("sessions/2026/12/03/rollout-a.jsonl"), "{}\n");
+    let check = check_with(&dir.join("sessions"), UnknownAction::Wait);
+    assert_eq!(
+        check.outcome.line(),
+        "WAIT usage unknown: no rate_limits in the codex session files retry=60"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

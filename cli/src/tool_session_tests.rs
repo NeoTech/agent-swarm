@@ -360,3 +360,14 @@ fn a_missing_program_or_login_is_a_clear_refusal() {
     assert!(why.contains("does not exist"), "{why}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// #579: a relative login folder is the one in the clone, where the session runs.
+#[test]
+fn a_relative_login_folder_starts_in_the_clone() {
+    let clone = Path::new("w").join("clone");
+    let expected = clone.join("login").display().to_string();
+    assert_eq!(login_folder(&clone, "login"), expected);
+    assert_eq!(login_folder(&clone, ""), "");
+    #[cfg(unix)]
+    assert_eq!(login_folder(&clone, "/abs/.codex"), "/abs/.codex");
+}

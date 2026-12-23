@@ -146,10 +146,8 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
             args.name
         )));
     }
-    let config_dir = agent_env
-        .get(keys::TOOL_CONFIG_DIR)
-        .unwrap_or("")
-        .to_string();
+    let config_dir =
+        tool_session::login_folder(&clone, agent_env.get(keys::TOOL_CONFIG_DIR).unwrap_or(""));
     tool_session::check_tool(tool, &config_dir, env("PATH").as_deref())
         .map_err(CoorError::Config)?;
     // A missing or bad TOOL_ENV_FILE or FOCUS_FILE is refused at the start too (#468).
@@ -317,9 +315,11 @@ impl Loop<'_> {
                 return false;
             }
         }
-        let config_dir = self.agent_env.get(keys::TOOL_CONFIG_DIR).unwrap_or("");
+        let clone = PathBuf::from(self.agent_env.get(keys::CLONE).unwrap_or(""));
+        let dir = self.agent_env.get(keys::TOOL_CONFIG_DIR).unwrap_or("");
+        let config_dir = tool_session::login_folder(&clone, dir);
         if let Err(why) =
-            tool_session::check_tool(self.tool, config_dir, (self.env)("PATH").as_deref())
+            tool_session::check_tool(self.tool, &config_dir, (self.env)("PATH").as_deref())
         {
             self.self_stop(&why);
             return false;

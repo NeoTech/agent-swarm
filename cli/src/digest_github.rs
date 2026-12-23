@@ -282,6 +282,39 @@ pub(crate) fn read_last_commit(repo: &str, number: u64, gh: Gh<'_>) -> Option<i6
         .max()
 }
 
+/// Set the last commit time of each PR that can be a takeover: a PR that
+/// conflicts or has a block label (#592), with one small read for each. A
+/// read that gives no time leaves the fallback to `updatedAt`, which each
+/// label or comment moves, and adds a note: the PR can be missing in the
+/// list for that reason (#598).
+pub(crate) fn read_last_commits(
+    repo: &str,
+    prs: &mut [Pr],
+    rules: &DigestRules,
+    gh: Gh<'_>,
+    notes_out: &mut Vec<String>,
+) {
+    let late = |pr: &Pr| {
+        pr.mergeable.eq_ignore_ascii_case("CONFLICTING")
+            || rules
+                .block_labels
+                .iter()
+                .any(|label| digest_eval::has_label(pr, label))
+    };
+    let mut late_prs: Vec<&mut Pr> = prs.iter_mut().filter(|pr| late(pr)).collect();
+    let numbers: Vec<u64> = late_prs.iter().map(|pr| pr.number).collect();
+    let times = parallel(&numbers, |number| read_last_commit(repo, *number, gh));
+    for (pr, time) in late_prs.iter_mut().zip(times) {
+        match time.flatten() {
+            Some(at) => pr.last_commit_at = Some(at),
+            None => notes_out.push(format!(
+                "the commits of #{} could not be read; its idle time is from its last update",
+                pr.number
+            )),
+        }
+    }
+}
+
 /// Fill in file lists that exceeded GitHub's 100-file preview cap.
 pub(crate) fn resolve_overflow_files(repo: &str, prs: &mut [Pr], gh: Gh<'_>) -> Vec<u64> {
     let mut unread: Vec<u64> = Vec::new();

@@ -250,6 +250,12 @@ pub fn is_stop_word(word: &str, command: bool) -> bool {
     matches!(word, "HOLD" | "STOP" | "FREEZE") || command && word == "PAUSE"
 }
 
+/// The first word of a text message, with no `: . , ! ;` after it.
+pub fn first_word(body: &str) -> Option<&str> {
+    let first = body.split_whitespace().next()?;
+    Some(first.trim_end_matches([':', '.', ',', '!', ';']))
+}
+
 /// The listener rule. A message counts only when it is for this agent and from a different sender. A typed
 /// command (direct, `all` or a group of this agent) `hold`, `stop`, `freeze` or `pause` stops, `go` or `resume`
 /// clears; with arguments it must name this agent. A direct text message counts when its first word is `HOLD`,
@@ -274,10 +280,7 @@ pub fn signal(value: &Value, envelope: &message::Envelope, reader: &Reader) -> O
             }
             value["command"]["cmd"].as_str()?.to_ascii_uppercase()
         }
-        Some("msg") if envelope.to == agent => {
-            let first = value["body"].as_str()?.split_whitespace().next()?;
-            first.trim_end_matches([':', '.', ',', '!', ';']).to_owned()
-        }
+        Some("msg") if envelope.to == agent => first_word(value["body"].as_str()?)?.to_owned(),
         _ => return None,
     };
     match word.as_str() {

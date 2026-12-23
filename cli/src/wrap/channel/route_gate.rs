@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use super::{level, now_s, record, Pending, Router, State};
-use crate::wrap::classify::Action;
+use crate::wrap::classify::{Action, Envelope};
 use crate::wrap::preflight::Task;
 
 impl Router {
@@ -26,11 +26,21 @@ impl Router {
         self.hand_first();
     }
 
-    /// A stop order arrived: after it, an old `GO` would undo it. The rule is
-    /// the one of `Deliverer::order_before_stop`.
+    /// Hold one task for the gate. Nudges next to each other become one, with
+    /// the newest envelope: each one would need its own check (#579).
+    pub(super) fn hold_task(&mut self, action: Action, envelope: Envelope) {
+        match self.pending_tasks.back_mut() {
+            Some((Action::Nudge, last)) if action == Action::Nudge => *last = envelope,
+            _ => self.pending_tasks.push_back((action, envelope)),
+        }
+    }
+
+    /// A stop order arrived: after it, an old `GO` would undo it. One nudge
+    /// replaces the held tasks, as in `Deliverer::order_before_stop`.
     pub(super) fn order_before_stop(&mut self) {
-        for (task, _) in &mut self.pending_tasks {
-            *task = Action::Nudge;
+        if let Some((_, last)) = self.pending_tasks.pop_back() {
+            self.pending_tasks.clear();
+            self.pending_tasks.push_back((Action::Nudge, last));
         }
     }
 

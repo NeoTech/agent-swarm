@@ -1,7 +1,6 @@
 //! Preflight pace checks of `coor wrap` (NeoTech/agent-swarm#541): run `coor preflight --tool` before starting and before each task handed to the tool, wait on `WAIT`, and tell the tool when the level changes to or from `review-only`; format and exit codes from docs/protocol.md, section 25.
 
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -11,6 +10,7 @@ use crate::settings::Overrides;
 
 use super::deliver::{Deliverer, View};
 use super::feed::Log;
+use super::preflight_inflight::{Ended, Running};
 use super::preflight_run::run_cli;
 
 /// Fixed notice handed to the tool when preflight returns `READY review-only`
@@ -22,9 +22,16 @@ pub const REVIEW_ONLY_NOTICE: &str =
 pub const FULL_NOTICE: &str =
     "[coor wrap] Preflight level: full. The review-only limit ended: you can take new issues.";
 
+/// The fixed line of a level, or `None` for another text.
+pub fn level_notice(text: &str) -> Option<&'static str> {
+    [REVIEW_ONLY_NOTICE, FULL_NOTICE]
+        .into_iter()
+        .find(|line| *line == text)
+}
+
 /// True for the fixed line of a level: the tool must get it before a task.
 pub fn is_level(text: &str) -> bool {
-    text == REVIEW_ONLY_NOTICE || text == FULL_NOTICE
+    level_notice(text).is_some()
 }
 
 /// Default retry wait in seconds when `WAIT` omits `retry=<s>`.
@@ -59,7 +66,7 @@ pub struct Decision {
 
 enum GateState {
     Idle,
-    Checking(Task, Receiver<Outcome>),
+    Checking(Running),
     Ready(Task, Instant),
 }
 
@@ -72,6 +79,11 @@ struct Shared {
     waited: bool,
     /// No check runs before this time.
     until: Option<Instant>,
+    /// The check that ran when the channel delivery ended (#579).
+    handed_over: Option<Running>,
+    /// The last level line that the channel wrote and its server did not
+    /// read: the typed gate gives it before a later level (#579).
+    untold: Option<&'static str>,
 }
 
 /// Asynchronous per-task preflight gate shared by typed and channel delivery.
@@ -91,6 +103,8 @@ impl Gate {
                 told_review: initial == Level::ReviewOnly,
                 waited: false,
                 until: None,
+                handed_over: None,
+                untold: None,
             })),
         }
     }
@@ -104,7 +118,34 @@ impl Gate {
         }
     }
 
+    /// The channel delivery ends: its running check goes to the other gate,
+    /// which takes a `WAIT` of it as its own, and the last level line that
+    /// no server read (#579). Call it before a task goes to the typed delivery.
+    pub fn hand_over(&mut self, untold: Option<&'static str>) {
+        let state = std::mem::replace(&mut self.state, GateState::Idle);
+        let mut shared = self.shared();
+        shared.untold = untold;
+        if let GateState::Checking(running) = state {
+            shared.handed_over = Some(running);
+        }
+    }
+
+    /// A `GO` or a `resume` arrived: the retry time of an older `WAIT` ends,
+    /// and the next check decides (#579).
+    pub fn check_again(&mut self) {
+        if let GateState::Checking(running) = &mut self.state {
+            running.again = true;
+        }
+        let mut shared = self.shared();
+        shared.until = None;
+        if let Some(running) = &mut shared.handed_over {
+            running.again = true;
+        }
+    }
+
     fn shared(&self) -> MutexGuard<'_, Shared> {
+        #[cfg(test)]
+        tests::case_tests::before_lock();
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -115,18 +156,24 @@ impl Gate {
         task: Option<Task>,
         note: &mut dyn FnMut(&str),
     ) -> Decision {
-        let mut decision = Decision {
-            hold: true,
-            notice: None,
-        };
-        if let GateState::Checking(checked, rx) = &self.state {
-            let checked = *checked;
-            let outcome = match rx.try_recv() {
-                Ok(outcome) => outcome,
-                Err(TryRecvError::Empty) => return decision,
-                Err(TryRecvError::Disconnected) => Outcome::wait("preflight check ended", Some(60)),
+        // One lock: a hand-over between two locks gave an old level (#579).
+        let mut shared = self.shared();
+        let idle = !matches!(self.state, GateState::Checking(..));
+        let (notice, other) = (shared.untold.take(), shared.handed_over.take_if(|_| idle));
+        drop(shared);
+        let mut decision = Decision { hold: true, notice };
+        if let Some(mut running) = other {
+            running.task = None;
+            self.state = GateState::Checking(running);
+        }
+        if let GateState::Checking(running) = &self.state {
+            let (checked, again) = (running.task, running.again);
+            let Some(ended) = running.poll(now) else {
+                return decision;
             };
-            decision.notice = self.finish(now, checked, outcome, note);
+            if let Some(text) = self.finish(now, checked, ended, again, note) {
+                decision.notice = Some(text);
+            }
         }
         if self.shared().until.is_some_and(|until| now < until) {
             return decision;
@@ -140,12 +187,7 @@ impl Gate {
                 return decision;
             }
         }
-        let (tx, rx) = mpsc::channel();
-        let checker = Arc::clone(&self.checker);
-        std::thread::spawn(move || {
-            let _ = tx.send(checker());
-        });
-        self.state = GateState::Checking(task, rx);
+        self.state = GateState::Checking(Running::start(&self.checker, task, now));
         decision
     }
 
@@ -153,13 +195,21 @@ impl Gate {
     fn finish(
         &mut self,
         now: Instant,
-        task: Task,
-        outcome: Outcome,
+        task: Option<Task>,
+        ended: Ended,
+        again: bool,
         note: &mut dyn FnMut(&str),
     ) -> Option<&'static str> {
-        match outcome {
+        match ended.outcome {
+            // Too old at the first poll: it permits no task and tells no
+            // level. The next check decides both (#579).
+            Outcome::Ready(_) if now.saturating_duration_since(ended.at) >= READY_LIMIT => {
+                note("coor wrap: preflight READY is too old: a new check runs");
+                self.state = GateState::Idle;
+                None
+            }
             Outcome::Ready(level) => {
-                self.state = GateState::Ready(task, now);
+                self.state = task.map_or(GateState::Idle, |task| GateState::Ready(task, ended.at));
                 let review = level == Level::ReviewOnly;
                 let mut shared = self.shared();
                 let told = std::mem::replace(&mut shared.told_review, review);
@@ -177,7 +227,7 @@ impl Gate {
                 }
             }
             Outcome::Wait { reason, retry } => {
-                let wait_s = clamp_wait(retry);
+                let wait_s = if again { 0 } else { clamp_wait(retry) };
                 note(&format!(
                     "coor wrap: preflight WAIT {reason}: next try in {wait_s} s"
                 ));
@@ -211,6 +261,9 @@ pub fn gate_pty(
         deliverer.set_hold_tasks(false);
         return deliverer.has_notice();
     };
+    if deliverer.take_go() {
+        gate.check_again();
+    }
     let decision = gate.poll(now, deliverer.next_task(now, view), note);
     deliverer.set_hold_tasks(decision.hold);
     if let Some(text) = decision.notice {
@@ -261,8 +314,8 @@ pub fn prepare(
             let _ = note_log.line(line);
         };
         let checked = run_cli(known, &home, &overrides, &note);
-        if checked.no_session_yet {
-            let line = not_known_yet(known);
+        let first_run = checked.no_session_yet.then(|| not_known_yet(known));
+        for line in first_run.into_iter().chain(checked.warning) {
             note(&line);
             if on_terminal {
                 eprintln!("{line}");
@@ -297,7 +350,8 @@ fn clamp_wait(retry: Option<u64>) -> u64 {
 /// The line after the first `WAIT` of a start: the ways out for the user.
 pub const START_HELD: &str = "coor wrap: the start is held until preflight gives READY. \
 Ctrl-C ends coor wrap. 'coor preflight --tool <tool>' shows each check. \
-'preflight = false' in [wrap] starts the tool with no check";
+'preflight = false' in [wrap] starts the tool with no check. \
+After 'no rate_limits' of a new codex folder, run codex one time by hand";
 
 /// Wait before starting the session until `coor preflight` returns `READY`.
 /// A review-only session needs its notice. When coor cannot give the tool a

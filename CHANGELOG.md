@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- Fixed: `coor wrap` keeps a mode change of the tool (mode 2004) that a read
+  cuts, also when a resize cuts a dialog before the rest of the change comes
+  (#587). A start mark of a paste of the user that stops after `ESC [ 2` now
+  holds the lines of coor, as an open paste does. Enter waits for the rest
+  of such a start, and coor then reads the field again: a report of the
+  terminal (`ESC [ 20 ; 5 R`) with the same first bytes does not stop Enter.
+- Fix: `coor digest` does not read a `Maintainer:` line in a fenced code
+  block as the word of the maintainer (#572). `coor digest --riders` also
+  reads a failed audit verdict after a list number (`1. Verdict: FAIL`), and
+  it refuses a quick gate record whose head is only in a quote or that names
+  a different commit by a short id. It keeps a PR that a red-main comment
+  calls `not a rider` on the "do not ride" list.
+  After the review of PR #574: a fence that opens a list item hides its
+  `Maintainer:` line, a tab after a list number still marks a failed
+  verdict, a head in an indented code block is not the head of a gate
+  record, each `#N` of a stacked sentence is a parent, a run that is not
+  green counts also in an edited comment, and the body of a red-main issue
+  can name the fix. A fence on a list continuation line belongs to its list
+  item, a tab after a list mark goes to the next tab stop, and the findings
+  reader reads a verdict after nested list marks (`+ 1. `).
+  After the second review: a fence of a list item ends at a fence with up
+  to 3 more columns, nested list marks (`+ 1. Verdict: FAIL`) still mark a
+  failed verdict, a period in a link does not end a stacked sentence, and a
+  quote in a list item (`- > head ...`) is a quote.
+  After the third review: a fence of a list item also ends with its item (a
+  text line left of the item, a new item), and a list mark with 5 spaces
+  after it (`-     head ...`) starts indented code.
+  After the fifth review: a fence with 4 columns of indent more than its
+  list item opens no block, a `Maintainer:` line in indented code is an
+  example, and the findings reader skips a quote after a list mark
+  (`1. > Findings: ...`).
 - A link change on the earlier lease of a stored `issue:<N>` and
   `file:pr/<N>` pair follows the same rule as a renewal: the earlier lease
   stays. `coor bridge github` prints the pull request link that the broker
@@ -35,6 +66,22 @@
   - Changed: a PR comes first as the fix of a red main only when a comment
     calls it the fix. A comment that only names the PR is not enough.
     `--riders` still holds each named PR.
+- Fix: rare cases of `coor repo prune` and `coor repo restore` (#578).
+  - `restore` refuses a last log line that no cut write can leave: a value
+    that does not start as a text, or a cut character in the tip.
+  - An all-zero commit id in the log is refused.
+  - `prune --closed-days` reads the close time of the PR that closed last,
+    not of the PR that was opened last.
+  - Two `prune --apply` runs with one log do not log an old tip after a real
+    delete, also when they name the log by two different paths. On Windows
+    they use the new lock file `<log>.lock`.
+- Fix: `coor digest --help-wanted` says when the commits of a possible
+  takeover could not be read (#598). The idle time is then from the last
+  update of the PR, and the PR could be missing in the list with no sign.
+  With `--json`, `--jq` and `--take`, the notes go to stderr.
+- Tests: the mock server of the Windows installer test waits until its
+  PowerShell client ends, with no 10 s limit. A slow PowerShell start does not
+  fail the test (#575).
 - Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
   each Claude Code session in the manual permission mode (#583). The `type`
   and `hold` sessions allow only `sleep 6` and a read of the wrap log. A
@@ -48,6 +95,34 @@
   not start on a numbered menu or a dialog text above a stale input field,
   also in the `ask` session. The check before an Enter reads one capture of
   the screen.
+- Fix: the preflight gate of `coor wrap` (#579).
+  - A `GO` or a `resume` ends the retry time of a `WAIT`: the next check
+    decides at once. Before, an agent could wait up to 10 minutes more.
+  - A start from the shell of a different tool (for example codex from a
+    Claude Code shell) does not wait with `tool mismatch` any more.
+  - A check in flight counts after the change to typed delivery, and the 60 s
+    of a `READY` start when its check ends. A `READY` that is too old tells
+    no level. A level line that no channel server read goes through the
+    typed gate: an old level does not come after a new one. The typed gate
+    takes that line and the check in flight under one lock, so a change
+    between two locks cannot give an old `full` after `review-only`.
+  - Nudges next to each other need one check in the channel delivery.
+  - A text `HOLD`, `STOP` or `FREEZE` to a group does not wait for the gate.
+  - A level line that gets a late Enter is not typed a second time.
+  - The checks keep the broker, the channel and the agent id of the start.
+  - A broker with no preflight route gives a warning in the log and on stderr,
+    also while a `WAIT` holds the start.
+- Fix: `coor preflight` with codex (#579). Session files with no usage line
+  give a retry of at most 60 s. Under `coor wrap`, a broken link above the
+  session folder, or a `path` that does not exist, is no first run.
+- `coor agent run` starts the first session of a new Codex folder (#579).
+  A relative `TOOL_CONFIG_DIR` starts in the clone for its checks, as for the
+  session.
+- Fix: three rare cases of the live test of `coor wrap` (#607). A dialog that
+  shows in one capture only fails the case and is named. The first case of a
+  session names the preflight lines of the session start. A scratch path with
+  a character that `sed` cannot take stops the run also when only the `ask`
+  session runs.
 
 ## 0.1.20 (2026-12-22)
 

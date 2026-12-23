@@ -94,6 +94,31 @@ fn a_resize_in_the_middle_of_a_mode_change_does_not_lose_the_change() {
 }
 
 #[test]
+fn the_clear_of_a_resize_that_cuts_a_dialog_keeps_a_cut_mode_change() {
+    // #587: the clear that coor makes goes only to the screen parser.
+    let profile = Profile {
+        dialog: vec!["Allow this edit?".into()],
+        ..claude()
+    };
+    let below = format!("{}\x1b[20;1HAllow this edit?", idle_screen());
+    let (on, off) = (&b"\x1b[?2004h"[..], &b"\x1b[?2004l"[..]);
+    for (first, second, want) in [(on, off, false), (off, on, true)] {
+        for cut in 0..=second.len() {
+            let mut model = Model::new((80, 24));
+            model.process(first);
+            model.process(below.as_bytes());
+            model.process(&second[..cut]);
+            model.resize((80, 10), Some(&profile));
+            assert_eq!(model.field(&profile), Field::Absent, "cut {cut}");
+            model.process(&second[cut..]);
+            model.process(idle_screen().as_bytes());
+            assert_eq!(model.bracketed_paste(), want, "cut {cut}");
+            assert_eq!(model.field(&profile), Field::Empty, "cut {cut}");
+        }
+    }
+}
+
+#[test]
 fn text_that_a_smaller_window_cuts_keeps_the_field_blocked() {
     let frame = "─".repeat(30);
     for text in ["draft", "漢"] {

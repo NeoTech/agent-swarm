@@ -6,6 +6,10 @@ use crate::error::CoorError;
 use crate::preflight::{wait_reason, Level, Outcome};
 use crate::{credentials, http, settings};
 
+/// The stderr line for a broker with no preflight route. `coor wrap` shows it.
+pub const OLD_BROKER: &str =
+    "preflight: the broker does not store preflight results; update the broker";
+
 /// The broker answer as a result. A missing route (an older broker) keeps the local result.
 pub fn broker_outcome(
     answer: Result<Value, CoorError>,
@@ -17,7 +21,7 @@ pub fn broker_outcome(
             status: 401 | 403, ..
         }) => return Ok(Outcome::wait("coor token refused", None)),
         Err(CoorError::Refused { status: 404, .. }) => {
-            eprintln!("preflight: the broker does not store preflight results; update the broker");
+            eprintln!("{OLD_BROKER}");
             return Ok(local.clone());
         }
         Err(CoorError::Refused {

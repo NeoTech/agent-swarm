@@ -11,12 +11,18 @@ mod unix {
     use super::common::agent_run::{term, term_session_pid, Agent};
     use super::common::{run, wait_for};
 
-    /// Start a loop that the STOP file pauses, and wait for its monitor.
+    /// Start a loop that the STOP file pauses, and wait for its monitor and
+    /// for the end of the pause step. The loop writes the log line first, then
+    /// releases the leases, then sends the status: a lease that a test takes
+    /// before the status can be released by this first pause (#613).
     fn paused(agent: &Agent) -> std::process::Child {
         std::fs::write(agent.root().join("STOP"), "by hand\n").unwrap();
         let child = agent.spawn(&[], "ok");
         agent.wait_log("pause: the STOP file", 10);
         wait_for("the subscribe", || !agent.f.broker.subscribes().is_empty());
+        wait_for("the status of the STOP file", || {
+            !stopped_texts(agent).is_empty()
+        });
         child
     }
 

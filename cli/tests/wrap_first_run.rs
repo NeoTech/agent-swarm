@@ -122,3 +122,23 @@ fn a_broken_session_file_holds_the_start() {
     assert!(broker.subscribes().is_empty());
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// Issue #579: a start from the shell of a different tool. `CLAUDECODE` says
+/// nothing about the tool that coor starts.
+#[test]
+fn a_start_from_the_shell_of_a_different_tool_does_not_wait() {
+    let (_broker, home, dir) = setup_codex("w579a");
+    let script = dir.join("start_tool.sh");
+    let words = ["wrap", "--tool", "codex", "--", "sh"];
+    let paths = [script.to_str().unwrap(), dir.to_str().unwrap()];
+    let wrap = codex_command(&home, &dir, &[&words[..], &paths[..]].concat())
+        .env("CLAUDECODE", "1")
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait("session started", || dir.join("started").exists());
+    std::fs::write(dir.join("stop"), "").unwrap();
+    let run = finish(wrap);
+    assert!(!run.stderr.contains("WAIT"), "{}", run.stderr);
+    let _ = std::fs::remove_dir_all(&home);
+}

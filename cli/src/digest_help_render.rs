@@ -1,11 +1,26 @@
 //! Text and JSON formatters for `coor digest --help-wanted` (NeoTech/agent-swarm#529).
 
+use std::io::Write;
+
 use serde_json::{json, Map, Value};
 
 use crate::digest_help_eval::{HelpKind, WantedEntry};
 use crate::digest_text::agent_id;
 use crate::error::one_line;
 use crate::merge_audit::format_time;
+
+/// One diagnostic line. An error of the write is ignored: a stderr that
+/// nobody reads must not stop the run or drop its answer (#598).
+pub fn to_stderr(text: &str) {
+    let _ = writeln!(std::io::stderr(), "coor digest: {text}");
+}
+
+/// The notes of a run whose stdout is JSON (#598).
+pub fn notes_to_stderr(notes: &[String]) {
+    for note in notes {
+        to_stderr(&format!("note: {}", one_line(note)));
+    }
+}
 
 /// The priority label of the rules (`priorities = ["P1", "P3"]` shows `P3`,
 /// not the position), or `P-` without one.

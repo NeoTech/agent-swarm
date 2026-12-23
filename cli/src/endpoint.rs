@@ -108,6 +108,12 @@ impl Endpoint {
         self.port
     }
 
+    /// The address in the form that [`Endpoint::parse`] reads.
+    pub fn base_url(&self) -> Result<String, CoorError> {
+        let scheme = if self.tls { "https" } else { "http" };
+        Self::checked(format!("{scheme}://{}{}", self.authority, self.prefix))
+    }
+
     /// The one builder of a broker URL. Each request path (a channel route,
     /// the health route, the stream) gets its URL here, and the URL is
     /// refused before any request when it holds a token form: a request line
@@ -287,6 +293,21 @@ mod tests {
         ] {
             let err = Endpoint::parse(url).unwrap_err();
             assert!(matches!(err, CoorError::Config(_)), "{url}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn the_base_url_reads_back_as_the_same_endpoint() {
+        for url in [
+            "https://coor.example.workers.dev/",
+            "https://[::1]:8443/a/b/",
+            "http://localhost:8787",
+        ] {
+            let endpoint = Endpoint::parse(url).unwrap();
+            assert_eq!(
+                Endpoint::parse(&endpoint.base_url().unwrap()).unwrap(),
+                endpoint
+            );
         }
     }
 

@@ -45,6 +45,7 @@ fn a_paste_is_open_before_its_start_and_until_its_end_is_written() {
             last: start,
             kind: Kind::Text,
             paste_open: false,
+            paste_mark: false,
         },
     }));
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -57,4 +58,31 @@ fn a_paste_is_open_before_its_start_and_until_its_end_is_written() {
     // The input ends in an open paste: it stays open.
     run(vec![b"\x1b[200~b"]);
     assert!(lock(&shared).keys.paste_open);
+    assert!(!lock(&shared).keys.paste_mark);
+}
+
+#[test]
+fn a_cut_start_mark_shows_as_a_mark_until_its_rest_is_written() {
+    // #587: a cursor report cut after `ESC [ 20`. The loop sees the mark
+    // until the bytes that end the report are written, then nothing.
+    let start = Instant::now();
+    let keys = Keys {
+        last: start,
+        kind: Kind::Text,
+        paste_open: false,
+        paste_mark: false,
+    };
+    let shared = Arc::new(Mutex::new(Shared {
+        model: Model::new((80, 24)),
+        last_output: start,
+        keys,
+    }));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let tool = Tool(Arc::clone(&shared), Arc::clone(&seen));
+    let writer: Writer = Mutex::new(Box::new(tool));
+    pass_on(Parts(vec![b"\x1b[20", b";5R"]), &shared, &writer, None);
+    assert_eq!(*seen.lock().unwrap(), [true, true]);
+    let keys = lock(&shared).keys;
+    assert!(!keys.paste_open && !keys.paste_mark);
+    assert_eq!(keys.last, start, "a report is no key");
 }

@@ -1,6 +1,9 @@
 // Unit tests of `coor repo` (NeoTech/agent-swarm#530) for bad command lines, a bad log, token-shaped branches, bad GitHub answers and rulesets (#548); AGENTS.md permits unwrap, expect and panic in tests.
 use super::*;
 
+#[path = "repo_prune_rare_tests.rs"]
+mod rare;
+
 #[test]
 fn bad_command_lines_are_usage_errors() {
     for bad in [

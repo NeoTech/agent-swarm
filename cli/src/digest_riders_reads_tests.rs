@@ -143,6 +143,56 @@ fn a_red_run_among_many_named_runs_fails_condition_4() {
     );
 }
 
+/// NeoTech/agent-swarm#572: a red run in a comment that a different account
+/// edited is still red. A green run there is not a record.
+#[test]
+fn a_run_in_an_edited_comment_counts_only_when_it_is_not_green() {
+    let answer = |result: &'static str| {
+        move |joined: &str| -> Answer {
+            if joined.contains("issues/30/comments") {
+                let note = json!({"a": "NeoTech", "b": "Run: https://github.com/NeoTech/Camcraft/actions/runs/999", "u": "https://x/c/1", "s": "", "t": "2026-12-03T00:00:00Z"});
+                return Some(Ok(format!("{note}\n")));
+            }
+            if joined.contains("api graphql") {
+                return Some(Ok("{\"u\":\"body\",\"a\":\"mkinney\",\"e\":\"\"}\n{\"u\":\"https://x/r/30\",\"a\":\"mkinney\",\"e\":\"\"}\n{\"u\":\"https://x/c/1\",\"a\":\"NeoTech\",\"e\":\"mkinney\"}\n".into()));
+            }
+            joined.contains("actions/runs/999").then(|| {
+                let run = json!({"p": ".github/workflows/pr-test.yml", "t": format!("pr-test #30 {HEAD}"), "s": "completed", "c": result, "b": "main", "e": "workflow_dispatch"});
+                Ok(run.to_string())
+            })
+        }
+    };
+    let text = run(&gate(HEAD), json!({}), answer("failure"));
+    assert!(
+        text.contains("#30 c0bc61782fc9 4 a quick gate run at head is not green\n"),
+        "{text}"
+    );
+    // A green run of an edited comment is not read as a record; the gate
+    // record of the PR body still counts.
+    let text = run(&gate(HEAD), json!({}), answer("success"));
+    assert!(text.contains(&format!("RIDER 30 {HEAD}\n")), "{text}");
+    let text = run("no gate record", json!({}), answer("success"));
+    assert!(
+        text.contains("#30 c0bc61782fc9 4 no quick gate record read as green at head\n"),
+        "{text}"
+    );
+}
+
+/// NeoTech/agent-swarm#572: the body of a red-main issue can name the fix.
+#[test]
+fn a_red_main_issue_body_that_names_the_pr_stops_the_ride() {
+    let text = run(&gate(HEAD), json!({}), |joined| {
+        (joined.starts_with("issue list") && joined.contains("--search")).then(|| {
+            let issue = json!([{"number": 9, "title": "Main is red: run 5", "body": "Fix is #30"}]);
+            Ok(issue.to_string())
+        })
+    });
+    assert!(
+        text.contains("#30 c0bc61782fc9 ride fix of a red main (#9)\n"),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_pr_that_changes_during_the_read_is_not_a_rider() {
     let text = |change: Value| {

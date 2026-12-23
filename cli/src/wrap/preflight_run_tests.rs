@@ -131,3 +131,21 @@ fn stderr_with_missing_bytes_is_not_shown() {
     // Exactly the limit is complete.
     assert!(!read_bounded("z".repeat(MAX_OUTPUT).as_bytes()).cut);
 }
+
+/// Issue #579: a marker of the shell around `coor wrap` gave `WAIT tool
+/// mismatch` with no end. The marker of the started tool stays.
+#[test]
+fn the_check_does_not_get_the_markers_of_other_tools() {
+    let home = std::env::temp_dir().join(format!("coor-579-markers-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    assert_eq!(other_markers(Tool::Codex, &home), ["CLAUDECODE"]);
+    let codex = ["CODEX_SANDBOX", "CODEX_THREAD_ID"];
+    assert_eq!(other_markers(Tool::Claude, &home), codex);
+    let config = "[preflight.usage.grok]\nmarkers = [\"GROK\", \"CLAUDECODE\"]\n";
+    std::fs::write(home.join("config.toml"), config).unwrap();
+    assert_eq!(
+        other_markers(Tool::Claude, &home),
+        [codex[0], codex[1], "GROK"]
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}
