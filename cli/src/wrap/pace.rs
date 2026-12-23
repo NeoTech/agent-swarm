@@ -12,7 +12,7 @@ pub const QUEUED_HINT: &str = "Press up to edit queued messages";
 pub const MAX_FACTOR: u32 = 10;
 
 /// The gap between two nudges.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Pace {
     base: Duration,
     gap: Duration,

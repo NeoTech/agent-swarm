@@ -5,11 +5,11 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use super::tests::{pr_item, HEAD, NOW};
+use super::tests::{pr_item, rules_all_audits, HEAD, NOW};
 use super::*;
 use crate::digest_eval::Pr;
 use crate::digest_help_audit::audit_failed;
-use crate::digest_rules::camcraft;
+use crate::digest_help_eval::evaluate_candidate;
 
 fn conflicting(number: u64) -> Pr {
     let mut pr = pr_item(number, "qsmits", Some("q1-w"));
@@ -25,7 +25,7 @@ fn eval(pr: Pr, notes: &[Note]) -> Option<WantedEntry> {
     evaluate_candidate(
         pr,
         notes,
-        &camcraft().expect("camcraft"),
+        &rules_all_audits(),
         &["mkinney".into(), "qsmits".into(), "NeoTech".into()],
         &HashMap::new(),
         &caller,
@@ -111,11 +111,17 @@ fn a_negated_word_in_a_passing_verdict_does_not_fail_the_audit() {
         "Verdict: pass without any changes",
         "Verdict: clean, no tests failed",
         "Verdict: pass",
+        // NeoTech/Camcraft PR 7988, issuecomment-7926007089 (#603).
+        "Verdict: pass. The counted review stands. This audit changes no label. `clean-head` stays with the reviewer who set it.",
+        "Verdict: pass. This audit changes nothing.",
     ] {
         assert!(!audit_failed(pass), "{pass}");
     }
     for fail in [
         "Verdict: changes requested",
+        "Verdict: changes, no pass",
+        "Verdict: changes not made",
+        "Verdict: the code changes no test, it fails",
         "Verdict: changes needed, no tests added",
         "Verdict: failed",
         "Verdict: needs rework",

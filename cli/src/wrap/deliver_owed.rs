@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::{Deliverer, Step, View, OTHER_TEXT, SILENT_TOOL, STILL_EMPTY};
 use crate::wrap::pace;
+use crate::wrap::paste;
 use crate::wrap::preflight::{is_level, Task};
 use crate::wrap::screen::{self, Field, Typed};
 
@@ -100,7 +101,10 @@ impl Deliverer {
 
     /// Type this line now. When no other line waits, the clock of the quiet
     /// limit stops: a line that arrives before the Enter gets a new clock.
+    /// The line is as `write.rs` sends it, with no control character (#585),
+    /// so the compare before Enter uses the text that the tool gets.
     pub(super) fn type_line(&mut self, now: Instant, text: String) -> Step {
+        let text = paste::no_control(&text);
         self.done();
         self.lost = None;
         self.level = is_level(&text).then(|| text.clone());
@@ -140,6 +144,11 @@ impl Deliverer {
     /// notice that waits stays: an ended monitor does not hide a level.
     pub fn notice(&mut self, text: String) {
         self.notice.push_back(text);
+    }
+
+    /// True while a typed line waits for its Enter, also an owed one.
+    pub(in crate::wrap) fn is_typed(&self) -> bool {
+        self.typed.is_some()
     }
 
     /// The number of lines that wait.

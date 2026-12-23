@@ -189,6 +189,7 @@ fn a_profile_without_a_frame_and_with_a_dialog_text() {
         hint: Vec::new(),
         paste_mark: None,
         dim_is_suggestion: false,
+        bracketed_paste: false,
     };
     assert_eq!(look("log line\r\n› ", &profile), Field::Empty);
     assert_eq!(look("log line\r\n› ls", &profile), Field::Text);

@@ -19,6 +19,8 @@ const BEL: u8 = 0x07;
 const MAX_CSI: usize = 64;
 /// The most bytes of a DCS, OSC, APC, PM or SOS string.
 const MAX_STRING: usize = 4096;
+/// The start of a bracketed paste.
+const PASTE_START: &[u8] = b"\x1b[200~";
 /// The end of a bracketed paste.
 const PASTE_END: &[u8] = b"\x1b[201~";
 /// The least time between two trace lines of one kind.
@@ -89,13 +91,45 @@ enum State {
 #[derive(Debug, Default)]
 pub struct Input {
     state: State,
+    paste: OpenPaste,
+}
+
+/// Is a paste of the user open (#585)? This looks only for the two marks.
+/// The tool reads one stream of bytes, so a mark that is cut between two
+/// reads counts, also where `State` takes the cut for an Escape key.
+#[derive(Debug, Default)]
+struct OpenPaste {
+    open: bool,
+    /// The bytes of the next mark that matched.
+    matched: usize,
+}
+
+impl OpenPaste {
+    fn step(&mut self, b: u8) {
+        let mark = if self.open { PASTE_END } else { PASTE_START };
+        self.matched = if mark.get(self.matched) == Some(&b) {
+            self.matched + 1
+        } else {
+            usize::from(b == ESC)
+        };
+        if self.matched == mark.len() {
+            self.open = !self.open;
+            self.matched = 0;
+        }
+    }
 }
 
 impl Input {
+    /// True: a paste of the user started and its end did not come yet.
+    pub fn paste_open(&self) -> bool {
+        self.paste.open
+    }
+
     /// Read the bytes of one read.
     pub fn feed(&mut self, bytes: &[u8]) -> Seen {
         let mut seen = Seen::default();
         for &b in bytes {
+            self.paste.step(b);
             // A byte that ends a broken sequence is read again from the ground.
             while !self.step(b, &mut seen) {}
         }

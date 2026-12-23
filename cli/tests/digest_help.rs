@@ -50,7 +50,7 @@ mod unix {
                 "isDraft": false, "headRefOid": HEAD, "headRefName": "issue/101-aud",
                 "mergeable": "MERGEABLE", "labels": [{"name": "P2"}],
                 "createdAt": "2026-12-20T04:00:00Z", "updatedAt": "2026-12-20T06:00:00Z",
-                "body": "Agent: q1 · qsmits", "files": [], "statusCheckRollup": [],
+                "body": "Agent: q1 · qsmits", "files": [{"path": "crates/post/src/a.rs"}], "statusCheckRollup": [],
                 "closingIssuesReferences": [], "commits": []
             }
         ]);

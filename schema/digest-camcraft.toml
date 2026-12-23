@@ -59,6 +59,39 @@ outside_waits = true
 # Labels that skip a PR in `coor digest --help-wanted`.
 skip_labels = ["blocked", "P?"]
 
+# Labels of the release list (NeoTech/Camcraft docs/process/release.md, "The
+# cut list"). In `coor digest --help-wanted`, a PR with one of them, or that
+# links an open issue with one, comes after the fix of a red main and before
+# the priority order. A closed issue with the label does not count. The
+# label event is not read: who set it is not checked. The rule, the
+# `release-cut` skill and `cargo xtask release-notes` of Camcraft name
+# `cut-list`. On 2026-12-22 the repository had only the label `cutlist`.
+# Both names are read.
+release_labels = ["cut-list", "cutlist"]
+
+# In `coor digest --help-wanted`, only a PR under the safety floor is listed
+# for an audit: a hit of `safety_paths`, of `safety_words` or of
+# `audit_paths` of `[riders]` (`crates/geometry/src` is only there).
+# Camcraft needs the audit before the merge only there
+# (docs/process/review.md, "Review audit"); the audit of a merge batch of
+# the normal level is the merger's.
+audit_safety_only = true
+
+# In `coor digest --help-wanted`, a record with the review marker of an
+# account without push access is read as the record of a collaborator
+# (docs/process/review.md, "Only collaborators' reviews count", condition 1):
+# its clean review counts, and its blocker holds the PR. The account is not
+# the account of the PR author, and no different account edited the record.
+# Without this key only the records of collaborators are read.
+outside_reviews = true
+
+# In `coor digest --help-wanted`, a counted review of the head that is older
+# than a failed audit of that head does not count (docs/process/review.md,
+# "Review audit": "A review that fails the audit is a pre-check from that
+# moment"). The PR is then listed for a new review. Without this key it is
+# listed for one more audit.
+failed_audit_voids_review = true
+
 # Idle hours before a conflicting or rework PR qualifies for takeover.
 takeover_idle_min_hours = 1
 
