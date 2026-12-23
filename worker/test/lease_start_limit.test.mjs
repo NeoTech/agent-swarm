@@ -143,6 +143,9 @@ test("the take message names the limit, the confirmation is one message, and the
   );
   const late = desk.take(CHANNEL, "agent-b", { ...input, key: "file:pr/43", pr: 43, started: true }, T0 + MIN);
   assert.deepEqual([late.status, late.body.error.code, late.messages.length], [404, "not_found", 0]);
+  // A token at its lease limit gets the same answer: the confirmation is not a new lease.
+  const atLimit = desk.take(CHANNEL, "agent-a", { ...input, key: "file:pr/43", pr: 43, started: true }, T0 + MIN, 1);
+  assert.deepEqual([atLimit.status, atLimit.body.error.code], [404, "not_found"]);
 });
 
 test("an outage does not move the start limit, as it does not move the review limit", () => {

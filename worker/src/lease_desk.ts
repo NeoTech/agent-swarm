@@ -99,7 +99,8 @@ export class LeaseDesk {
     const from = by?.actor ?? holder;
     const counted = by?.counts ?? ((other: string) => other === holder);
     return this.call(channel, now, (write) => {
-      if (maxHeld !== null) {
+      // A confirmation of a start never takes a key (#589): it gets the answer of the table, not the limit.
+      if (maxHeld !== null && input.started !== true) {
         // The count and the take are in one transaction.
         const live = this.table.list(now);
         this.writeExpired(write, live.expired);
