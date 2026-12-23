@@ -410,12 +410,12 @@ coor digest --help-wanted --refuse 51 --reason "I wrote a commit of it"
 Each eligible PR is sorted by its front class, then priority, then help
 kind (`audit`, `review`, `takeover`), then age. The front classes are, in
 this order (#588): the fix of a red main (a comment of an open issue with
-the `red_main_title` of the rules calls the PR the fix, such as `the fix is
-#12` or `#12 fixes it`; a comment that only names the PR is not enough
-(#590), and a `Fixes #N` line in the PR is not enough), then the release list (the PR, or an open issue that it
-links, has a label of `release_labels`; who set the label is not read). A
-closed issue with the label does not count, and an issue whose state was
-not read does not count. The
+the `red_main_title` of the rules calls the PR the fix, such as
+`the fix is #12` or `#12 fixes it`; a comment that only names the PR is not
+enough (#590), and a `Fixes #N` line in the PR is not enough), then the
+release list (the PR, or an open issue that it links, has a label of
+`release_labels`; who set the label is not read). A closed issue with the
+label does not count, and an issue whose state was not read does not count. The
 reason of such an entry starts with `fix of a red main;` or `release list;`.
 The reason of a `review` entry names the newest old head with a clean review
 (`clean review at old head <sha>: classify the later commits first`): the
