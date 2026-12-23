@@ -118,9 +118,19 @@ fn load_all(home: &Path, table: &toml::Table) -> Result<(), String> {
     }
     #[cfg(feature = "wrap")]
     {
-        coor::wrap::config::load(home).map_err(|e| format!("wrap: {e}"))?;
+        let wrap = coor::wrap::config::load(home).map_err(|e| format!("wrap: {e}"))?;
         if table.contains_key("wrap") && loaded.agent_id.is_none() {
             return Err("coor wrap needs an agent_id".into());
+        }
+        // A profile is for a start: the deny policy must let that tool start (#521).
+        // claude and codex have a rule format; codex would read its rule folder.
+        for profile in &wrap.tools {
+            if ["claude", "codex"].contains(&profile.name.as_str()) {
+                continue;
+            }
+            let program = [profile.name.clone()];
+            coor::wrap::deny::prepare(&wrap.deny, &profile.name, &program, home, &|_| None)
+                .map_err(|e| format!("wrap: {} does not start: {e}", profile.name))?;
         }
     }
     coor::preflight::load_config(home).map_err(|e| format!("preflight: {e}"))?;
@@ -314,6 +324,7 @@ fn a_broken_example_fails_the_check() {
         "[wrap]\nnuge = false\n",
         "[wrap]\ndirect_from = [\"all\"]\n",
         "[wrap.tool.x]\nprompt = \"a\"\nkeys = 1\n",
+        "[wrap.tool.x]\nprompt = \"a\"\n",
     ] {
         let err = check_file("a.toml", &format!("{good}{wrap}")).unwrap_err();
         assert!(err.starts_with("wrap:"), "{wrap}: {err}");
