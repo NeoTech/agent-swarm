@@ -18,6 +18,7 @@ Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
                    [--idle-max <h>] [--agent <id>] [--account <login>]
                    [--repo <owner/repo>] [--rules <file>]
                    [--json [--jq <expression>] | --take [settings]]
+       coor digest --help-wanted --started <PR> [settings]
 
 List each open PR that waits for the maintainer's word, REVIEWED PRs first,
 then by priority and age. For each PR: the reasons that it waits, the full
@@ -72,7 +73,11 @@ M hours (default N: rules takeover_idle_min_hours or 1h).
   --account <login>  caller GitHub login (skip own unlabelled PRs/reviews)
   --json             print JSON candidates instead of text
   --jq <expression>  filter --json output (implies --json; refused with --take)
-  --take             take `file:pr/<N>` on the top free candidate (exit 5: none)
+  --take             take `file:pr/<N>` on the top free candidate (exit 5: none);
+                     on a broker with `take-start` the take ends in 10 minutes
+                     unless --started confirms it (#589)
+  --started <PR>     confirm the start of the own take of PR <PR>; exit 4: the
+                     take ended, so do not start
 ";
 
 /// The parsed options of `coor digest`.
@@ -93,6 +98,8 @@ pub struct DigestArgs {
     /// `--help-wanted` (#529): PRs of other authors needing review, audit or takeover.
     pub help_wanted: bool,
     pub take: bool,
+    /// `--started <PR>` (#589): confirm the start of the own `file:pr/<PR>` take.
+    pub started: Option<u64>,
     pub kinds: Vec<HelpKind>,
     pub idle_min_hours: Option<u32>,
     pub idle_max_hours: Option<u32>,
@@ -125,6 +132,7 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
         riders: false,
         help_wanted: false,
         take: false,
+        started: None,
         kinds: Vec::new(),
         idle_min_hours: None,
         idle_max_hours: None,
@@ -195,6 +203,14 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
                 no_value(&name, &inline)?;
                 parsed.take = true;
             }
+            "started" => {
+                let value = words.value(&name, inline)?;
+                let pr = value.trim_start_matches('#').parse::<u64>().ok();
+                parsed.started = Some(
+                    pr.filter(|n| *n > 0)
+                        .ok_or_else(|| CoorError::Usage("--started needs a PR number".into()))?,
+                );
+            }
             "kind" => parsed.kinds = HelpKind::parse_list(&words.value(&name, inline)?)?,
             "idle-min" => {
                 parsed.idle_min_hours = Some(parse_hours(&name, &words.value(&name, inline)?)?)
@@ -261,6 +277,7 @@ fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
         return Err(CoorError::Usage("--help-wanted takes no --post".into()));
     }
     let hw_only = parsed.take
+        || parsed.started.is_some()
         || !parsed.kinds.is_empty()
         || parsed.idle_min_hours.is_some()
         || parsed.idle_max_hours.is_some()
@@ -276,9 +293,20 @@ fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
             "this option requires --help-wanted; run 'coor digest --help'".into(),
         ));
     }
-    if parsed.home.is_some() && !parsed.mine && !parsed.take {
+    if parsed.home.is_some() && !parsed.mine && !parsed.take && parsed.started.is_none() {
         return Err(CoorError::Usage(
-            "--home needs --mine, --author or --help-wanted --take".into(),
+            "--home needs --mine, --author or --help-wanted --take or --started".into(),
+        ));
+    }
+    let listing = !parsed.kinds.is_empty()
+        || parsed.idle_min_hours.is_some()
+        || parsed.idle_max_hours.is_some()
+        || parsed.json;
+    if parsed.started.is_some()
+        && (parsed.take || listing || parsed.account.is_some() || parsed.agent.is_some())
+    {
+        return Err(CoorError::Usage(
+            "--started takes no --take, --kind, --idle-min, --idle-max, --agent, --account, --json or --jq".into(),
         ));
     }
     if parsed.take && parsed.jq.is_some() {

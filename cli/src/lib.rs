@@ -33,6 +33,7 @@ mod digest_fence;
 pub mod digest_github;
 pub mod digest_help;
 pub mod digest_help_audit;
+pub mod digest_help_broker;
 mod digest_help_caller;
 pub mod digest_help_eval;
 pub mod digest_help_order;

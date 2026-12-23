@@ -74,7 +74,7 @@ fn take_skips_a_lease_that_another_agent_got_before_the_second_read() {
             replacement,
             released: RefCell::new(Vec::new()),
         };
-        let out = take_first(&broker, &candidates).expect("the next candidate");
+        let out = take_first(&broker, &candidates, None).expect("the next candidate");
         let v: Value = serde_json::from_str(out.trim()).expect("json");
         assert_eq!(v["pr"], json!(31));
         assert!(
@@ -82,7 +82,7 @@ fn take_skips_a_lease_that_another_agent_got_before_the_second_read() {
             "a lost key is not released: it can belong to another agent"
         );
         assert!(matches!(
-            take_first(&broker, &candidates[..1]),
+            take_first(&broker, &candidates[..1], None),
             Err(CoorError::NoWork(_))
         ));
     }
@@ -256,7 +256,7 @@ fn cleanup_does_not_release_a_lease_that_replaced_the_contested_one() {
     };
     let candidates = [eval(conflicting(30), &[]).expect("takeover")];
     assert!(matches!(
-        take_first(&broker, &candidates),
+        take_first(&broker, &candidates, None),
         Err(CoorError::NoWork(_))
     ));
     assert!(broker.released.borrow().is_empty());

@@ -26,13 +26,14 @@ export class Recovery {
       if (this.active()) throw new Error("an outage is already active");
       this.storage.sql.exec("INSERT INTO outages VALUES (?, ?, NULL)", id, now);
       this.storage.sql.exec("DELETE FROM outage_leases");
-      // Only leases live at the marker can get grace. The review hard limit is unchanged.
+      // Only leases live at the marker can get grace. The review hard limit and the start limit of #589 are unchanged.
       this.storage.sql.exec(
         "INSERT INTO outage_leases SELECT lease_id, expires_ms FROM leases WHERE expires_ms > ?",
         now,
       );
       this.storage.sql.exec(
-        "UPDATE leases SET expires_ms = MIN(expires_ms + ?, COALESCE(hard_ms, expires_ms + ?)) WHERE lease_id IN (SELECT id FROM outage_leases)",
+        "UPDATE leases SET expires_ms = MIN(expires_ms + ?, COALESCE(hard_ms, expires_ms + ?), COALESCE(start_ms, expires_ms + ?)) WHERE lease_id IN (SELECT id FROM outage_leases)",
+        CAP,
         CAP,
         CAP,
       );
@@ -46,7 +47,8 @@ export class Recovery {
       if (row["ended"] !== null) return 0;
       const duration = Math.min(CAP, Math.max(0, now - Number(row["started"])));
       this.storage.sql.exec(
-        "UPDATE leases SET expires_ms = MIN((SELECT expires + ? FROM outage_leases WHERE id = leases.lease_id), COALESCE(hard_ms, (SELECT expires + ? FROM outage_leases WHERE id = leases.lease_id))) WHERE lease_id IN (SELECT id FROM outage_leases)",
+        "UPDATE leases SET expires_ms = MIN((SELECT expires + ? FROM outage_leases WHERE id = leases.lease_id), COALESCE(hard_ms, (SELECT expires + ? FROM outage_leases WHERE id = leases.lease_id)), COALESCE(start_ms, (SELECT expires + ? FROM outage_leases WHERE id = leases.lease_id))) WHERE lease_id IN (SELECT id FROM outage_leases)",
+        duration,
         duration,
         duration,
       );

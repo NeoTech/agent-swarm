@@ -66,6 +66,8 @@ export interface LeaseInfo {
   reason?: string;
   taken_at?: string;
   hard_limit?: string | null;
+  /** Only on a `file:pr/<N>` take that its holder has not confirmed: it ends at this time (#589). */
+  start_limit?: string;
   overlap: string[];
 }
 

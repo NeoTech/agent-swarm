@@ -23,6 +23,8 @@ export interface LeaseRow {
   lane: string | null;
   /** The retry key of the dispatcher request that gave the lease, or null. It is never in an answer. */
   pick: string | null;
+  /** A `file:pr/<N>` take that its holder has not confirmed: no heartbeat can pass this time (#589), or null. */
+  start_ms: number | null;
 }
 
 export type ReleaseOutcome = { expired: LeaseRow[] } & (
@@ -51,6 +53,7 @@ export const LEASE_COLUMNS = [
   "lane",
   "pick",
   "branch",
+  "start_ms",
 ] as const;
 
 /**
@@ -61,7 +64,7 @@ export const LEASE_COLUMNS = [
 export function createLeaseTable(storage: LogStorage): void {
   const sql = storage.sql;
   sql.exec(
-    "CREATE TABLE IF NOT EXISTS leases (key TEXT PRIMARY KEY, kind TEXT NOT NULL, holder TEXT NOT NULL, lease_id TEXT NOT NULL, modules TEXT NOT NULL, pr INTEGER, taken_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, hard_ms INTEGER, lane TEXT, pick TEXT, branch TEXT)",
+    "CREATE TABLE IF NOT EXISTS leases (key TEXT PRIMARY KEY, kind TEXT NOT NULL, holder TEXT NOT NULL, lease_id TEXT NOT NULL, modules TEXT NOT NULL, pr INTEGER, taken_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, hard_ms INTEGER, lane TEXT, pick TEXT, branch TEXT, start_ms INTEGER)",
   );
   const columns = new Set(
     sql
@@ -71,6 +74,8 @@ export function createLeaseTable(storage: LogStorage): void {
   );
   // The branch link of NeoTech/agent-swarm#188.
   if (!columns.has("branch")) sql.exec("ALTER TABLE leases ADD COLUMN branch TEXT");
+  // The start limit of NeoTech/agent-swarm#589.
+  if (!columns.has("start_ms")) sql.exec("ALTER TABLE leases ADD COLUMN start_ms INTEGER");
   sql.exec("CREATE INDEX IF NOT EXISTS leases_expiry ON leases (expires_ms)");
   sql.exec("CREATE INDEX IF NOT EXISTS leases_holder ON leases (holder)");
 }
@@ -118,5 +123,7 @@ export function toLease(row: Record<string, unknown>): LeaseRow {
     hard_ms: wholeOrNull(row, "hard_ms"),
     lane: textOrNull(row, "lane"),
     pick: textOrNull(row, "pick"),
+    // A row of a query without the column has no start limit.
+    start_ms: row["start_ms"] === undefined ? null : wholeOrNull(row, "start_ms"),
   };
 }

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Added: a take of `coor digest --help-wanted --take` that does not start
+  in 10 minutes goes back to the list (#589). The broker has the feature
+  `take-start`: a `file:pr/<N>` take with `start_within_s` ends at that
+  time, whatever the heartbeat, unless its holder confirms it with
+  `started: true`. `--take` sends 600 seconds to a broker with the feature,
+  and `coor digest --help-wanted --started <PR>` confirms (exit 4: the take
+  ended, do not start). The lease object has `start_limit` until the
+  confirmation. An old client and an old broker keep the behaviour of today.
 - Fixed: `coor wrap` keeps a mode change of the tool (mode 2004) that a read
   cuts, also when a resize cuts a dialog before the rest of the change comes
   (#587). A start mark of a paste of the user that stops after `ESC [ 2` now

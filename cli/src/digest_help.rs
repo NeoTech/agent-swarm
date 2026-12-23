@@ -1,7 +1,6 @@
 //! GitHub collection and broker PR-lease selection for `coor digest --help-wanted` (NeoTech/agent-swarm#529); GitHub reads reuse crate::digest_github, and PR leases use `file:pr/<N>` (`--pr <N>`) per NeoTech/agent-swarm#425.
 
 use std::collections::HashSet;
-use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -13,6 +12,8 @@ use crate::digest_github::{
     read_last_commits, resolve_overflow_files,
 };
 use crate::digest_help_audit::floor_path_hit;
+pub(crate) use crate::digest_help_broker::LeaseBroker;
+use crate::digest_help_broker::{run_started, start_within, with_retries};
 use crate::digest_help_caller::take_caller;
 use crate::digest_help_eval::{
     pre_skip, sort_wanted, CallerIdentity, HelpKind, WantedEntry, WantedFilter,
@@ -27,27 +28,7 @@ use crate::digest_riders_red::read_red_main;
 use crate::digest_rules::DigestRules;
 use crate::error::{one_line, CoorError};
 use crate::http::Client;
-use crate::lease_key::LeaseKey;
 use crate::settings;
-
-/// Retry budget for broker lease calls, matching `coor next` / `coor lease`.
-const ATTEMPTS: u32 = 3;
-const RETRY_WAIT: Duration = Duration::from_millis(500);
-
-fn with_retries(call: impl Fn() -> Result<Value, CoorError>) -> Result<Value, CoorError> {
-    let mut wait = RETRY_WAIT;
-    let mut attempt = 1;
-    loop {
-        match call() {
-            Err(err) if err.is_transient() && attempt < ATTEMPTS => {
-                std::thread::sleep(wait);
-                wait *= 2;
-                attempt += 1;
-            }
-            result => return result,
-        }
-    }
-}
 
 fn is_lease_held(err: &CoorError) -> bool {
     matches!(err, CoorError::Refused { status: 409, code, .. } if code == "lease_held")
@@ -223,6 +204,9 @@ pub fn run(
     if parsed.take {
         return run_take(parsed, &filter, gh, now, env);
     }
+    if let Some(pr) = parsed.started {
+        return run_started(parsed, pr, env);
+    }
     let agent = match parsed.agent.clone() {
         Some(agent) => Some(agent),
         None => settings::agent_id_only(&parsed.overrides, env)?,
@@ -285,7 +269,7 @@ fn run_take(
             "no PR needs help: each eligible PR is leased, held or handled".into(),
         ));
     }
-    take_first(&client, &candidates)
+    take_first(&client, &candidates, start_within(&settings.endpoint))
 }
 
 /// The repository that `--take` reads: the channel of the leases. An
@@ -307,27 +291,6 @@ pub(crate) fn take_repo(parsed: &DigestArgs, channel: &str) -> Result<String, Co
     )))
 }
 
-/// The broker calls of `--take`, so a test can drive the lease loop.
-pub(crate) trait LeaseBroker {
-    fn leases(&self) -> Result<Value, CoorError>;
-    fn take(&self, payload: &Value) -> Result<Value, CoorError>;
-    /// Release the lease of `key` only while its id is `lease_id` (#566).
-    fn release(&self, key: &str, lease_id: &str) -> Result<Value, CoorError>;
-}
-
-impl LeaseBroker for Client {
-    fn leases(&self) -> Result<Value, CoorError> {
-        with_retries(|| self.get_json("leases"))
-    }
-    fn take(&self, payload: &Value) -> Result<Value, CoorError> {
-        with_retries(|| self.post_json("leases", payload))
-    }
-    fn release(&self, key: &str, lease_id: &str) -> Result<Value, CoorError> {
-        let key = LeaseKey::parse(key).map_err(CoorError::Protocol)?;
-        with_retries(|| crate::lease_release::delete(self, &key, lease_id, None))
-    }
-}
-
 /// Lease `file:pr/<N>` on the first free candidate. The broker does not check
 /// a queue entry or a linked issue, and an older broker checks only the new
 /// key, so for each kind the leases are read again after the take:
@@ -335,17 +298,24 @@ impl LeaseBroker for Client {
 /// in while GitHub was read, the PR lease goes back and the next candidate
 /// is tried. A lease that is lost at that read is not released: the key can
 /// belong to another agent.
+///
+/// `start_within`: the start limit in seconds (#589), or None for a broker
+/// without `take-start`. The take then ends unless `--started` confirms it.
 pub(crate) fn take_first(
     broker: &dyn LeaseBroker,
     candidates: &[WantedEntry],
+    start_within: Option<u64>,
 ) -> Result<String, CoorError> {
     for entry in candidates {
         let key = format!("file:pr/{}", entry.pr.number);
-        let payload = json!({
+        let mut payload = json!({
             "key": key,
             "kind": "file",
             "pr": entry.pr.number,
         });
+        if let Some(seconds) = start_within {
+            payload["start_within_s"] = json!(seconds);
+        }
         let answer = match broker.take(&payload) {
             Ok(answer) => answer,
             Err(err) if is_lease_held(&err) => continue,
@@ -393,3 +363,7 @@ mod commit_tests;
 #[cfg(test)]
 #[path = "digest_help_recheck_tests.rs"]
 mod recheck_tests;
+
+#[cfg(test)]
+#[path = "digest_help_broker_tests.rs"]
+mod broker_tests;
