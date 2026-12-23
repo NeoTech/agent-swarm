@@ -23,6 +23,19 @@
   the file, and the loop pauses until it is handled. An ended monitor at the
   session start sets the status to `stopped`. The fast-failure clock starts
   when the tool starts, not before the prompt read (#576).
+- Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
+  each Claude Code session in the manual permission mode (#583). The `type`
+  and `hold` sessions allow only `sleep 6` and a read of the wrap log. A
+  permission dialog that no case expects fails the case and is named in the
+  report. No person must accept a warning before the first run. The script
+  presses Enter only on the idle input prompt. It does not answer the folder
+  trust question: a person trusts a parent folder one time. Before the first
+  session, the script runs `coor preflight` with the settings of the
+  sessions and stops with exit 2 when the result is not `READY full`. A
+  `FAIL` line names a change of the preflight level in its case. A case does
+  not start on a numbered menu or a dialog text above a stale input field,
+  also in the `ask` session. The check before an Enter reads one capture of
+  the screen.
 
 ## 0.1.20 (2026-12-22)
 

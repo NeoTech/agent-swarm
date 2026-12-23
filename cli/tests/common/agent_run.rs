@@ -232,6 +232,22 @@ pub fn term(child: &Child) {
     assert!(status.success());
 }
 
+/// Send SIGTERM to a process of a session. When the tool process ends, the
+/// loop ends the rest of the session, so the process can be gone before the
+/// signal is sent. That is no failure. A signal that a live process did not
+/// get is one (#595).
+pub fn term_session_pid(pid: &str) {
+    let sent = Command::new("kill")
+        .args(["-TERM", pid.trim()])
+        .output()
+        .unwrap();
+    assert!(
+        sent.status.success() || !alive(pid),
+        "process {pid} runs and did not get the signal: {}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+}
+
 /// Send a signal (`KILL`, `HUP`) to a process.
 pub fn signal(child: &Child, name: &str) {
     let status = Command::new("kill")
