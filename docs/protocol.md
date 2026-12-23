@@ -536,6 +536,9 @@ Only a `file:pr/<N>` take has these fields. Each other key gets `400`,
   does not move the review limit. A backup keeps it (`start_ms`).
 - The take message of a lease with a limit ends with
   `, to start by <ISO time>`.
+- During a deployment the channel can run an older version that does not
+  know the fields. Then the broker takes nothing and answers `503`,
+  `unavailable`: the client sends the take again.
 
 **Modules.** `modules` is a declaration: at most 32 paths, each in the
 normal form of `<path>` above. Only an `issue:` lease has modules.

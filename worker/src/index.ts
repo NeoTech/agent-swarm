@@ -19,7 +19,7 @@ import { rememberChannel, webChannels } from "./channel_directory.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
-import { releaseCommand } from "./lease_release.js";
+import { releaseCommand, takeCommand } from "./lease_start_route.js";
 import { type LoginEnv } from "./github_login.js";
 import { accessRoute, consoleAllowRoute, loginRoute } from "./login_routes.js";
 import { buildRoute } from "./build_routes.js";
@@ -123,7 +123,7 @@ async function leases(
     if (!input.ok) return refusalResponse(input.refusal);
     const texts = [input.value.key, ...input.value.modules, input.value.branch]; // all go into the `lease` message that each reader gets
     if (holdsToken(...texts) || containsAdminSecret(adminSecret, ...texts)) return tokenInText();
-    return command(stub, "/lease/take", credential, { channel, ...input.value });
+    return takeCommand(stub, credential, { channel, ...input.value });
   }
   const key = parseKeyPath(rest.slice(1));
   if (!key.ok) return refusalResponse(key.refusal);

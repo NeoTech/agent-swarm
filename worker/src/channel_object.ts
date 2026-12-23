@@ -15,7 +15,7 @@ import { AUTH_HEADER } from "./forward.js";
 import { Gate, actionOf } from "./gate.js";
 import type { Env } from "./index.js";
 import { LeaseDesk } from "./lease_desk.js";
-import { leaseAnswer } from "./channel_lease.js";
+import { leaseAnswer, takesLease } from "./channel_lease.js";
 import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { Operations } from "./operations.js";
@@ -281,7 +281,7 @@ export class Channel implements DurableObject {
     await this.scheduleAlarm();
     // Issue #355: a new lease is one task of its kind for the model of the holder. No lease reads the model.
     // The lease is stored and sent: a failed count is one log line, never a failed lease answer.
-    if (answer.status === 201 && (path === "/lease/take" || path === "/lease/next")) {
+    if (answer.status === 201 && takesLease(path)) {
       try {
         this.tally.taken(this.console.preflight.model(caller.agent), (answer.body as { kind?: unknown } | null)?.kind);
       } catch (error) {

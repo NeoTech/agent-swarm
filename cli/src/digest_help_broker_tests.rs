@@ -7,7 +7,9 @@ use serde_json::{json, Value};
 use super::tests::pr_item;
 use super::*;
 use crate::digest::parse;
-use crate::digest_help_broker::{confirm_start, run_started, start_for, START_WITHIN_S};
+use crate::digest_help_broker::{
+    confirm_start, require_listed, run_started, start_for, START_WITHIN_S,
+};
 use crate::features::Support;
 
 /// The answer of a fake take.
@@ -150,6 +152,45 @@ fn a_confirmation_needs_the_full_lease_with_no_start_limit() {
         Ok(answer)
     });
     confirm_start(&cleared, 42).expect("confirmed");
+}
+
+/// Review of PR #620 (round 3): a `200` with an empty lease id or a bad
+/// expiry is no lease that the broker holds.
+#[test]
+fn a_confirmation_needs_a_lease_id_and_a_valid_expiry() {
+    for (id, expires) in [
+        ("", "2026-12-23T08:10:00Z"),
+        ("own-lease-1", ""),
+        ("own-lease-1", "soon"),
+    ] {
+        let broker = Recorder::new(move |_| {
+            Ok(json!({"key": "file:pr/42", "lease_id": id, "expires_at": expires}))
+        });
+        let err = confirm_start(&broker, 42).expect_err("not a lease");
+        assert!(
+            matches!(err, CoorError::Protocol(_)),
+            "{id:?} {expires:?}: {err}"
+        );
+        assert!(err.to_string().contains("do not start"), "{err}");
+    }
+}
+
+/// Review of PR #620 (round 3): a broker from before the feature list does
+/// not know `started` and would answer 400 (exit 1). It is exit 3.
+#[test]
+fn started_needs_a_broker_that_lists_the_feature() {
+    require_listed(&json!({"version": "0.9.0", "features": ["take-start"]})).expect("listed");
+    for health in [
+        json!({"version": "0.9.0"}),
+        json!({"version": "0.9.0", "features": ["audit"]}),
+    ] {
+        let err = require_listed(&health).expect_err("not listed");
+        assert_eq!(err.exit_code(), 3, "{health}");
+        assert_eq!(
+            err.to_string(),
+            "broker v0.9.0 has no 'take-start': skipped"
+        );
+    }
 }
 
 /// Review of PR #620: `--started` with a `--repo` that is not the channel

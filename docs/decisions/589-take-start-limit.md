@@ -42,8 +42,17 @@ read side.
    today. `--take` sends the field only when `/health` lists `take-start`;
    a broker that is older than the feature list does not get it, because
    it refuses an unknown field with `400`. A failed health read gives a
-   take with no limit and a note on stderr. `--started` on a broker without
-   the feature exits 3 (`features::require_on`).
+   take with no limit and a note on stderr. `--started` exits 3 unless
+   `/health` lists `take-start`: a broker from before the feature list
+   would refuse `started` with `400`, so it gets exit 3 too.
+   During a deployment the new Worker can call a channel object of an older
+   version, which ignores both fields: a confirmation would take a free key
+   and a timed take would get no limit. So a take with a start field goes
+   to its own internal route, `/lease/take/start`, as the exact release
+   of #566 does. An older object does not know the route; the broker takes
+   nothing and answers `503`, `unavailable`, and the client sends it again.
+   An older Worker sends no start field. Dropped: a version field in the
+   internal command; an older object ignores it too.
 8. **Way B as the read side.** The lease object has `start_limit` while the
    take is not confirmed: in the answer of `--take`, of `coor lease list`
    and of the heartbeat. The take message ends with `, to start by <time>`,

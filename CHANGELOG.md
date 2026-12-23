@@ -11,7 +11,11 @@
   ended, do not start). The lease object has `start_limit` until the
   confirmation. An old client and an old broker keep the behaviour of today.
   `--started` refuses a `--repo` that is not the channel, as `--take` and
-  `--refuse` do, and an answer that still has `start_limit` is no start.
+  `--refuse` do, and an answer that still has `start_limit`, an empty lease
+  id or a bad expiry is no start. `--started` exits 3 unless the broker
+  lists `take-start`. During a deployment a channel of an older version
+  gets the start fields on a route that it does not know, so it takes
+  nothing and the broker answers `503`.
 - Fixed: `coor digest` and `--riders` fail closed on Markdown blocks that
   are not clear (#616). Only a fence at the left edge is read. A fence in a
   list item, in a quote or after an indent, a fence with no end, a tab in

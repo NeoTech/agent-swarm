@@ -91,10 +91,26 @@ pub(crate) fn run_started(
     let settings = settings::load(&parsed.overrides, env)?;
     // The lease of a different repository is not the take to confirm.
     crate::digest_help::take_repo(parsed, settings.channel.as_str())?;
-    features::require_on(&settings.endpoint, TAKE_START)?;
+    require_listed(&http::compatible_health(&settings.endpoint)?)?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
     confirm_start(&client, pr)
+}
+
+/// `--started` needs a broker that lists `take-start`. A broker from before
+/// the feature list does not know the field `started` either: it would answer
+/// 400, so it gets the exit 3 of a missing feature, not a failed call.
+pub(crate) fn require_listed(health: &Value) -> Result<(), CoorError> {
+    if features::support(health, TAKE_START)? == Support::Listed {
+        return Ok(());
+    }
+    let version = health
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    Err(CoorError::Unsupported(format!(
+        "broker v{version} has no '{TAKE_START}': skipped"
+    )))
 }
 
 /// Confirm the start of the own take of PR `pr`. A take that ended, or one
@@ -108,6 +124,13 @@ pub(crate) fn confirm_start(broker: &dyn LeaseBroker, pr: u64) -> Result<String,
     match broker.take(&payload) {
         Ok(answer) => {
             crate::digest_help::check_pr_lease(&answer, &key)?;
+            // An empty id or a bad expiry is not a lease that the broker holds.
+            let text = |field: &str| answer.get(field).and_then(Value::as_str).unwrap_or("");
+            if text("lease_id").is_empty() || crate::pick_issue::parse_time(text("expires_at")).is_none() {
+                return Err(CoorError::Protocol(format!(
+                    "the answer for PR {pr} has no lease id or no valid expiry: the start is not confirmed; do not start"
+                )));
+            }
             if answer.get("start_limit").is_some_and(|limit| !limit.is_null()) {
                 return Err(CoorError::Protocol(format!(
                     "the broker kept the start limit of PR {pr}: the start is not confirmed; do not start"

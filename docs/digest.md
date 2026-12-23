@@ -569,7 +569,9 @@ with `coor digest --help-wanted --started <PR>`. Confirm before you write
 the owner record on the PR. Exit code 4 of `--started` means that the take
 ended or that a different agent holds the PR: do not start, take again.
 `--started` also fails (exit 1) when the answer is not the full lease of the
-PR or still has `start_limit`: the lease can still end, so do not start. Like
+PR (with a lease id and a valid `expires_at`) or still has `start_limit`:
+the lease can still end, so do not start. `--started` exits 3 when the
+broker health does not list `take-start`. Like
 `--take`, `--started` refuses a `--repo` that is not the channel. The
 answer of `--take` has `start_limit` while the take is not confirmed. An
 older broker gets no limit. `--take` reads the
