@@ -1,7 +1,7 @@
 //! Tests of the action of one monitor line in `coor wrap` (classify.rs, NeoTech/agent-swarm#446); envelope fields from docs/protocol.md.
 use super::*;
 
-fn me() -> Receiver {
+pub(in crate::wrap) fn me() -> Receiver {
     Receiver {
         agent_id: "alice".into(),
         // 2026-12-12T14:05:00Z
@@ -173,4 +173,67 @@ fn an_old_direct_message_or_one_with_a_bad_time_gets_the_nudge_only() {
     assert_eq!(classify(&line, &late), Action::Nudge);
     let bad = line.replace("2026-12-12T14:03:00Z", "soon");
     assert_eq!(classify(&bad, &me()), Action::Nudge);
+}
+
+pub(in crate::wrap) fn command(to: &str, cmd: &str, args: &[&str]) -> String {
+    serde_json::json!({"v":1,"seq":41,"ts":"2026-12-12T14:03:00Z","channel":"o/r","from":"eve",
+        "to":to,"kind":"command","body":"x","command":{"cmd":cmd,"args":args}})
+    .to_string()
+}
+
+/// Triage of PR 557: each form of a stop order to the agent `alice` (display
+/// name `Al`, group `worker`), with its name, its action, and true when the
+/// message text is typed. `bob` is a different agent, but coor does not know
+/// that it is not the display name. The tests of the two deliveries use this
+/// table.
+pub(in crate::wrap) fn stop_orders() -> Vec<(String, Action, bool)> {
+    let mut table = Vec::new();
+    for body in [
+        "HOLD",
+        "HOLD: stop work on issue 7",
+        "HOLD all: main is red",
+        "STOP",
+        "FREEZE now",
+    ] {
+        let direct = msg("boss", "alice", &format!("DIRECT {body}"));
+        table.push((format!("DIRECT {body}"), direct, true));
+        table.push((body.to_string(), msg("eve", "alice", body), false));
+    }
+    for cmd in ["pause", "hold", "stop", "freeze"] {
+        for to in ["alice", "group:worker", "all"] {
+            for args in [&[][..], &["alice"], &["Al"], &["all"], &["bob"]] {
+                let name = format!("{cmd} {args:?} to {to}");
+                table.push((name, command(to, cmd, args), false));
+            }
+        }
+    }
+    table
+        .into_iter()
+        .map(|(name, line, typed)| (name, classify(&line, &me()), typed))
+        .collect()
+}
+
+/// Triage of PR 557: a stop order is not a task for the preflight gate.
+#[test]
+fn a_stop_order_is_marked_and_a_task_is_not() {
+    for (name, action, typed) in stop_orders() {
+        let (action, stop) = action.split();
+        assert!(stop, "{name}");
+        assert_eq!(matches!(action, Action::Direct { .. }), typed, "{name}");
+        assert_eq!(action == Action::Nudge, !typed, "{name}");
+    }
+    // The end of a stop, a different command, and a task.
+    for cmd in ["resume", "go", "review"] {
+        let action = classify(&command("alice", cmd, &["alice"]), &me());
+        assert_eq!(action, Action::Nudge, "{cmd}");
+        let action = classify(&command("all", cmd, &["all"]), &me());
+        assert_eq!(action, Action::Nothing, "{cmd}");
+    }
+    for body in ["DIRECT GO", "DIRECT take issue 7", "DIRECT please HOLD"] {
+        let action = classify(&msg("boss", "alice", body), &me());
+        assert!(!action.split().1, "{body}");
+    }
+    // A stop order to a different agent has no delivery.
+    let other = classify(&command("bob", "pause", &["bob"]), &me());
+    assert_eq!(other, Action::Nothing);
 }

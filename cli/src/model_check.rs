@@ -319,16 +319,19 @@ pub fn preflight_step(home: &Path) -> Result<Option<(Check, Value)>, CoorError> 
             name: "model".into(),
             outcome: Outcome::Ready(crate::preflight::Level::Full),
             detail: format!("hosted {}", model.id),
+            no_session_yet: false,
         },
         (Some(endpoint), Ok(())) => Check {
             name: "model".into(),
             outcome: Outcome::Ready(crate::preflight::Level::Full),
             detail: format!("local {}, {}", model.id, state_text(endpoint, &health)),
+            no_session_yet: false,
         },
         (Some(endpoint), Err(_)) => Check {
             name: "model".into(),
             outcome: Outcome::wait(&state_text(endpoint, &health), Some(ENDPOINT_RETRY)),
             detail: format!("local {}", model.id),
+            no_session_yet: false,
         },
     };
     Ok(Some((check, value)))

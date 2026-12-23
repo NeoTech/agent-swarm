@@ -7,17 +7,21 @@ use serde_json::{json, Value};
 
 use crate::credentials;
 use crate::digest::{load_rules, DigestArgs, Gh, DEFAULT_REPO};
-use crate::digest_eval::{safety_path_hit, DiffCheck, Note};
+use crate::digest_eval::{has_label, DiffCheck, Note, Pr};
 use crate::digest_github::{
-    diff_check, list_open_prs, parallel, read_collaborators, read_issue_labels, read_notes,
-    resolve_overflow_files,
+    diff_check, list_open_prs, parallel, read_collaborators, read_issue_labels_open,
+    read_last_commit, resolve_overflow_files,
 };
+use crate::digest_help_audit::floor_path_hit;
 use crate::digest_help_caller::take_caller;
 use crate::digest_help_eval::{
-    evaluate_candidate, pre_skip, sort_wanted, CallerIdentity, HelpKind, WantedEntry, WantedFilter,
+    pre_skip, sort_wanted, CallerIdentity, HelpKind, WantedEntry, WantedFilter,
 };
+use crate::digest_help_order::front;
+use crate::digest_help_outside::{self as outside, read_notes_checked};
 use crate::digest_help_recheck::{recheck, release_own, Recheck};
 use crate::digest_help_render::{merge_lease_json, render_text, to_json};
+use crate::digest_riders_red::read_red_main;
 use crate::digest_rules::DigestRules;
 use crate::error::{one_line, CoorError};
 use crate::http::Client;
@@ -135,16 +139,37 @@ pub fn collect(
     let mut notes_out = Vec::new();
     let mut prs = list_open_prs(repo, gh, &mut notes_out)?;
     let collaborators = read_collaborators(repo, gh)?;
-    let issue_labels = read_issue_labels(repo, &prs, rules, gh, &mut notes_out)?;
+    let (issue_labels, open) = read_issue_labels_open(repo, &prs, rules, gh, &mut notes_out)?;
     prs.retain(|pr| !pre_skip(pr, rules, caller));
-    let unread = if rules.audit_safety_only {
+    // #592: the PR list has no commits. Only a PR that can be a takeover
+    // needs the time of its last commit: one small read for each.
+    if filter.includes(HelpKind::Takeover) {
+        let late = |pr: &Pr| {
+            pr.mergeable.eq_ignore_ascii_case("CONFLICTING")
+                || rules.block_labels.iter().any(|label| has_label(pr, label))
+        };
+        let times = parallel(&prs, |pr| {
+            late(pr)
+                .then(|| read_last_commit(repo, pr.number, gh))
+                .flatten()
+        });
+        for (pr, time) in prs.iter_mut().zip(times) {
+            if let Some(at) = time.flatten() {
+                pr.last_commit_at = Some(at);
+            }
+        }
+    }
+    // The diffs are read only for the audit list.
+    let audits = rules.audit_safety_only && filter.includes(HelpKind::Audit);
+    let unread = if audits {
         resolve_overflow_files(repo, &mut prs, gh)
     } else {
         Vec::new()
     };
-    let notes_list: Vec<Option<Result<Vec<Note>, CoorError>>> =
-        parallel(&prs, |pr| read_notes(repo, pr.number, gh));
-    let diffs: Vec<DiffCheck> = if rules.audit_safety_only {
+    let notes_list: Vec<Option<Result<Vec<Note>, CoorError>>> = parallel(&prs, |pr| {
+        read_notes_checked(repo, pr, &collaborators, rules, gh)
+    });
+    let diffs: Vec<DiffCheck> = if audits {
         parallel(&prs, |pr| diff_check(pr, rules, repo, gh))
             .into_iter()
             .zip(&prs)
@@ -162,8 +187,8 @@ pub fn collect(
         let notes: Vec<Note> =
             notes.ok_or_else(|| CoorError::Io("a GitHub read thread stopped".into()))??;
         let is_safety =
-            safety_path_hit(&pr, rules) || matches!(diff, DiffCheck::Hit | DiffCheck::Failed);
-        if let Some(entry) = evaluate_candidate(
+            floor_path_hit(&pr, rules) || matches!(diff, DiffCheck::Hit | DiffCheck::Failed);
+        if let Some(entry) = outside::evaluate(
             pr,
             &notes,
             rules,
@@ -176,6 +201,19 @@ pub fn collect(
         )? {
             entries.push(entry);
         }
+    }
+    // #588: the fix of a red main and the release list come first.
+    let red_title = rules
+        .riders
+        .as_ref()
+        .and_then(|r| r.red_main_title.as_deref());
+    let red = match red_title {
+        Some(title) if !entries.is_empty() => read_red_main(repo, title, gh)?,
+        _ => Vec::new(),
+    };
+    for entry in &mut entries {
+        entry.front = front(&entry.pr, rules, &issue_labels, &open, &red);
+        entry.reason.insert_str(0, entry.front.prefix());
     }
     sort_wanted(&mut entries);
     Ok((entries, notes_out))

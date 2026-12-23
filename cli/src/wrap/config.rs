@@ -29,6 +29,8 @@ pub struct WrapConfig {
     pub deliver: Deliver,
     /// The longest wait for the channel server after the start (#480).
     pub channel_wait: Duration,
+    /// True: run `coor preflight` before the start and before each task (#541).
+    pub preflight: bool,
     /// The commands that the tool refuses (#522).
     pub deny: DenyConfig,
 }
@@ -92,6 +94,7 @@ impl Default for WrapConfig {
             quiet_limit: Some(QUIET_LIMIT),
             deliver: Deliver::Type,
             channel_wait: CHANNEL_WAIT,
+            preflight: true,
             deny: DenyConfig::default(),
         }
     }
@@ -175,6 +178,9 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
                     }
                 };
             }
+            "preflight" => {
+                config.preflight = value.as_bool().ok_or("'preflight' must be true or false")?;
+            }
             "deny" => config.deny = deny::parse(value)?,
             "tool" => {
                 let tools = value.as_table().ok_or("'tool' must be a table")?;
@@ -232,6 +238,7 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
         hint: Vec::new(),
         paste_mark: None,
         dim_is_suggestion: false,
+        bracketed_paste: false,
     };
     for (key, value) in table {
         match key.as_str() {
@@ -269,6 +276,11 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
             "dim_is_suggestion" => {
                 profile.dim_is_suggestion = value.as_bool().ok_or_else(|| {
                     format!("'tool.{name}.dim_is_suggestion' must be true or false")
+                })?;
+            }
+            "bracketed_paste" => {
+                profile.bracketed_paste = value.as_bool().ok_or_else(|| {
+                    format!("'tool.{name}.bracketed_paste' must be true or false")
                 })?;
             }
             "paste_mark" => {

@@ -116,16 +116,33 @@ wrote nothing since the text was typed, so nothing is typed until it writes";
 /// The most direct messages that wait. An older one becomes a nudge.
 pub const MAX_WAITING: usize = 50;
 
-/// The lines that wait, and the state of the one that is typed now.
-#[derive(Debug)]
+/// A direct line that waits.
+#[derive(Debug, Clone)]
+struct Waiting {
+    line: String,
+    /// The broker time of its message, in seconds of the Unix epoch.
+    sent: i64,
+    /// True for a stop order: the gate does not hold the line.
+    stop: bool,
+    /// True for a task that a nudge replaces after a newer stop order.
+    before_stop: bool,
+}
+
+/// The lines that wait, and the state of the one that is typed now. The
+/// wrapper keeps a copy from before a step: a held line goes back (#585).
+#[derive(Debug, Clone)]
 pub struct Deliverer {
     timings: Timings,
     nudge_text: Option<String>,
-    /// A line of coor itself. It goes before each other waiting line.
-    notice: Option<String>,
-    /// The direct lines, each with the broker time of its message.
-    direct: VecDeque<(String, i64)>,
+    /// The lines of coor itself. They go before each other waiting line.
+    notice: VecDeque<String>,
+    /// The direct lines that wait.
+    direct: VecDeque<Waiting>,
+    /// The number of direct tasks (no stop order) that left the queue (#541).
+    left: u64,
     nudge: bool,
+    /// The waiting nudge is for a stop order: `hold_tasks` does not hold it.
+    stop_nudge: bool,
     /// True: a direct line is typed also while the tool works on a turn.
     when_busy: bool,
     /// The time of the typed line, and the line as the field shows it.
@@ -150,6 +167,9 @@ pub struct Deliverer {
     /// The time since which a line waits with no pause (#477). `None` when
     /// no line waits.
     waits_since: Option<Instant>,
+    hold_tasks: bool,
+    /// The preflight level line that is typed and has no sent Enter (#541).
+    level: Option<String>,
 }
 
 impl Deliverer {
@@ -160,9 +180,11 @@ impl Deliverer {
             queued_hint: None,
             timings,
             nudge_text,
-            notice: None,
+            notice: VecDeque::new(),
             direct: VecDeque::new(),
+            left: 0,
             nudge: false,
+            stop_nudge: false,
             when_busy: false,
             typed: None,
             owed: false,
@@ -173,6 +195,8 @@ impl Deliverer {
             paste_mark: None,
             last_enter: None,
             waits_since: None,
+            hold_tasks: false,
+            level: None,
         }
     }
 
@@ -199,68 +223,39 @@ impl Deliverer {
 
     /// Take the action of one monitor line.
     pub fn push(&mut self, action: Action) {
+        let (action, stop) = action.split();
+        if stop {
+            self.order_before_stop();
+        }
         match action {
             Action::Direct { line, sent } => {
-                self.direct.push_back((line, sent));
+                self.direct.push_back(Waiting {
+                    line,
+                    sent,
+                    stop,
+                    before_stop: false,
+                });
                 if self.direct.len() > MAX_WAITING {
-                    self.direct.pop_front();
-                    self.nudge = true;
+                    self.first_to_nudge();
                 }
             }
-            Action::Nudge => self.nudge = true,
-            Action::Nothing => {}
+            Action::Nudge => {
+                self.nudge = true;
+                self.stop_nudge |= stop;
+            }
+            Action::Stop(_) | Action::Nothing => {}
         }
-    }
-
-    /// Queue a fixed line of coor itself, before each other waiting line.
-    pub fn notice(&mut self, text: String) {
-        self.notice = Some(text);
-    }
-
-    /// The number of lines that wait.
-    pub fn waiting(&self) -> usize {
-        self.direct.len()
-            + usize::from(self.notice.is_some())
-            + usize::from(self.nudge && self.nudge_text.is_some())
     }
 
     /// Remove the direct lines at the front that became too old while they
     /// waited. They are not typed: they give a nudge.
     fn drop_old(&mut self, clock: i64) {
-        while let Some((_, sent)) = self.direct.front() {
-            if classify::recent(*sent, clock) {
+        while let Some(first) = self.direct.front() {
+            if classify::recent(first.sent, clock) {
                 return;
             }
-            self.direct.pop_front();
-            self.nudge = true;
+            self.first_to_nudge();
         }
-    }
-
-    /// The write of the typed line failed (#453): no Enter for it. The line
-    /// is not typed again; it stays in the monitor log.
-    pub fn write_failed(&mut self) {
-        self.done();
-    }
-
-    /// Type this line now. When no other line waits, the clock of the quiet
-    /// limit stops: a line that arrives before the Enter gets a new clock.
-    fn type_line(&mut self, now: Instant, text: String) -> Step {
-        self.done();
-        self.lost = None;
-        self.typed = Some((now, screen::visible(&text)));
-        if self.waiting() == 0 {
-            self.waits_since = None;
-        }
-        Step::Type(text)
-    }
-
-    /// The line is done: entered, given to the user or lost.
-    fn done(&mut self) {
-        self.typed = None;
-        self.owed = false;
-        self.silent_noted = false;
-        self.first_output = None;
-        self.empty_since = None;
     }
 
     /// Decide the next step. Call it again after each step.
@@ -276,7 +271,7 @@ impl Deliverer {
             let typed = screen::compare(&view.text, line, self.paste_mark.as_deref());
             if view.keys_idle < since {
                 let owed = self.owed;
-                self.done();
+                self.not_entered();
                 if owed {
                     return Step::Lost(KEY_AFTER_TEXT.into());
                 }
@@ -296,7 +291,7 @@ impl Deliverer {
                 // Other text: the line stays with the user. Else the text can
                 // still show late, after a stall: the Enter is owed (#476).
                 if view.field == Field::Text && typed == Typed::Other {
-                    self.done();
+                    self.not_entered();
                     return Step::GiveUp(OTHER_TEXT.into());
                 }
                 self.owed = true;
@@ -335,11 +330,10 @@ impl Deliverer {
                     .zip(since(self.waits_since))
                     .is_some_and(|(limit, waited)| waited >= limit);
         // The notice goes first. A direct line never goes before it.
-        if self.notice.is_some() {
-            if !released {
-                return Step::Wait;
-            }
-            let text = self.notice.take().unwrap_or_default();
+        if self.has_notice() && !released {
+            return Step::Wait;
+        }
+        if let Some(text) = self.notice.pop_front() {
             return self.type_line(now, text);
         }
         // A direct line goes during a turn only with `when_busy`
@@ -347,13 +341,13 @@ impl Deliverer {
         // quiet rule with no limit: its tool can lose input during a turn.
         // The lines that became too old give a nudge, which has the limit.
         self.drop_old(view.clock);
-        if !quiet && !self.when_busy && !self.direct.is_empty() {
+        if !quiet && !self.when_busy && self.next_direct().is_some() {
             return Step::Wait;
         }
-        if let Some((text, _)) = self.direct.pop_front() {
+        if let Some(text) = self.take_direct() {
             return self.type_line(now, text);
         }
-        if !released {
+        if !released || self.hold_tasks && !self.stop_nudge {
             return Step::Wait;
         }
         // A line waits in the queue of the tool: the model gets it at its
@@ -362,7 +356,11 @@ impl Deliverer {
             return Step::Wait;
         }
         if self.nudge && self.pace.ready(now, view.keys_idle, quiet) {
+            if self.stop_nudge {
+                self.replaced_to_nudge();
+            }
             self.nudge = false;
+            self.stop_nudge = false;
             if let Some(text) = self.nudge_text.clone() {
                 self.pace.typed(now, !quiet);
                 return self.type_line(now, text);
@@ -394,3 +392,7 @@ mod pace_tests;
 #[cfg(test)]
 #[path = "deliver_settle_tests.rs"]
 mod settle_tests;
+
+#[cfg(test)]
+#[path = "deliver_stop_tests.rs"]
+mod stop_tests;

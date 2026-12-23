@@ -35,6 +35,8 @@ pub mod digest_help;
 pub mod digest_help_audit;
 mod digest_help_caller;
 pub mod digest_help_eval;
+pub mod digest_help_order;
+mod digest_help_outside;
 mod digest_help_recheck;
 pub mod digest_help_render;
 mod digest_issue_labels;
@@ -100,6 +102,9 @@ pub mod pick_rules;
 pub mod pin;
 pub mod preflight;
 pub mod preflight_checks;
+pub mod preflight_first_run;
+#[cfg(test)]
+mod preflight_first_run_tests;
 pub mod preflight_given;
 pub mod preflight_note;
 #[cfg(test)]

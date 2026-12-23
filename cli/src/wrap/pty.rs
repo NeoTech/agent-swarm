@@ -5,16 +5,18 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, CommandBuilder};
 
 use crate::error::CoorError;
 
 use super::deliver::{Deliverer, Step, View, KEY_AFTER_TEXT, NOT_SHOWN};
 use super::feed::Feed;
-use super::input::{Input, Kind, TraceGate};
+use super::input::Kind;
 use super::model::{self, Model};
+use super::pty_keys::{self, Keys, PASTE_OPEN};
+use super::pty_start::{attach, pty_error, pty_size, OnSpawn, DEFAULT_SIZE};
 use super::screen::{Field, Profile};
-use super::write::{self, lock, Enter, Writer};
+use super::write::{self, lock, Enter, Line, Way, Writer};
 
 /// The terminal of the user. A test gives its own parts.
 pub struct Terminal {
@@ -47,9 +49,6 @@ pub struct Run<'a> {
     pub on_spawn: Option<OnSpawn<'a>>,
 }
 
-type OnSpawn<'a> = Box<dyn FnOnce() + 'a>;
-type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>);
-
 /// The end of one run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
@@ -76,14 +75,11 @@ until the window size changes. The keys and the screen still pass through";
 const TICK: Duration = Duration::from_millis(50);
 /// The wait for the last output after the end of the program.
 const DRAIN: Duration = Duration::from_millis(500);
-const DEFAULT_SIZE: (u16, u16) = (80, 24);
 
-struct Shared {
-    model: Model,
-    last_output: Instant,
-    last_key: Instant,
-    /// The kind of the last key, for the log. Never the text.
-    last_key_kind: Kind,
+pub(super) struct Shared {
+    pub(super) model: Model,
+    pub(super) last_output: Instant,
+    pub(super) keys: Keys,
 }
 
 /// The reason of no Enter after a key, with the kind of the key.
@@ -110,44 +106,26 @@ fn trace_screen(note: &mut dyn FnMut(&str), shared: &Mutex<Shared>, profile: &Pr
     note(&format!("coor wrap: trace {when}: {shape}"));
 }
 
-fn pty_error(what: &str, err: impl std::fmt::Display) -> CoorError {
-    CoorError::Io(format!("cannot {what}: {err}"))
-}
-
-fn pty_size((cols, rows): (u16, u16)) -> PtySize {
-    PtySize {
-        rows,
-        cols,
-        pixel_width: 0,
-        pixel_height: 0,
-    }
-}
-
-/// The two ends of the terminal of a program that started. `on_spawn` is
-/// called last: a failure here is a failed start too (#546).
-fn attach(master: &dyn MasterPty, on_spawn: Option<OnSpawn>) -> Result<Ends, CoorError> {
-    let reader = master
-        .try_clone_reader()
-        .map_err(|err| pty_error("read the pseudo-terminal", err))?;
-    let writer = master
-        .take_writer()
-        .map_err(|err| pty_error("write the pseudo-terminal", err))?;
-    if let Some(started) = on_spawn {
-        started();
-    }
-    Ok((reader, writer))
-}
-
 /// Run the program to its end.
 ///
 /// The lock order is `writer`, then `shared`. The reader thread takes only
-/// `shared`. The key thread releases `shared` before it takes `writer`. The
-/// loop takes `shared` and `writer` one at a time, except for Enter: there
-/// it holds `writer` while it reads `shared`. Thus no thread waits for a
-/// lock while it holds the lock that the other thread waits for.
-pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
+/// `shared`. The key thread releases `shared` before it takes `writer`, and
+/// takes `shared` again while it holds `writer`. The loop takes `shared` and
+/// `writer` one at a time, except for a typed line and Enter: there it holds
+/// `writer` while it reads `shared`. Thus no thread waits for a lock while it
+/// holds the lock that the other thread waits for.
+pub fn run(run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
+    run_gated(run, terminal, None)
+}
+
+/// Run the program with an optional per-task preflight gate (#541).
+pub fn run_gated(
+    mut run: Run,
+    terminal: Terminal,
+    mut gate: Option<super::preflight::Gate>,
+) -> Result<Outcome, CoorError> {
     let Terminal {
-        mut input,
+        input,
         mut output,
         size,
     } = terminal;
@@ -178,8 +156,11 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
     let shared = Arc::new(Mutex::new(Shared {
         model: Model::new(now_size),
         last_output: start,
-        last_key: start,
-        last_key_kind: Kind::Text,
+        keys: Keys {
+            last: start,
+            kind: Kind::Text,
+            paste_open: false,
+        },
     }));
 
     // The screen of the tool: to the user and to the screen model.
@@ -198,43 +179,19 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         let _ = done_tx.send(());
     });
 
-    // The keys of the user: to the tool, with the time of the last key. A
-    // report or an answer of the terminal (focus, mouse, cursor position,
-    // ...) also goes to the tool, but it is not a key (#459).
+    // The keys of the user: to the tool, with their state for the loop.
     let (keys, to_tool) = (Arc::clone(&shared), Arc::clone(&writer));
     let (trace_tx, trace_rx) = mpsc::channel::<String>();
     let trace = run.trace;
     std::thread::spawn(move || {
-        let mut buf = [0u8; 1024];
-        let (mut classifier, mut gate) = (Input::default(), TraceGate::default());
-        while let Ok(n) = input.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            let now = Instant::now();
-            let seen = classifier.feed(&buf[..n]);
-            if let Some(kind) = seen.key {
-                let mut shared = lock(&keys);
-                shared.last_key = now;
-                shared.last_key_kind = kind;
-            }
-            for sequence in seen.sequences.iter().filter(|_| trace) {
-                if gate.admit(sequence.kind, now) {
-                    let (kind, shape) = (sequence.kind.name(), &sequence.shape);
-                    let _ = trace_tx.send(format!("coor wrap: input: {kind} ({shape})"));
-                }
-            }
-            let mut tool = lock(&to_tool);
-            if tool.write_all(&buf[..n]).is_err() || tool.flush().is_err() {
-                break;
-            }
-        }
+        pty_keys::pass_on(input, &keys, &to_tool, trace.then_some(&trace_tx));
     });
 
     let mut feed_open = true;
     let mut monitor_ended: Option<String> = None;
     let mut typed_at: Option<Instant> = None;
     let mut no_enter = 0usize;
+    let mut hold_noted = false;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -259,6 +216,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         while feed_open {
             match run.feed.try_recv() {
                 Ok(Feed::Action(action) | Feed::Event(action, _)) => run.deliverer.push(action),
+                Ok(Feed::Notice(text)) => run.deliverer.notice(text),
                 Ok(Feed::Ended(why)) => {
                     feed_open = false;
                     monitor_ended = Some(why);
@@ -275,46 +233,83 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         }
         if let Some(profile) = &run.profile {
             let now = Instant::now();
-            let (field, text, quiet, keys_idle) = {
+            let (field, text, quiet, keys) = {
                 let shared = lock(&shared);
                 let (field, text) = shared.model.read(profile);
                 (
                     field,
                     text,
                     now.saturating_duration_since(shared.last_output),
-                    now.saturating_duration_since(shared.last_key),
+                    shared.keys,
                 )
             };
+            // A paste of the user is open: no new line (#585). A typed line
+            // goes on to its end: the paste is a key, so it gets no Enter.
+            if keys.paste_open && !run.deliverer.is_typed() {
+                if !hold_noted && run.deliverer.waiting() > 0 {
+                    hold_noted = true;
+                    (run.note)(PASTE_OPEN);
+                }
+                std::thread::sleep(TICK);
+                continue;
+            }
+            hold_noted &= keys.paste_open;
             let view = View {
                 field,
                 text,
                 quiet,
-                keys_idle,
+                keys_idle: now.saturating_duration_since(keys.last),
                 clock: jiff::Timestamp::now().as_second(),
             };
             let mut why_no_enter: Option<String> = None;
             let field = view.field;
+            let had_notice =
+                super::preflight::gate_pty(gate.as_mut(), &mut run.deliverer, now, &view, run.note);
+            let before = run.deliverer.clone();
             match run.deliverer.step(now, view) {
                 Step::Wait => {}
                 Step::Type(text) => {
                     if run.trace {
                         trace_screen(&mut *run.note, &shared, profile, "before the typed line");
                     }
-                    typed_at = write::type_step(&writer, &mut run.deliverer, &text, now, run.note);
+                    // Read under the writer lock, just before the write: the
+                    // tool can change the mode, and the user can start a
+                    // paste, after the step above (#585).
+                    let way = || {
+                        let shared = lock(&shared);
+                        if shared.keys.paste_open {
+                            Way::Hold
+                        } else if profile.bracketed_paste && shared.model.bracketed_paste() {
+                            Way::Paste
+                        } else {
+                            Way::Keys
+                        }
+                    };
+                    let d = &mut run.deliverer;
+                    let line = write::type_step(&writer, d, &text, way, now, run.note);
+                    if line == Line::Held {
+                        // As if the step did not occur: the line still waits.
+                        run.deliverer = before;
+                        continue;
+                    }
+                    if let Some(g) = gate.as_mut().filter(|_| !had_notice) {
+                        g.task_handed();
+                    }
+                    typed_at = match line {
+                        Line::Typed(at) => Some(at),
+                        Line::Held | Line::Failed => None,
+                    };
                     no_enter += usize::from(typed_at.is_none());
                 }
                 Step::Enter => {
                     if let Some(hook) = run.before_enter.as_mut() {
                         hook();
                     }
-                    // `write::enter` locks the writer first: a key that comes
+                    // `write::submit` locks the writer first: a key that comes
                     // now waits for it, and a key that came before shows in
-                    // `last_key`.
-                    let last_key = || {
-                        let shared = lock(&shared);
-                        (shared.last_key, shared.last_key_kind)
-                    };
-                    match write::enter(&writer, typed_at.take(), last_key) {
+                    // `keys`.
+                    let keys = || lock(&shared).keys;
+                    match write::submit(&writer, &mut run.deliverer, typed_at.take(), keys) {
                         Enter::Sent => {}
                         Enter::KeyAfterText(kind) => why_no_enter = Some(key_after_text(kind)),
                         Enter::Failed(line) => {
@@ -327,11 +322,8 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                     if let Some(hook) = run.before_enter.as_mut() {
                         hook();
                     }
-                    let last_key = || {
-                        let shared = lock(&shared);
-                        (shared.last_key, shared.last_key_kind)
-                    };
-                    match write::enter(&writer, typed_at.take(), last_key) {
+                    let keys = || lock(&shared).keys;
+                    match write::submit(&writer, &mut run.deliverer, typed_at.take(), keys) {
                         Enter::Sent => {
                             // The 5 s line counted it as a line with no Enter.
                             no_enter = no_enter.saturating_sub(1);
@@ -351,7 +343,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                     // Keep `typed_at`: a lost line that shows alone later
                     // gets its Enter with the key check (#491).
                     let why = if why == KEY_AFTER_TEXT {
-                        key_after_text(lock(&shared).last_key_kind)
+                        key_after_text(lock(&shared).keys.kind)
                     } else {
                         why
                     };
@@ -363,7 +355,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                         typed_at = None;
                     }
                     why_no_enter = Some(if why == KEY_AFTER_TEXT {
-                        key_after_text(lock(&shared).last_key_kind)
+                        key_after_text(lock(&shared).keys.kind)
                     } else if why == NOT_SHOWN {
                         if run.trace {
                             trace_screen(&mut *run.note, &shared, profile, "at the stop");
@@ -394,7 +386,3 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         no_enter,
     })
 }
-
-#[cfg(all(test, unix))]
-#[path = "pty_attach_tests.rs"]
-mod attach_tests;

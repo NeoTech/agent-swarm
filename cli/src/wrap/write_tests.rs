@@ -39,13 +39,43 @@ fn writer(tool: impl Write + Send + 'static) -> Writer {
     Mutex::new(Box::new(tool))
 }
 
+/// The last key at this time, and no open paste.
+fn keys(last: Instant) -> Keys {
+    Keys {
+        last,
+        kind: Kind::Text,
+        paste_open: false,
+    }
+}
+
+#[test]
+fn an_open_paste_of_the_user_stops_the_line_and_the_enter() {
+    let tool = Tool::default();
+    let w = writer(tool.clone());
+    let mut notes = Vec::new();
+    let mut note = |n: &str| notes.push(n.to_string());
+    assert_eq!(type_line(&w, "D1", || Way::Hold, &mut note), None);
+    // Also when the time of the key is not after the line, or not known.
+    let last = Instant::now();
+    let open = Keys {
+        paste_open: true,
+        ..keys(last)
+    };
+    for typed_at in [Some(last + Duration::from_secs(1)), None] {
+        let got = enter(&w, typed_at, || open);
+        assert_eq!(got, Enter::KeyAfterText(Kind::Paste));
+    }
+    assert!(tool.0.lock().unwrap().is_empty());
+    assert!(notes.is_empty(), "no typed line in the log: {notes:?}");
+}
+
 #[test]
 fn a_key_after_the_typed_text_gives_no_enter_at_the_write_step() {
     let tool = Tool::default();
     let w = writer(tool.clone());
     let typed_at = Instant::now();
     let key = typed_at + Duration::from_millis(1);
-    let got = enter(&w, Some(typed_at), || (key, Kind::Text));
+    let got = enter(&w, Some(typed_at), || keys(key));
     assert_eq!(got, Enter::KeyAfterText(Kind::Text));
     assert!(
         tool.0.lock().unwrap().is_empty(),
@@ -59,9 +89,9 @@ fn a_key_before_the_typed_text_lets_enter_go() {
     let w = writer(tool.clone());
     let key = Instant::now();
     let typed_at = key + Duration::from_millis(1);
-    assert_eq!(enter(&w, Some(typed_at), || (key, Kind::Text)), Enter::Sent);
+    assert_eq!(enter(&w, Some(typed_at), || keys(key)), Enter::Sent);
     // The same time is not after the text.
-    assert_eq!(enter(&w, Some(key), || (key, Kind::Text)), Enter::Sent);
+    assert_eq!(enter(&w, Some(key), || keys(key)), Enter::Sent);
     assert_eq!(*tool.0.lock().unwrap(), b"\r\r");
 }
 
@@ -71,7 +101,7 @@ fn the_last_key_is_read_while_the_writer_is_locked() {
     let now = Instant::now();
     let got = enter(&w, Some(now), || {
         assert!(w.try_lock().is_err(), "the writer must be locked first");
-        (now, Kind::Text)
+        keys(now)
     });
     assert_eq!(got, Enter::Sent);
 }
@@ -94,7 +124,7 @@ fn a_key_thread_that_waits_for_the_writer_comes_after_enter() {
         std::thread::sleep(Duration::from_millis(50));
         assert!(!key.is_finished(), "the key waits for the writer");
         drop(key); // The thread ends after Enter; the test waits for its byte.
-        (typed_at, Kind::Text)
+        keys(typed_at)
     });
     assert_eq!(got, Enter::Sent);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -108,16 +138,29 @@ fn a_key_thread_that_waits_for_the_writer_comes_after_enter() {
 fn a_typed_line_is_logged_as_typed() {
     let tool = Tool::default();
     let mut notes = Vec::new();
-    assert!(type_line(&writer(tool.clone()), "D1", &mut |n| notes
-        .push(n.to_string())));
+    let mut note = |n: &str| notes.push(n.to_string());
+    let written = type_line(&writer(tool.clone()), "D1", || Way::Keys, &mut note);
+    assert_eq!(written, Some(true));
     assert_eq!(notes, ["coor wrap: typed: D1"]);
     assert_eq!(*tool.0.lock().unwrap(), b"D1");
 }
 
 #[test]
+fn the_paste_mode_is_read_while_the_writer_is_locked() {
+    let w = writer(Tool::default());
+    let mode = || {
+        assert!(w.try_lock().is_err(), "the writer must be locked first");
+        Way::Paste
+    };
+    assert_eq!(type_line(&w, "D1", mode, &mut |_| {}), Some(true));
+}
+
+#[test]
 fn a_failed_write_of_the_line_says_so_and_has_no_typed_line() {
     let mut notes = Vec::new();
-    assert!(!type_line(&writer(Gone), "D1", &mut |n| notes.push(n.to_string())));
+    let mut note = |n: &str| notes.push(n.to_string());
+    let written = type_line(&writer(Gone), "D1", || Way::Paste, &mut note);
+    assert_eq!(written, Some(false));
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].starts_with("coor wrap: "), "{notes:?}");
     assert!(notes[0].contains("failed"), "{notes:?}");
@@ -145,15 +188,18 @@ fn a_failed_type_step_gives_no_enter_for_a_line_that_shows() {
     assert_eq!(d.step(t0, view(Field::Empty, "")), Step::Type("D1".into()));
     let mut notes = Vec::new();
     let mut note = |n: &str| notes.push(n.to_string());
-    assert_eq!(type_step(&writer(Gone), &mut d, "D1", t0, &mut note), None);
+    assert_eq!(
+        type_step(&writer(Gone), &mut d, "D1", || Way::Paste, t0, &mut note),
+        Line::Failed
+    );
     // A part of the line in the field (or all of it) gets no Enter.
     let later = t0 + Duration::from_millis(400);
     assert_eq!(d.step(later, view(Field::Text, "D1")), Step::Wait);
     // A good write gives the time for the Enter step.
     let tool = Tool::default();
     assert_eq!(
-        type_step(&writer(tool), &mut d, "D2", later, &mut note),
-        Some(later)
+        type_step(&writer(tool), &mut d, "D2", || Way::Paste, later, &mut note),
+        Line::Typed(later)
     );
     assert!(
         notes.iter().all(|n| n != "coor wrap: typed: D1"),
@@ -164,7 +210,7 @@ fn a_failed_type_step_gives_no_enter_for_a_line_that_shows() {
 #[test]
 fn a_failed_write_of_enter_says_so() {
     let now = Instant::now();
-    match enter(&writer(Gone), Some(now), || (now, Kind::Text)) {
+    match enter(&writer(Gone), Some(now), || keys(now)) {
         Enter::Failed(line) => {
             assert!(line.starts_with("coor wrap: "), "{line}");
             assert!(line.contains("Enter"), "{line}");

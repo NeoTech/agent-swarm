@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::preflight::{Level, Outcome};
 use crate::preflight_checks::Check;
+use crate::preflight_first_run::{proves_no_session, Unknown, NO_SESSION_FILE};
 use crate::preflight_tool::{Format, Profile};
 use crate::preflight_usage::{judge, Reading};
 pub use crate::preflight_usage_codex::parse_codex_tail;
@@ -65,30 +66,31 @@ pub fn file_source(format: Format) -> &'static str {
 /// The usage check of a file profile; each failure is *usage unknown*.
 pub fn file_check(profile: &Profile, now: Timestamp) -> (Check, Vec<Reading>) {
     let read = match profile.path.as_deref().map(Path::new) {
-        None => Err("no home folder for the usage file".to_string()),
+        None => Err("no home folder for the usage file".to_string().into()),
         Some(path) => match profile.format {
             Format::CodexSessions => codex_readings(path, profile, now),
-            _ => usage_json_readings(path, profile, now),
+            _ => usage_json_readings(path, profile, now).map_err(Unknown::from),
         },
     };
     match read {
         Ok(readings) => (judge(&readings, profile, now), readings),
-        Err(why) => (unknown(profile, &why), Vec::new()),
+        Err(why) => (unknown(profile, why), Vec::new()),
     }
 }
 
 /// The check of usage that coor cannot read: `unknown_action` decides.
-pub(crate) fn unknown(profile: &Profile, why: &str) -> Check {
-    let why = format!("usage unknown: {why}");
+pub(crate) fn unknown(profile: &Profile, why: Unknown) -> Check {
+    let text = format!("usage unknown: {why}");
     let outcome = match profile.unknown_action {
         UnknownAction::Full => Outcome::Ready(Level::Full),
         UnknownAction::ReviewOnly => Outcome::Ready(Level::ReviewOnly),
-        UnknownAction::Wait => Outcome::wait(&why, Some(profile.retry)),
+        UnknownAction::Wait => Outcome::wait(&text, Some(profile.retry)),
     };
     Check {
         name: "usage".into(),
         outcome,
-        detail: why,
+        detail: text,
+        no_session_yet: matches!(why, Unknown::NoSessionYet),
     }
 }
 
@@ -227,18 +229,25 @@ pub fn codex_readings(
     sessions: &Path,
     profile: &Profile,
     now: Timestamp,
-) -> Result<Vec<Reading>, String> {
+) -> Result<Vec<Reading>, Unknown> {
     let files = session_files(sessions)?;
     if files.is_empty() {
-        return Err("no codex session file".into());
+        return Err(if proves_no_session(sessions) {
+            Unknown::NoSessionYet
+        } else {
+            Unknown::Other(NO_SESSION_FILE.into())
+        });
     }
     let mut budget = profile.max_bytes.saturating_mul(SCAN_BUDGET);
     for path in &files {
         if let Some((line, limits, file_time)) = last_rate_limits_in(path, profile, &mut budget)? {
-            return codex_line_readings(&line, &limits, file_time, profile, now);
+            return codex_line_readings(&line, &limits, file_time, profile, now)
+                .map_err(Unknown::from);
         }
     }
-    Err("no rate_limits in the codex session files".into())
+    Err(Unknown::Other(
+        "no rate_limits in the codex session files".into(),
+    ))
 }
 
 /// The last line of a session file with a `rate_limits` key, read

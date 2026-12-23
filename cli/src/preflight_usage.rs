@@ -260,6 +260,7 @@ pub fn judge(readings: &[Reading], profile: &Profile, now: Timestamp) -> Check {
                 Some(retry_of(worst, profile, now)),
             ),
             detail,
+            no_session_yet: false,
         };
     }
     if let Some(check) = pace_check(readings, profile, now, &detail) {
@@ -274,6 +275,7 @@ pub fn judge(readings: &[Reading], profile: &Profile, now: Timestamp) -> Check {
         name: "usage".into(),
         outcome: Outcome::Ready(level),
         detail,
+        no_session_yet: false,
     }
 }
 
@@ -307,6 +309,7 @@ pub fn usage_check_readings(
         name: "usage".into(),
         outcome: Outcome::wait(&format!("usage: {why}"), Some(profile.retry)),
         detail: profile.command.join(" "),
+        no_session_yet: false,
     };
     let output = match run(&profile.command, Duration::from_secs(profile.timeout)) {
         Ok(output) => output,

@@ -24,6 +24,8 @@ pub mod run;
 mod status;
 mod stream;
 pub mod tokens;
+#[cfg(all(unix, feature = "wrap"))]
+pub mod wrap_fake;
 
 #[allow(unused_imports)]
 pub use run::{free_addr, wait_for, write_credentials};

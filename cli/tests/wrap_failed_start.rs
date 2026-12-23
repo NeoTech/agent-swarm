@@ -6,7 +6,7 @@
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use common::run::{coor, coor_command, finish, seqs_of, Run};
@@ -28,6 +28,16 @@ fn wrap(home: &Path, bin: &Path, codex_home: &Path, seconds: &str) -> Run {
     finish(command.spawn().unwrap())
 }
 
+/// A settings folder with no preflight at the start (#541). These tests check
+/// the steps after it, so a busy build host must not hold their start.
+fn home_of(broker: &Broker, agent: &str) -> PathBuf {
+    let home = broker.home(agent);
+    let config = home.join("config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{text}\n[wrap]\npreflight = false\n")).unwrap();
+    home
+}
+
 fn log_text(home: &Path) -> String {
     std::fs::read_to_string(home.join("wrap").join("monitor.log")).unwrap_or_default()
 }
@@ -35,7 +45,7 @@ fn log_text(home: &Path) -> String {
 #[test]
 fn a_start_that_fails_after_the_monitor_start_moves_no_cursor_and_the_next_start_replays() {
     let broker = Broker::start();
-    let home = broker.home("w546");
+    let home = home_of(&broker, "w546");
     let config = std::fs::read_to_string(home.join("config.toml")).unwrap();
     let bin = home.join("bin");
     std::fs::create_dir(&bin).unwrap();
@@ -117,7 +127,7 @@ fn a_failed_start_with_a_long_backlog_moves_no_cursor() {
     for n in 1..=501 {
         broker.push("boss", "w558", &format!("message {n}"));
     }
-    let home = broker.home("w558");
+    let home = home_of(&broker, "w558");
     std::fs::write(home.join(CURSOR), "0\n").unwrap();
     failed_start(&home);
     let cursor = std::fs::read_to_string(home.join(CURSOR)).unwrap();
@@ -133,10 +143,10 @@ fn a_failed_start_with_a_long_backlog_moves_no_cursor() {
 fn a_failed_start_saves_no_first_cursor_and_passes_no_message_of_another_agent() {
     let broker = Broker::start();
     broker.push("boss", "someone-else", "not for w558");
-    let fresh = broker.home("w558");
+    let fresh = home_of(&broker, "w558");
     failed_start(&fresh);
     let first = std::fs::read_to_string(fresh.join(CURSOR)).unwrap_or_default();
-    let old = broker.home("w558");
+    let old = home_of(&broker, "w558");
     std::fs::write(old.join(CURSOR), "0\n").unwrap();
     failed_start(&old);
     let passed = std::fs::read_to_string(old.join(CURSOR)).unwrap();
