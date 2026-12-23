@@ -1,9 +1,9 @@
 //! Reviews by another vendor than the writer for `coor digest --help-wanted` (NeoTech/agent-swarm#622): the vendor word of an `Agent: <id> · <vendor>` line (the record lines of NeoTech/Camcraft docs/process/review.md) and the rules keys `other_vendor_reviews` and `other_vendor_wait_hours`.
 
 use crate::digest::Gh;
-use crate::digest_eval::{same_login, Counted, Note, Pr};
+use crate::digest_eval::{collect_reviews, same_login, Counted, Note, Pr};
 use crate::digest_github::{parallel, read_last_commit};
-use crate::digest_help_eval::{HelpKind, WantedEntry};
+use crate::digest_help_eval::{CallerIdentity, HelpKind, WantedEntry};
 use crate::digest_rules::DigestRules;
 use crate::digest_text::{agent_id, reviewer_marker};
 use crate::error::{one_line, CoorError};
@@ -89,31 +89,36 @@ fn counts(writer: Option<&str>, reviewer: Option<&str>, wait: bool) -> bool {
     }
 }
 
-/// With `other_vendor_reviews`, drop each counted review that does not
-/// count by [`counts`]. Gives the end of the reason of a `review` entry:
-/// empty when the setting is off or nothing was dropped.
-pub(crate) fn keep_other_vendor(
-    counted: &mut Vec<Counted>,
-    pr: &Pr,
+/// With `other_vendor_reviews`, the notes without each review record that
+/// does not count by [`counts`]; `None` when the setting is off. The records
+/// go before the reviews are counted, one of each agent: so a corrected
+/// record of an agent counts after one that does not.
+pub(crate) fn countable(
     notes: &[Note],
+    pr: &Pr,
     rules: &DigestRules,
     now: i64,
-) -> String {
+) -> Option<Vec<Note>> {
     if !rules.other_vendor_reviews {
-        return String::new();
+        return None;
     }
     let writer = vendor_of(&pr.body);
     let wait = wait_over(pr, rules, now);
-    let before = counted.len();
-    counted.retain(|c| {
-        let note = notes.iter().find(|note| {
-            note.url == c.url
-                && note.at == c.at
-                && agent_id(&note.body).as_deref() == Some(&c.agent)
-        });
-        counts(writer, note.and_then(|note| vendor_of(&note.body)), wait)
+    let kept = notes.iter().filter(|note| {
+        reviewer_marker(&note.body).is_none() || counts(writer, vendor_of(&note.body), wait)
     });
-    match (writer, before.saturating_sub(counted.len())) {
+    Some(kept.cloned().collect())
+}
+
+/// The end of the reason of a `review` entry with `other_vendor_reviews`:
+/// how many agents have a review in `all` and none in `counted`, the
+/// reviews of the [`countable`] notes. Empty when there is none.
+pub(crate) fn dropped_text(pr: &Pr, all: &[Counted], counted: &[Counted]) -> String {
+    let dropped = all
+        .iter()
+        .filter(|old| !counted.iter().any(|new| new.agent == old.agent))
+        .count();
+    match (vendor_of(&pr.body), dropped) {
         (None, _) => {
             "; the PR text names no vendor of the writer: no review counts (other_vendor_reviews)"
                 .into()
@@ -123,6 +128,35 @@ pub(crate) fn keep_other_vendor(
             "; {n} review(s) of the writer's vendor ({writer}) or of an unknown vendor do not count (other_vendor_reviews)"
         ),
     }
+}
+
+/// The note for a caller whose own clean review of the head names no known
+/// vendor: it does not count, and the caller gets no second review of the
+/// same head, so only a corrected record helps.
+pub(crate) fn caller_record_note(
+    pr: &Pr,
+    notes: &[Note],
+    collaborators: &[String],
+    caller: &CallerIdentity,
+    rules: &DigestRules,
+) -> Option<String> {
+    let me = caller.agent.as_deref()?;
+    if !rules.other_vendor_reviews || vendor_of(&pr.body).is_none() {
+        return None;
+    }
+    let (all, _) = collect_reviews(pr, notes, collaborators);
+    let named = notes.iter().any(|note| {
+        reviewer_marker(&note.body).is_some_and(|sha| sha.eq_ignore_ascii_case(&pr.head))
+            && agent_id(&note.body).as_deref() == Some(me)
+            && vendor_of(&note.body).is_some()
+    });
+    (!named && all.iter().any(|c| c.agent == me)).then(|| {
+        format!(
+            "the review of #{} by {me} names no known vendor, so it does not count (other_vendor_reviews); post the record again with `Agent: {me} · <vendor>`",
+            pr.number,
+            me = one_line(me)
+        )
+    })
 }
 
 /// True when the caller of the `caller` vendor may get the entry: each
@@ -144,7 +178,8 @@ pub(crate) fn caller_may_review(
 }
 
 /// The entries that the caller may get ([`caller_may_review`]), with a note
-/// when an unknown caller vendor removed a review.
+/// when an unknown caller vendor removed a review, or when a PR text names no
+/// vendor of the writer: then no vendor can review the PR.
 pub(crate) fn for_caller(
     entries: Vec<WantedEntry>,
     caller: Option<&str>,
@@ -152,12 +187,21 @@ pub(crate) fn for_caller(
     now: i64,
     notes_out: &mut Vec<String>,
 ) -> Vec<WantedEntry> {
-    let before = entries.len();
-    let kept: Vec<WantedEntry> = entries
+    let (kept, removed): (Vec<WantedEntry>, Vec<WantedEntry>) = entries
         .into_iter()
-        .filter(|entry| caller_may_review(entry, caller, rules, now))
+        .partition(|entry| caller_may_review(entry, caller, rules, now));
+    let unnamed: Vec<String> = removed
+        .iter()
+        .filter(|entry| vendor_of(&entry.pr.body).is_none())
+        .map(|entry| format!("#{}", entry.pr.number))
         .collect();
-    if caller.is_none() && kept.len() < before {
+    if !unnamed.is_empty() {
+        notes_out.push(format!(
+            "the text of {} names no vendor of the writer, so no review of it counts (other_vendor_reviews) and none is given; name the vendor in its Agent: line",
+            unnamed.join(", ")
+        ));
+    }
+    if caller.is_none() && !removed.is_empty() {
         notes_out.push(
             "other_vendor_reviews is on and the vendor of the caller is not known, so no review is given; give --vendor <name>".into(),
         );
@@ -207,7 +251,7 @@ pub(crate) fn own_account_note(pr: &Pr, notes: &[Note]) -> Option<String> {
         .any(|note| reviewer_marker(&note.body).is_some() && same_login(&note.author, &pr.author));
     own.then(|| {
         format!(
-            "#{} has no Agent: line and a review from the account of its author ({}): such a PR can never be counted as reviewed; add an Agent: line to the PR text",
+            "#{} has no Agent: line and a review from the account of its author ({}): a review from that account does not count; add an Agent: line to the PR text, or get a review from a different account",
             pr.number,
             one_line(&pr.author)
         )

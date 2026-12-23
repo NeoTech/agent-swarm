@@ -49,9 +49,16 @@ A repository can want its reviews from another vendor than the writer.
    takeover are not reviews.
 6. **The note of a PR with no `Agent:` line** is given with each rules: a
    review from the account of the author is read as the author's own
-   (`collect_reviews`), so such a PR can never be counted as reviewed. It
-   is a note, not a change of the list.
+   (`collect_reviews`), so it does not count; a review from a different
+   account does. It is a note, not a change of the list.
 7. **The `--take` answer** has `author_agent` and `author_vendor` (`null`
    when not known). The `--json` list does not get a new field: it has
    `author_agent` already, and the list of the built-in profile stays the
    same.
+8. **A record that does not count goes before the reviews are counted.**
+   One review of each agent counts, so a record without a vendor would hide
+   the corrected record of the same agent. The records are removed first,
+   as #604 does for a failed audit. The test "the caller reviewed this
+   head" reads the records before the removal: else a loop of `--take`
+   gives the same agent the same PR each time. The agent gets a note that
+   asks for a corrected record.

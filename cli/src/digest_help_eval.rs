@@ -10,7 +10,7 @@ use crate::digest_help_audit::{caller_in_counted, has_valid_audit};
 pub use crate::digest_help_filter::{Capacity, WantedFilter};
 use crate::digest_help_order::Front;
 use crate::digest_help_outside::{void_by_failed_audit, void_text};
-use crate::digest_help_vendor::keep_other_vendor;
+use crate::digest_help_vendor::{countable, dropped_text};
 use crate::digest_rules::DigestRules;
 use crate::digest_text::{agent_id, audit_marker, has_blocker, reviewer_marker};
 use crate::error::{one_line, CoorError};
@@ -244,12 +244,23 @@ pub(crate) fn evaluate_with(
     let priority_label = priority.and_then(|i| rules.priorities.get(i).cloned());
     let p1 = is_p1_pr(&pr, rules, issue_labels);
     let needed = if p1 { rules.p1_reviews } else { rules.reviews };
-    let (mut counted, old_reviews) = collect_reviews(&pr, notes, reviewers);
-    // #601: a review that failed its audit is no counted review.
-    let voided = rules.failed_audit_voids_review
-        && void_by_failed_audit(&mut counted, &pr, notes, (collaborators, reviewers), &head);
-    // #622: a review of the writer's vendor or of an unknown vendor.
-    let vendor = keep_other_vendor(&mut counted, &pr, notes, rules, now);
+    let read = |notes: &[Note]| {
+        let (mut counted, old) = collect_reviews(&pr, notes, reviewers);
+        // #601: a review that failed its audit is no counted review.
+        let voided = rules.failed_audit_voids_review
+            && void_by_failed_audit(&mut counted, &pr, notes, (collaborators, reviewers), &head);
+        (counted, old, voided)
+    };
+    let (all, all_old, all_voided) = read(notes);
+    // #622: without a review of the writer's vendor or of an unknown vendor.
+    let (counted, old_reviews, voided, vendor) = match countable(notes, &pr, rules, now) {
+        None => (all.clone(), all_old, all_voided, String::new()),
+        Some(kept) => {
+            let (counted, old, voided) = read(&kept);
+            let text = dropped_text(&pr, &all, &counted);
+            (counted, old, voided || all_voided, text)
+        }
+    };
     let idle_secs = now.saturating_sub(last_author_activity(&pr, notes));
     let (min_h, max_h) = filter.idle_bounds(rules)?;
 
@@ -292,8 +303,10 @@ pub(crate) fn evaluate_with(
         return Ok(None);
     }
 
-    let caller_reviewed = caller_in_counted(caller, notes, reviewers, &head, &counted);
     if (counted.len() as u32) < needed {
+        // #622: `all`, not `counted`: a caller whose review does not count
+        // gets no second review of the same head.
+        let caller_reviewed = caller_in_counted(caller, notes, reviewers, &head, &all);
         if !filter.includes(HelpKind::Review) || caller_reviewed {
             return Ok(None);
         }
@@ -326,7 +339,7 @@ pub(crate) fn evaluate_with(
         || (p1 && counted.len() >= 2)
         || (rules.audit_safety_only && !is_safety)
         || has_valid_audit(&pr, notes, collaborators, &head, &counted)
-        || caller_reviewed
+        || caller_in_counted(caller, notes, reviewers, &head, &counted)
     {
         return Ok(None);
     }

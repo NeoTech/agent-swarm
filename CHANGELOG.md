@@ -12,8 +12,8 @@
   commit. `--vendor <name>` names the vendor of the caller: `--take` skips a
   PR whose review by the caller would not count, and its answer has
   `author_agent` and `author_vendor`. A PR with no `Agent:` line and a
-  review from the account of its author gets a `note:` line: such a PR can
-  never be counted as reviewed.
+  review from the account of its author gets a `note:` line: that
+  review does not count.
 - Added: `coor wrap` has a built-in `codex` profile (#521): the `›`
   composer between two frame lines, the dim placeholder as a suggestion and
   input during a turn. Before, `coor wrap -- codex` typed nothing without a

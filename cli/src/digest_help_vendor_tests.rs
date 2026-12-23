@@ -66,9 +66,13 @@ fn rules(on: bool, wait: Option<u32>) -> DigestRules {
 }
 
 fn eval(pr: Pr, notes: &[Note], rules: &DigestRules) -> WantedEntry {
+    eval_for("caller-1", pr, notes, rules).expect("an entry")
+}
+
+fn eval_for(agent: &str, pr: Pr, notes: &[Note], rules: &DigestRules) -> Option<WantedEntry> {
     let collaborators = vec!["mkinney".to_string(), "qsmits".to_string()];
     let caller = CallerIdentity {
-        agent: Some("caller-1".into()),
+        agent: Some(agent.into()),
         account: None,
     };
     let filter = WantedFilter::default();
@@ -84,7 +88,6 @@ fn eval(pr: Pr, notes: &[Note], rules: &DigestRules) -> WantedEntry {
         NOW,
     )
     .expect("eval")
-    .expect("an entry")
 }
 
 const CLAUDE_PR: &str = "Agent: rock-jay · Claude";
@@ -260,6 +263,82 @@ fn after_the_wait_a_review_of_the_same_vendor_counts() {
     );
 }
 
+#[test]
+fn a_corrected_record_of_the_same_agent_counts() {
+    let notes = [
+        review("mkinney", "Agent: cx-1 · mkinney"),
+        review("mkinney", "Agent: cx-1 · Codex"),
+    ];
+    let entry = eval(pr(1, Some(CLAUDE_PR)), &notes, &rules(true, None));
+    assert_eq!(entry.kind, HelpKind::Audit, "{}", entry.reason);
+    assert_eq!(entry.counted.len(), 1);
+    assert_eq!(entry.counted[0].url, notes[1].url);
+    // One agent, one review: a second needed review stays open, and the
+    // corrected record is not named as dropped.
+    let mut two = rules(true, None);
+    two.reviews = 2;
+    let entry = eval(pr(1, Some(CLAUDE_PR)), &notes, &two);
+    assert_eq!(entry.kind, HelpKind::Review);
+    assert!(entry.reason.starts_with("reviews 1/2"), "{}", entry.reason);
+    assert!(!entry.reason.contains("do not count"), "{}", entry.reason);
+}
+
+#[test]
+fn a_corrected_record_after_a_failed_audit_counts() {
+    let mut on = rules(true, None);
+    on.failed_audit_voids_review = true;
+    let mut audit = review("qsmits", "Agent: aud-1 · Gemini");
+    audit.body = format!("<!-- review-audit: {HEAD} -->\nAgent: aud-1 · Gemini\nVerdict: failed");
+    let mut late = review("mkinney", "Agent: cx-1 · Codex");
+    late.at = NOW - 60;
+    let old = review("mkinney", "Agent: cx-1 · mkinney");
+    let entry = eval(
+        pr(1, Some(CLAUDE_PR)),
+        &[old.clone(), audit.clone(), late],
+        &on,
+    );
+    assert_eq!(entry.counted.len(), 1, "{}", entry.reason);
+    // Without the corrected record the failed audit still counts.
+    let entry = eval(pr(1, Some(CLAUDE_PR)), &[old, audit], &on);
+    assert_eq!(entry.kind, HelpKind::Review);
+    assert!(
+        entry.reason.contains("a review failed its audit"),
+        "{}",
+        entry.reason
+    );
+}
+
+#[test]
+fn a_caller_whose_review_does_not_count_gets_no_second_review_and_a_note() {
+    let on = rules(true, Some(1));
+    let notes = [review("mkinney", "Agent: cx-1 · mkinney")];
+    let one = || pr(1, Some(CLAUDE_PR));
+    assert_eq!(eval_for("cx-1", one(), &notes, &on), None);
+    // A different agent still gets the review.
+    let other = eval_for("cx-2", one(), &notes, &on).expect("an entry");
+    assert_eq!(other.kind, HelpKind::Review);
+
+    let collaborators = ["mkinney".to_string()];
+    let note = |agent: &str, notes: &[Note], rules: &DigestRules| {
+        let caller = CallerIdentity {
+            agent: Some(agent.into()),
+            account: None,
+        };
+        caller_record_note(&one(), notes, &collaborators, &caller, rules)
+    };
+    let text = note("cx-1", &notes, &on).expect("a note");
+    assert!(
+        text.contains("#1 by cx-1 names no known vendor")
+            && text.contains("`Agent: cx-1 · <vendor>`"),
+        "{text}"
+    );
+    assert_eq!(note("cx-2", &notes, &on), None);
+    assert_eq!(note("cx-1", &notes, &rules(false, None)), None);
+    // A corrected record ends the note.
+    let fixed = [notes[0].clone(), review("mkinney", "Agent: cx-1 · Codex")];
+    assert_eq!(note("cx-1", &fixed, &on), None);
+}
+
 fn review_entry(number: u64, agent_line: &str) -> WantedEntry {
     WantedEntry {
         pr: pr(number, Some(agent_line)),
@@ -286,17 +365,29 @@ fn a_caller_gets_only_a_review_that_counts() {
     let on = rules(true, None);
     let kept = for_caller(entries.clone(), Some("Claude"), &on, NOW, &mut notes);
     assert_eq!(numbers(&kept), vec![2]);
+    // PR 3 names no vendor of its writer: no caller gets it, and a note says
+    // so. The other skipped PR needs no note.
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("the text of #3 names no vendor of the writer"),
+        "{notes:?}"
+    );
+    notes.clear();
     let kept = for_caller(entries.clone(), Some("Codex"), &on, NOW, &mut notes);
     assert_eq!(numbers(&kept), vec![1]);
-    assert!(notes.is_empty(), "{notes:?}");
+    notes.clear();
     // After the wait the same vendor may review too.
     let wait = rules(true, Some(4));
     let kept = for_caller(entries.clone(), Some("Claude"), &wait, NOW, &mut notes);
     assert_eq!(numbers(&kept), vec![1, 2]);
+    notes.clear();
     // An unknown caller vendor gets no review, with a note.
     let kept = for_caller(entries.clone(), None, &on, NOW, &mut notes);
     assert!(kept.is_empty());
-    assert!(notes[0].contains("give --vendor <name>"), "{notes:?}");
+    assert!(
+        notes.iter().any(|n| n.contains("give --vendor <name>")),
+        "{notes:?}"
+    );
     // An audit is not a review; the rule off keeps each entry.
     let mut audit = review_entry(4, CLAUDE_PR);
     audit.kind = HelpKind::Audit;
@@ -361,7 +452,10 @@ fn a_pr_with_no_agent_line_and_a_review_of_its_account_gets_a_note() {
     let notes = [review("qsmits", "Agent: q-rev · Codex")];
     let note = own_account_note(&pr(7, None), &notes).expect("a note");
     assert!(note.contains("#7 has no Agent: line"), "{note}");
-    assert!(note.contains("can never be counted as reviewed"), "{note}");
+    assert!(
+        note.contains("a review from that account does not count"),
+        "{note}"
+    );
     // With an Agent: line, or with a review of a different account: no note.
     assert_eq!(own_account_note(&pr(7, Some(CLAUDE_PR)), &notes), None);
     let other = [review("mkinney", "Agent: m-rev · Codex")];

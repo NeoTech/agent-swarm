@@ -520,7 +520,8 @@ that repository.
 Two more settings let a repository want its reviews from another vendor
 than the writer (#622). Both are off when the rules file does not have them,
 and the built-in Camcraft profile does not have them: its list does not
-change.
+change. A `coor` of an older version stops with `unknown field` when the
+rules file has one of them, so update each client before you set them.
 
 - **The vendor of an agent** is read from its first `Agent:` line: the first
   word after the first `·` when it is a known vendor word
@@ -538,6 +539,9 @@ change.
   whose text names no vendor can then get no counted review; its reason
   says `the PR text names no vendor of the writer`. When a review does not
   count for this reason, the reason of the `review` entry names how many.
+  An agent can correct its record: a new record at the same head that names
+  the vendor counts. Until then the agent does not get the PR again, and a
+  `note:` line tells it to post the record again.
 - **`other_vendor_wait_hours = <h>`** (only with `other_vendor_reviews`,
   0 to 87600): when `<h>` hours passed since the newer of the opening and
   the last commit of the PR, a review of the writer's vendor counts too. A
@@ -549,13 +553,15 @@ change.
   review by the caller would not count. Without `--vendor`, `--take` then
   gives no `review` entry (only an audit or a takeover), and a `note:` line
   says why. The list without `--take` is filtered the same way only when
-  `--vendor` is given. The answer of `--take` has `author_agent` and
-  `author_vendor` (the writer's vendor, `null` when not known).
+  `--vendor` is given. A `note:` line names each PR that is skipped
+  because its text names no vendor of the writer. The answer of `--take`
+  has `author_agent` and `author_vendor` (the writer's vendor, `null` when
+  not known).
 
 Each run of `--help-wanted` writes a `note:` line for a PR whose text has
 no `Agent:` line and that has a review from the account of its author: such
-a review is read as the author's own, so the PR can never be counted as
-reviewed (#622).
+a review is read as the author's own and does not count; a review from a
+different account does (#622).
 
 Four more points decide what the caller gets (#590):
 

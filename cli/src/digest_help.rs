@@ -97,6 +97,13 @@ pub fn collect(
         let notes: Vec<Note> =
             notes.ok_or_else(|| CoorError::Io("a GitHub read thread stopped".into()))??;
         notes_out.extend(vendor::own_account_note(&pr, &notes));
+        notes_out.extend(vendor::caller_record_note(
+            &pr,
+            &notes,
+            &collaborators,
+            caller,
+            rules,
+        ));
         let wrote = has_writer_record(&notes, &collaborators, caller);
         let is_safety =
             floor_path_hit(&pr, rules) || matches!(diff, DiffCheck::Hit | DiffCheck::Failed);
