@@ -7,6 +7,7 @@ use crate::digest_github::collect;
 use crate::digest_help;
 use crate::digest_mine;
 use crate::digest_render::{self, POST_MARKER};
+use crate::digest_riders::Authors;
 use crate::digest_rules::{self, DigestRules, RulesSource, REPO_RULES_PATH};
 use crate::error::{one_line, CoorError};
 use crate::issue_source::{run_program, ENV_GH};
@@ -149,8 +150,13 @@ pub fn run_env(
     }
     let (rules, source) = load_rules(&parsed, gh)?;
     if parsed.riders {
-        let (author, label) = (parsed.author.as_deref(), source.label());
-        return crate::digest_riders::run_with(&parsed.repo, author, &rules, &label, gh, now);
+        let authors = match parsed.author.as_deref() {
+            _ if parsed.all_authors => Authors::All,
+            Some(login) => Authors::Login(login),
+            None => Authors::Caller,
+        };
+        let label = source.label();
+        return crate::digest_riders::run_with(&parsed.repo, authors, &rules, &label, gh, now);
     }
     let (entries, with_word, mut notes) = collect(&parsed.repo, &rules, gh)?;
     if source != RulesSource::BuiltIn && parsed.repo.eq_ignore_ascii_case(DEFAULT_REPO) {

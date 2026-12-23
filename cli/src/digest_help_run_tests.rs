@@ -143,7 +143,7 @@ fn runs_end_to_end_with_fake_gh_and_jq() {
     };
     let text = run_with(&s(&["--help-wanted", "--agent", "uma-agy"]), &gh, NOW).expect("text");
     assert!(
-        text.contains("2 open PRs of other authors need help: 1 audit, 1 review, 0 takeover"),
+        text.contains("2 open PRs of other agents need help: 1 audit, 1 review, 0 takeover"),
         "{text}"
     );
     assert!(text.contains("audit    #32 P2 qsmits"), "{text}");

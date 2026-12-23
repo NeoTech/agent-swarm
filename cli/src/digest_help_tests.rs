@@ -166,6 +166,7 @@ fn classifies_review_audit_and_takeover_and_enforces_skip_and_idle_rules() {
         kinds: vec![],
         idle_min_hours: Some(2),
         idle_max_hours: Some(6),
+        ..WantedFilter::default()
     };
     let takeover = evaluate_candidate(
         conflicting.clone(),
