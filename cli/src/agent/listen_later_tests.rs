@@ -118,14 +118,18 @@ fn a_freeze_after_a_full_list_is_kept_and_stops_the_loop() {
         };
         h.agent.keep_later(text);
     }
-    tx.send(line_seq(LATER_MAX as u64 + 2, ME, "FREEZE")).unwrap();
+    tx.send(line_seq(LATER_MAX as u64 + 2, ME, "FREEZE"))
+        .unwrap();
     h.agent.pump();
     set_mode(&dir, 0o700);
     assert_eq!(h.agent.kept.later.len(), LATER_MAX + 1);
 
     h.agent.pump();
     assert!(!h.agent.kept.stuck);
-    assert!(h.agent.pause_reason().is_some(), "the FREEZE must stop the loop");
+    assert!(
+        h.agent.pause_reason().is_some(),
+        "the FREEZE must stop the loop"
+    );
 }
 
 /// The ruling at f0fbc47c of PR #580, item 3: the holds write of an
@@ -153,5 +157,8 @@ fn an_unfreeze_in_the_list_whose_holds_write_fails_is_on_the_disk_after_the_retr
     assert!(!h.agent.kept.stuck);
     assert!(Holds::read(&file).unwrap().list.is_empty());
     let (again, _tx) = open(&h.root);
-    assert!(again.pause_reason().is_none(), "a restart brings the FREEZE back");
+    assert!(
+        again.pause_reason().is_none(),
+        "a restart brings the FREEZE back"
+    );
 }
