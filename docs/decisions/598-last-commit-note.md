@@ -10,6 +10,9 @@ Issue: NeoTech/agent-swarm#598.
 - With `--json`, `--jq` and `--take`, the notes go to stderr. Before, these
   forms dropped each note, so an agent that uses them did not see the hidden
   takeover. `docs/agent-reference.md` says that diagnostics go to stderr.
+- A failed write to stderr is ignored. With a closed stderr, `eprintln!`
+  panicked, and the run gave no answer (review of PR 611). The line about a
+  lease that was not released uses the same write.
 - The read of the times moved from `digest_help.rs` to `digest_github.rs`
   (`read_last_commits`), because `digest_help.rs` was at the 400-line limit.
 

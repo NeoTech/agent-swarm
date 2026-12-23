@@ -20,7 +20,9 @@ use crate::digest_help_eval::{
 use crate::digest_help_order::front;
 use crate::digest_help_outside::{self as outside, read_notes_checked};
 use crate::digest_help_recheck::{recheck, release_own, Recheck};
-use crate::digest_help_render::{merge_lease_json, render_text, to_json};
+use crate::digest_help_render::{
+    merge_lease_json, notes_to_stderr, render_text, to_json, to_stderr,
+};
 use crate::digest_riders_red::read_red_main;
 use crate::digest_rules::DigestRules;
 use crate::error::{one_line, CoorError};
@@ -250,13 +252,6 @@ pub fn run(
     ))
 }
 
-/// The notes of a run whose stdout is JSON (#598).
-fn notes_to_stderr(notes: &[String]) {
-    for note in notes {
-        eprintln!("coor digest: note: {}", one_line(note));
-    }
-}
-
 fn run_take(
     parsed: &DigestArgs,
     filter: &WantedFilter,
@@ -366,7 +361,7 @@ pub(crate) fn take_first(
             }
             Err(err) => {
                 if let Err(release) = release_own(broker, &key, &answer) {
-                    eprintln!("coor digest: the lease {key} was not released: {release}");
+                    to_stderr(&format!("the lease {key} was not released: {release}"));
                 }
                 return Err(err);
             }
