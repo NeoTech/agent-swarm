@@ -2,7 +2,8 @@
 
 use serde_json::Value;
 
-use crate::digest_help::{BrokerClaims, LeaseBroker};
+use crate::digest_help::LeaseBroker;
+use crate::digest_help_claims::BrokerClaims;
 use crate::digest_help_eval::WantedEntry;
 use crate::error::CoorError;
 

@@ -238,10 +238,14 @@ again before a merge.
 ```text
 coor digest --riders                        # the PRs of the gh login
 coor digest --riders --author <login>       # the PRs of this login
+coor digest --riders --all-authors          # the open PRs of each author
 coor digest --riders --repo owner/repo --rules digest.toml
 ```
 
 `--riders` with `--mine`, `--post` or `--home` is a usage error.
+`--all-authors` (#590) reads the open PRs of each author in one run, outside
+PRs too, with the same conditions. The set key is then the key of all riders.
+It needs `--riders`, and it takes no `--author`.
 
 ```text
 coor digest --riders of NeoTech/Camcraft for <login> at 2026-12-20T18:00:00Z (rules: built-in Camcraft profile; read-only)
@@ -417,27 +421,31 @@ without that table cannot answer `--riders`: the command stops with an
 error. The command gives no `note:` line for a `[riders]` value that is
 weaker than the built-in value.
 
-## `--help-wanted`: PRs of other authors needing help
+## `--help-wanted`: PRs of other agents needing help
 
-An agent asks which open, non-draft PRs of other authors need help
-(NeoTech/agent-swarm#529):
+An agent asks which open, non-draft PRs of other agents need help
+(NeoTech/agent-swarm#529). With an agent id, a PR of a different agent of the
+same account is listed too:
 
 ```text
 coor digest --help-wanted --agent uma-agy
 coor digest --help-wanted --kind takeover --idle-min 1 --idle-max 48 --json
 coor digest --help-wanted --take
+coor digest --help-wanted --take --capacity review-only --skip 51,52
+coor digest --help-wanted --refuse 51 --reason "I wrote a commit of it"
 ```
 
 Each eligible PR is sorted by its front class, then priority, then help
 kind (`audit`, `review`, `takeover`), then age. The front classes are, in
 this order (#588): the fix of a red main (the body or a comment of an open
-issue with the `red_main_title` of the rules names the PR; a `Fixes #N` line in the PR
-is not enough), then the release list (the PR, or an open issue that it
-links, has a label of `release_labels`; who set the label is not read). The
-linked number must be an issue, not a PR: `gh issue view` also answers for
-a PR, and a linked open PR with the label does not count (#600). A
-closed issue with the label does not count, and an issue whose state was
-not read does not count. The
+issue with the `red_main_title` of the rules calls the PR the fix, such as
+`the fix is #12` or `#12 fixes it`; a text that only names the PR is not
+enough (#590), and a `Fixes #N` line in the PR is not enough), then the
+release list (the PR, or an open issue that it links, has a label of
+`release_labels`; who set the label is not read). The linked number must be
+an issue, not a PR: `gh issue view` also answers for a PR, and a linked open
+PR with the label does not count (#600). A closed issue with the label does
+not count, and an issue whose state was not read does not count. The
 reason of such an entry starts with `fix of a red main;` or `release list;`.
 The reason of a `review` entry names the newest old head with a clean review
 (`clean review at old head <sha>: classify the later commits first`): the
@@ -508,6 +516,41 @@ that repository.
   `audit` entry (`counted review by <agent> without audit`).
 
 `coor digest --riders` does not read these two settings.
+
+Four more points decide what the caller gets (#590):
+
+- **A writer of the PR.** An agent that wrote a commit of a PR is not
+  independent, so it gets no `review` entry and no `audit` entry of that PR.
+  Two sources are read: a comment of a collaborator on the PR with
+  `<!-- ownership: writer -->` or `<!-- ownership: takeover -->` whose
+  `Owner:` or `Agent:` line names the caller (also a released record), and an
+  `Agent: <id>` line in a commit message of the PR. A `takeover` entry stays:
+  a writer can continue its work. The commit messages need one read for each
+  `review` and `audit` entry, and only when the agent id of the caller is
+  known. When that read fails, the entry is not listed, and a `note:` line
+  names the PR. A commit with no `Agent:` line, a commit after the first 250
+  of a PR (GitHub lists no more), and a writer record that is only on the
+  issue, are not seen: refuse such a PR with `--refuse`.
+- **`--skip <PR[,PR]>`** leaves these PRs out of the list and of `--take`.
+- **`--capacity <level>`** is what the host of the caller can take. `none`
+  lists nothing. `review-only` (no local build) lists only the kind `review`:
+  an audit runs a test of the review again, and a takeover runs a gate.
+  `one-build` and `full` list each kind, as without the option. coor does not
+  read the level from the channel: give the level that you declared. `--take`
+  with a level that permits none of the asked kinds has exit code 5.
+- **`--refuse <PR> --reason <text>`** gives a taken PR back. It releases the
+  `file:pr/<PR>` lease of the caller (by its `lease_id`) with the reason.
+  The broker writes the one channel line of the release, with the reason:
+  `uma-agy released file:pr/51 (<reason>)`. coor sends no second line.
+  The caller is the agent of the broker token. When it holds no such lease,
+  nothing is released, and the exit code is 4. When a different run
+  released the lease after this run read it, the exit code is 4 too. A
+  broker older than 0.1.19 cannot release by `lease_id`: `--refuse` then
+  releases nothing (a release by key could end a newer lease of the key).
+  When the first try fails and a retry finds no lease, coor reads the log:
+  only the release line of that `lease_id` with the reason makes it a done
+  refusal. The
+  next `--take` can give the same PR again: add the PR to `--skip`.
 
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
@@ -635,4 +678,5 @@ accepts can fail here:
 - The `PROCESS_VERSION` PR of a batch (no review, no quick gate) is not a
   rider here.
 
-The command makes about 6 GitHub calls for each open PR of the author.
+The command makes about 6 GitHub calls for each open PR of the author. With
+`--all-authors` that is about 6 calls for each open PR of the repository.

@@ -23,9 +23,7 @@ pub(crate) const START_WITHIN_S: u64 = 600;
 const ATTEMPTS: u32 = 3;
 const RETRY_WAIT: Duration = Duration::from_millis(500);
 
-pub(crate) fn with_retries(
-    call: impl Fn() -> Result<Value, CoorError>,
-) -> Result<Value, CoorError> {
+pub(crate) fn with_retries<T>(call: impl Fn() -> Result<T, CoorError>) -> Result<T, CoorError> {
     let mut wait = RETRY_WAIT;
     let mut attempt = 1;
     loop {

@@ -60,15 +60,16 @@ pub fn render(header: &str, results: &[(Pr, Vec<Fail>)], notes: &[String]) -> St
     out
 }
 
-/// The open PRs of the author, in the order of the PR number, each with
-/// its state and its base. The whole file list of each PR is read later
-/// (crate::digest_riders_github, `read_files`).
-fn list(repo: &str, author: &str, gh: Gh<'_>) -> Result<Vec<Listed>, CoorError> {
+/// The open PRs of the author (`None`: of each author, #590), in the order
+/// of the PR number, each with its state and its base. The whole file list
+/// of each PR is read later (crate::digest_riders_github, `read_files`).
+fn list(repo: &str, author: Option<&str>, gh: Gh<'_>) -> Result<Vec<Listed>, CoorError> {
     let limit = LIST_LIMIT.to_string();
-    let call = words(&[
-        "pr", "list", "--repo", repo, "--state", "open", "--author", author, "--limit", &limit,
-        "--json", PR_FIELDS,
-    ]);
+    let mut call = words(&["pr", "list", "--repo", repo, "--state", "open"]);
+    if let Some(author) = author {
+        call.extend(words(&["--author", author]));
+    }
+    call.extend(words(&["--limit", &limit, "--json", PR_FIELDS]));
     let answer = gh(&call)?;
     let raw: Vec<Value> = serde_json::from_str(&answer).map_err(|_| bad("no PR list"))?;
     let meta: HashMap<u64, [String; 3]> = raw
@@ -153,11 +154,22 @@ fn p1_read(
             .any(|n| !unread.contains(n) && labels.get(n).is_some_and(|names| is_p1(names)))
 }
 
-/// Run `coor digest --riders` for this repository and author (`None`: the
-/// login of the GitHub CLI). It writes nothing.
+/// Whose PRs `--riders` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Authors<'a> {
+    /// The login of the GitHub CLI.
+    Caller,
+    /// `--author <login>`.
+    Login(&'a str),
+    /// `--all-authors` (#590).
+    All,
+}
+
+/// Run `coor digest --riders` for this repository and these authors. It
+/// writes nothing.
 pub fn run_with(
     repo: &str,
-    author: Option<&str>,
+    authors: Authors<'_>,
     rules: &DigestRules,
     rules_label: &str,
     gh: Gh<'_>,
@@ -166,16 +178,18 @@ pub fn run_with(
     let riders = rules.riders.as_ref().ok_or_else(|| {
         CoorError::Config("the digest rules have no [riders] table; --riders needs it".into())
     })?;
-    let author = match author {
-        Some(login) => login.to_string(),
-        None => gh(&words(&["api", "user", "--jq", ".login"]))?
-            .trim()
-            .to_string(),
+    let author = match authors {
+        Authors::All => None,
+        Authors::Login(login) => Some(login.to_string()),
+        Authors::Caller => {
+            let login = gh(&words(&["api", "user", "--jq", ".login"]))?;
+            Some(login.trim().to_string())
+        }
     };
-    if !is_login(&author) {
+    if author.as_deref().is_some_and(|login| !is_login(login)) {
         return Err(bad("no valid login for this account"));
     }
-    let listed = list(repo, &author, gh)?;
+    let listed = list(repo, author.as_deref(), gh)?;
     let mut notes = Vec::new();
     if listed.len() >= LIST_LIMIT {
         notes.push(format!(
@@ -205,7 +219,7 @@ pub fn run_with(
     let again = if listed.is_empty() {
         Vec::new()
     } else {
-        list(repo, &author, gh)?
+        list(repo, author.as_deref(), gh)?
     };
     let mut results = Vec::new();
     for (item, facts) in listed.iter().zip(read) {
@@ -221,7 +235,7 @@ pub fn run_with(
     }
     let header = format!(
         "coor digest --riders of {repo} for {} at {} (rules: {rules_label}; read-only)",
-        one_line(&author),
+        author.as_deref().map_or("all authors".into(), one_line),
         format_time(now)
     );
     Ok(render(&header, &results, &notes))

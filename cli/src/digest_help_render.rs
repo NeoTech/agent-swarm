@@ -95,7 +95,7 @@ pub fn render_text(
         .filter(|e| e.kind == HelpKind::Takeover)
         .count();
     let mut out = format!(
-        "coor digest --help-wanted of {repo} at {} (rules: {rules}; read-only)\n{} open PRs of other authors need help: {audits} audit, {reviews} review, {takeovers} takeover.\n",
+        "coor digest --help-wanted of {repo} at {} (rules: {rules}; read-only)\n{} open PRs of other agents need help: {audits} audit, {reviews} review, {takeovers} takeover.\n",
         format_time(now),
         entries.len(),
     );

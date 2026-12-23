@@ -161,6 +161,115 @@ mod unix {
         assert_eq!(table["file:pr/51"]["lease_id"], "new-lease-000001");
     }
 
+    /// NeoTech/agent-swarm#590: a refusal releases the own lease with the
+    /// reason. The broker writes the one line of the release; coor sends no
+    /// second line. The lease of a different agent stays, also with an admin
+    /// token, and nothing is written.
+    #[test]
+    fn a_refusal_releases_the_own_lease_with_the_reason() {
+        let broker = Broker::start();
+        let own = broker.agent_home("uma-agy");
+        let other = broker.agent_home("m3-grok");
+        let lease = json!({"key": "file:pr/51", "kind": "file", "holder": "uma-agy",
+            "lease_id": "own-lease-0000001", "pr": 51});
+        let leases = &broker.state.leases;
+        leases.log_releases.store(true, Ordering::SeqCst);
+        let put = || {
+            leases
+                .table
+                .lock()
+                .unwrap()
+                .insert("file:pr/51".into(), lease.clone());
+        };
+        put();
+        let refuse = |home: &Path| {
+            let args = [
+                "digest",
+                "--help-wanted",
+                "--refuse",
+                "51",
+                "--reason",
+                "I wrote a commit of it",
+            ];
+            finish(coor_command(home, &args).spawn().unwrap())
+        };
+        let bodies = || -> Vec<String> {
+            let log = broker.state.log.lock().unwrap();
+            log.iter()
+                .filter_map(|m| m["body"].as_str().map(str::to_string))
+                .collect()
+        };
+        let line = "uma-agy released file:pr/51 (I wrote a commit of it)";
+
+        *broker.state.identity_role.lock().unwrap() = Some("admin");
+        let foreign = refuse(&other);
+        assert_eq!(
+            foreign.code,
+            Some(4),
+            "{}{}",
+            foreign.stdout,
+            foreign.stderr
+        );
+        assert!(leases.table.lock().unwrap().contains_key("file:pr/51"));
+        assert_eq!(bodies(), Vec::<String>::new());
+        *broker.state.identity_role.lock().unwrap() = None;
+
+        // The answer of the release is lost: the retry finds no lease.
+        let lost = broker.state.clone();
+        *leases.on_release.lock().unwrap() = Some(Box::new(move |_| {
+            lost.leases.drop_answers.store(1, Ordering::SeqCst);
+        }));
+        let done = refuse(&own);
+        assert_eq!(done.code, Some(0), "{}{}", done.stdout, done.stderr);
+        let answer: Value = serde_json::from_str(done.stdout.trim()).unwrap();
+        assert_eq!(answer["op"], "refuse");
+        assert_eq!(answer["pr"], 51);
+        assert!(leases.table.lock().unwrap().is_empty());
+        assert_eq!(bodies(), [line]);
+
+        let again = refuse(&own);
+        assert_eq!(again.code, Some(4), "{}{}", again.stdout, again.stderr);
+        assert_eq!(bodies().len(), 1);
+
+        // A second run releases the lease after this run read it: this run
+        // did not release it, so it fails and writes nothing.
+        put();
+        *leases.before_release.lock().unwrap() = Some(Box::new(|table| {
+            table.remove("file:pr/51");
+        }));
+        let late = refuse(&own);
+        assert_eq!(late.code, Some(4), "{}{}", late.stdout, late.stderr);
+        assert!(late.stderr.contains("nothing to refuse"), "{}", late.stderr);
+        assert_eq!(bodies().len(), 1);
+
+        // Review of PR 615 at 34fa5eff: the first try gets 503 and does
+        // nothing, a different run releases the lease, and the retry gets
+        // 404. No line has the reason, so the refusal did not happen.
+        put();
+        leases.fail_releases.store(1, Ordering::SeqCst);
+        *leases.before_release.lock().unwrap() = Some(Box::new(|table| {
+            table.remove("file:pr/51");
+        }));
+        let unsaid = refuse(&own);
+        assert_eq!(unsaid.code, Some(4), "{}{}", unsaid.stdout, unsaid.stderr);
+        assert_eq!(bodies().len(), 1);
+
+        // An older broker knows no lease_id: the refusal releases nothing,
+        // and it does not fall back to a release by key.
+        put();
+        leases.no_lease_id.store(true, Ordering::SeqCst);
+        let deletes = || {
+            let calls = leases.calls.lock().unwrap();
+            calls.iter().filter(|c| c.starts_with("DELETE")).count()
+        };
+        let sent = deletes();
+        let old = refuse(&own);
+        assert_ne!(old.code, Some(0), "{}{}", old.stdout, old.stderr);
+        assert!(old.stderr.contains("update the broker"), "{}", old.stderr);
+        assert!(leases.table.lock().unwrap().contains_key("file:pr/51"));
+        assert_eq!(deletes(), sent + 1);
+    }
+
     /// Review of PR 611: the note of a failed commit read went to a stderr
     /// that nobody reads. The run stopped with exit code 101 and no answer.
     #[test]

@@ -75,6 +75,26 @@
   of the same agent after the failed audit counts; the PR is then listed for
   an audit (#604). An audit that says `changes no label` or `changes nothing`
   is no failed audit (#603).
+- `coor digest --help-wanted` and `--riders`: gaps of the self-service of
+  reviews (#590).
+  - `--help-wanted --refuse <PR> --reason <text>` releases the own
+    `file:pr/<PR>` lease with the reason. The release line of the broker
+    has the reason; coor sends no second line. It releases only by the
+    `lease_id` of the lease: with a broker older than 0.1.19 it releases
+    nothing. After a failed first try, it reports the release only when the
+    log has the release line of that lease with the reason.
+    `--skip <PR[,PR]>` leaves PRs out of the list and of `--take`.
+  - `--capacity review-only` lists only reviews, for a host that cannot
+    build. `--capacity none` lists nothing.
+  - `--riders --all-authors` reads the open PRs of each author in one run.
+  - Changed: an agent with a writer record on a PR, or with its `Agent:` line
+    in a commit message of the PR, does not get that PR for a review or an
+    audit.
+  - Changed: a PR comes first as the fix of a red main only when a comment
+    calls it the fix. A comment that only names the PR is not enough, and
+    in `the fix for #30 is #31`, #31 is the fix. In `#31 fixes the
+    regression introduced by #30`, only #31 is the fix.
+    `--riders` still holds each named PR.
 - Fix: rare cases of `coor repo prune` and `coor repo restore` (#578).
   - `restore` refuses a last log line that no cut write can leave: a value
     that does not start as a text, or a cut character in the tip.

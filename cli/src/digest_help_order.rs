@@ -3,14 +3,14 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::digest_eval::{has_label, Pr};
-use crate::digest_riders_red::names_fix;
+use crate::digest_help_fix::is_called_fix;
 use crate::digest_rules::DigestRules;
 
 /// What puts a PR in front of the priority order. The order of the
 /// variants is the order of the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum Front {
-    /// A comment of an open red-main issue names the PR as its fix.
+    /// A comment of an open red-main issue calls the PR its fix.
     RedMainFix,
     /// The PR, or an open issue that it links, has a release list label.
     ReleaseList,
@@ -30,8 +30,8 @@ impl Front {
 }
 
 /// The front class of a PR. `red` has the open red-main issues, each with
-/// the text of its comments. Only a comment that names the PR makes it the
-/// fix: a `Fixes #N` line in the PR body does not (Camcraft, "Red main
+/// the text of its comments. Only a comment that calls the PR the fix makes
+/// it the fix (crate::digest_help_fix, #590): a `Fixes #N` line in the PR body does not (Camcraft, "Red main
 /// hold"). `issue_labels` has the labels of each issue that was read, open
 /// or closed; `open` has the numbers of the open ones. Only an open issue
 /// puts its PR on the release list.
@@ -42,7 +42,7 @@ pub fn front(
     open: &HashSet<u64>,
     red: &[(u64, String)],
 ) -> Front {
-    if red.iter().any(|(_, text)| names_fix(text, pr.number)) {
+    if red.iter().any(|(_, text)| is_called_fix(text, pr.number)) {
         return Front::RedMainFix;
     }
     let on_list = rules.release_labels.iter().any(|label| {
