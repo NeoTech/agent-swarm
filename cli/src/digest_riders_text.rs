@@ -1,7 +1,7 @@
 //! The text readers of `coor digest --riders` (NeoTech/agent-swarm#535): the quick gate record and the `pr-test.yml` run of NeoTech/Camcraft docs/process/review.md ("A review runs each test one time"), the audit marker ("Audit marker"), the "stacked on #M" line of docs/process/issues.md and the set key of the riders (SHA-256, FIPS 180-4).
 
 use crate::digest_eval::{findings, is_sha};
-use crate::digest_fence::{after_list_marks, after_marks, first_sentence, indented_code, unfenced};
+use crate::digest_fence::{after_list_marks, after_marks, blocks, first_sentence, indented_code};
 use crate::digest_rules::RiderRules;
 
 /// One workflow run that a PR names, as GitHub gives it ("Get a workflow
@@ -103,11 +103,12 @@ pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
     (found, unread)
 }
 
-/// The lines of a text that are not in a fenced code block and not in a `>`
-/// quote, also a quote in a list item (`- > text`): a quoted record is not
-/// a record.
+/// The lines of a text that are not in a fenced code block ([`blocks`]: each
+/// line of a text whose blocks are not clear) and not in a `>` quote, also
+/// a quote in a list item (`- > text`): a quoted record is not a record.
 fn own_lines(text: &str) -> Vec<&str> {
     marked_lines(text)
+        .1
         .into_iter()
         .map(|(line, _)| line)
         .collect()
@@ -115,13 +116,17 @@ fn own_lines(text: &str) -> Vec<&str> {
 
 /// [`own_lines`], each trimmed and with a flag that is true when the line
 /// can be an indented code block ([`indented_code`], also in a list item).
-/// In doubt, such a line is an example.
-fn marked_lines(text: &str) -> Vec<(&str, bool)> {
-    unfenced(text)
+/// In doubt, such a line is an example. The first value is true for a text
+/// whose blocks are clear.
+fn marked_lines(text: &str) -> (bool, Vec<(&str, bool)>) {
+    let read = blocks(text);
+    let lines = read
+        .lines
         .into_iter()
         .map(|raw| (raw.trim(), indented_code(raw)))
         .filter(|(line, _)| !after_list_marks(line).0.starts_with('>'))
-        .collect()
+        .collect();
+    (read.sure, lines)
 }
 
 fn tokens(line: &str) -> Vec<String> {
@@ -277,7 +282,11 @@ pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
     if !is_sha(head) {
         return false;
     }
-    let marked = marked_lines(text);
+    // A text whose blocks are not clear is no green record (#616).
+    let (sure, marked) = marked_lines(text);
+    if !sure {
+        return false;
+    }
     let lines: Vec<&str> = marked.iter().map(|(line, _)| *line).collect();
     let names_head = |line: &str| tokens(line).iter().any(|word| word == head);
     // The head of a quote or of a code block (fenced or indented) is not the

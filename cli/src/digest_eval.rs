@@ -357,3 +357,7 @@ mod review_tests;
 #[cfg(test)]
 #[path = "digest_verdict_tests.rs"]
 mod verdict_tests;
+
+#[cfg(test)]
+#[path = "digest_blocks_tests.rs"]
+mod blocks_tests;

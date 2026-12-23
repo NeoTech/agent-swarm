@@ -128,10 +128,27 @@ decision ("build and review", "rework the findings first", "merge after the
 rework") keeps the PR listed, with the decision shown. When the line names
 an older head, the PR is listed with `Maintainer: line is for old head
 <sha>: head moved, a new line is needed` (the newest line names the head).
-A posted digest, a line in a fenced code block (also a fence that opens a
-list item, `- ~~~text`) or a `>` quote, and a line
+A posted digest, a line in a fenced code block or a `>` quote, and a line
 that still holds `<decision>` or `<his words>` are never read as his word.
+A merge line that can be an example is not read either: a line indented
+by 4 columns or more, and each line of a text whose blocks are not clear
+(see "Unclear blocks"). A line with a different decision in such a place
+still holds the PR.
 Drafts are not listed.
+
+### Unclear blocks
+
+The readers of `coor digest` and `--riders` read only one block form: a
+fence (```` ``` ```` or `~~~`) at the left edge, with an end fence at the
+left edge. A text is unclear when it has a fence in a list item, in a
+quote or after an indent, an end fence with an indent, a fence with no
+end, a tab in the indent or the marks of a line (outside a block), or an
+HTML comment over more than one line. The CommonMark rules for these
+forms are long, and a small error can hide a fail or show an example as a
+word (#616). An unclear text gives no clean findings (`findings unreadable
+(unclear Markdown blocks)`), no merge word and no green quick gate record.
+Its holds, blockers and fail verdicts are read from each line, also from
+the lines in a block.
 
 ## The rules
 
@@ -363,7 +380,9 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   A quoted line and a line in a code block are not read. A result line
   indented by 4 columns or more (a tab is 4) can be an indented code block:
   it is an example, not a record. A red word on such a line of the same
-  record still fails the record. An outside PR has
+  record still fails the record. A text whose blocks are not clear (see
+  "Unclear blocks") is no record, and an audit in such a text is not a
+  pass. An outside PR has
   no record that counts. The record of a quick gate takeover (the gate of a
   different agent) is not read: after a takeover, use form 1, or the PR is
   not a rider here.
