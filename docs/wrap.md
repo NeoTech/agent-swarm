@@ -345,12 +345,21 @@ quiet_limit = 0      # the longest wait of a nudge for a quiet tool, or false
 check: each direct message goes to the tool at once, in the order of its
 `seq`, and a review-only line of the start stays valid for the whole session.
 
+A `GO` or a typed `go` or `resume` ends the retry time of a `WAIT` (#579):
+the next check runs at once and decides. A stop order (`HOLD`, `STOP`,
+`FREEZE`, a typed `pause`) does not wait for the check. A direct message that
+starts with a stop word goes to the tool with all its text, so send a new
+task in its own message, not after the stop word. The checks use the broker,
+the channel and the agent id of the start, also when `config.toml` changes.
+
 While the session folder of `codex` has no session file or does not exist, the
 usage is not known yet. This holds neither the start nor a task: the usage
 check counts as `full`, and the log gets a line for each such check. Each
 other check still applies. From the first session file on, the normal rule
 applies. A session file that coor cannot read, one with no usage, and old data
-give `WAIT usage unknown`. If you set `unknown_action = "review-only"`, the
+give `WAIT usage unknown`. Session files with no usage line are tried again
+after at most 60 s; if they stay so, run `codex` one time by hand. A `path` in
+`[preflight.usage.codex]` must exist: else it gives the `WAIT`. If you set `unknown_action = "review-only"`, the
 level is review-only also with no session file.
 
 `direct_from` takes agent ids and web console senders

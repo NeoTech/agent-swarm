@@ -1,7 +1,8 @@
 # 541: run `coor preflight` in `coor wrap`
 
 Status: taken by an agent for issue #541. The maintainer can change any
-item.
+item. [579-wrap-preflight-cases.md](579-wrap-preflight-cases.md) changes some
+details.
 
 ## Problem
 
@@ -120,8 +121,8 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
      If Codex writes such a file at its start, the first task of coor also
      waits until the user starts a turn. This was not tested with a real
      Codex.
-     `coor agent run` has the same dead end with a new Codex folder: it
-     starts no session while `coor preflight` gives this `WAIT`.
+     `coor agent run` had the same dead end with a new Codex folder. #579
+     removed it.
 
 ## Dropped
 

@@ -29,6 +29,22 @@
   not start on a numbered menu or a dialog text above a stale input field,
   also in the `ask` session. The check before an Enter reads one capture of
   the screen.
+- Fix: the preflight gate of `coor wrap` (#579).
+  - A `GO` or a `resume` ends the retry time of a `WAIT`: the next check
+    decides at once. Before, an agent could wait up to 10 minutes more.
+  - A start from the shell of a different tool (for example codex from a
+    Claude Code shell) does not wait with `tool mismatch` any more.
+  - A check in flight counts after the change to typed delivery, and the 60 s
+    of a `READY` start when its check ends.
+  - Nudges next to each other need one check in the channel delivery.
+  - A text `HOLD`, `STOP` or `FREEZE` to a group does not wait for the gate.
+  - A level line that gets a late Enter is not typed a second time.
+  - The checks keep the broker, the channel and the agent id of the start.
+  - A broker with no preflight route gives a warning in the log and on stderr.
+- Fix: `coor preflight` with codex (#579). Session files with no usage line
+  give a retry of at most 60 s. Under `coor wrap`, a broken link above the
+  session folder, or a `path` that does not exist, is no first run.
+- `coor agent run` starts the first session of a new Codex folder (#579).
 
 ## 0.1.20 (2026-12-22)
 

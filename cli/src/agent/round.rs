@@ -7,6 +7,7 @@ use serde_json::json;
 
 use crate::error::CoorError;
 use crate::preflight::{self, Outcome};
+use crate::preflight_first_run;
 use crate::preflight_tool::Tool;
 use crate::status;
 use crate::tool_session::{self, Input};
@@ -89,6 +90,9 @@ impl Loop<'_> {
         command
             .args(["preflight", "--tool", self.tool.name(), "--home"])
             .arg(self.layout.coor_home())
+            // The first session of a new codex folder makes its first
+            // session file (#579), as under `coor wrap` (#541).
+            .arg(format!("--{}", preflight_first_run::OPTION))
             .stdin(Stdio::null());
         if let (Tool::Agy, Some(model)) = (self.tool, self.value(keys::MODEL)) {
             command.args(["--model", &model]);
@@ -153,7 +157,15 @@ impl Loop<'_> {
             }
         };
         match outcome {
-            Outcome::Ready(level) => Ok(level.word().to_string()),
+            Outcome::Ready(level) => {
+                if preflight_first_run::is_marked(&text) {
+                    self.log.line(&format!(
+                        "preflight: the usage of {} is not known yet: it has no session file",
+                        self.tool.name()
+                    ));
+                }
+                Ok(level.word().to_string())
+            }
             Outcome::Wait { reason, retry } => {
                 let wait = retry.unwrap_or(retry_default).clamp(10, 3600);
                 self.log

@@ -14,6 +14,7 @@ mod options;
 pub mod pace;
 pub mod paste;
 pub mod preflight;
+mod preflight_inflight;
 mod preflight_run;
 pub mod pty;
 mod pty_keys;
@@ -115,8 +116,16 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         tasks: config.nudge,
         can_tell: profile.is_some(),
     };
+    // Each check asks the channel of this session, also after a change of
+    // config.toml (#579).
+    let session = Overrides {
+        home: None,
+        worker_url: Some(settings.endpoint.base_url()?),
+        channel: Some(settings.channel.as_str().to_string()),
+        agent_id: Some(agent_id.clone()),
+    };
     let (channel_gate, pty_gate, review_only) =
-        preflight::prepare(checks, &tool, &home, &args.overrides, &log);
+        preflight::prepare(checks, &tool, &home, &session, &log);
     let timings = Timings {
         quiet_limit: config.quiet_limit,
         ..Timings::default()

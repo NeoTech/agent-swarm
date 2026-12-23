@@ -106,7 +106,7 @@ pub fn record(
             ..base(Kind::Direct, classify::direct_body(line))
         }),
         Action::Direct { .. } | Action::Nudge => nudge.map(|text| base(Kind::Nudge, text)),
-        Action::Stop(order) => record(order, envelope, now, nudge),
+        Action::Stop(order) | Action::Go(order) => record(order, envelope, now, nudge),
         Action::Nothing => None,
     }
 }
@@ -154,18 +154,28 @@ impl Router {
             }
             Feed::Ended(why) => return self.ended(why),
         };
-        if action == Action::Nothing {
+        if self.state == State::Typed && action != Action::Nothing {
+            let _ = self.out.send(Feed::Action(action));
             return;
         }
-        if self.state == State::Typed {
-            let _ = self.out.send(Feed::Action(action));
+        // A `GO` or a `resume` ends the retry time of a `WAIT` (#579).
+        let action = match action {
+            Action::Go(order) => {
+                if let Some(gate) = self.gate.as_mut() {
+                    gate.check_again();
+                }
+                *order
+            }
+            other => other,
+        };
+        if action == Action::Nothing {
             return;
         }
         // A stop order is not a task: it does not wait for the gate (#541).
         if matches!(action, Action::Stop(_)) {
             self.order_before_stop();
         } else if self.gate.is_some() {
-            self.pending_tasks.push_back((action, envelope));
+            self.hold_task(action, envelope);
             return;
         }
         let nudge = self.options.nudge.as_deref();
@@ -243,6 +253,10 @@ impl Router {
         (self.note)(&format!(
             "coor wrap: {why}: typed delivery from now on; {count} waiting line(s) go to it"
         ));
+        // Before the first task: the typed gate must not check too early (#579).
+        if let Some(gate) = self.gate.as_mut() {
+            gate.hand_over();
+        }
         // The end of the monitor goes last: the pseudo-terminal loop reads no
         // line after it.
         let mut ended = None;

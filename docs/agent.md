@@ -464,7 +464,8 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   logs the skipped range (`monitor: skipped the messages A to B unread`);
   direct messages stay in `coor inbox`.
 - **One round.** Read `agent.env` again, run `coor preflight --tool <tool>`
-  (exit 0 or 10: go; 20: wait `retry`), then start ONE headless session in the
+  (exit 0 or 10: go; 20: wait `retry`; a new codex folder with no session file
+  does not wait, #579), then start ONE headless session in the
   clone with a closed stdin. The prompt is the marked section of the coor
   skill (`.claude/skills/coor/SKILL.md` of the clone, else the skill built into
   coor). The new direct messages go to the session as

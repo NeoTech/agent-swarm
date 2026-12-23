@@ -290,7 +290,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
                 no_value(&name, &inline)?;
                 report = false;
             }
-            // Not in the help: only `coor wrap` gives it (docs/protocol.md, section 25).
+            // Not in the help: only `coor wrap` and `coor agent run` give it (docs/protocol.md, section 25).
             preflight_first_run::OPTION => {
                 no_value(&name, &inline)?;
                 first_run = true;

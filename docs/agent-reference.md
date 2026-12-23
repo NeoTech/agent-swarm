@@ -525,7 +525,9 @@ field of the tool. Not in a session of `coor agent run`.
   - `WAIT`: holds the start or task, logs `coor wrap: preflight WAIT ...`,
     and tries again after `retry`. A stop order does not wait: a direct
     `HOLD`, `STOP` or `FREEZE`, or a typed `hold`, `stop`, `freeze` or
-    `pause` to you, your group or `all`. A held direct message that is older
+    `pause` to you, your group or `all`, or a text `HOLD`, `STOP` or
+    `FREEZE` to your group (a nudge). A direct `GO`, or a typed `go` or
+    `resume`, starts the next check at once. A held direct message that is older
     than the stop order then comes as a nudge: read the log in the order of
     `seq`. With `nudge = false`, only the start has this check: each direct
     message comes at once, in the order of `seq`.

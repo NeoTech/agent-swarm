@@ -10,6 +10,7 @@ use crate::message::contains_token;
 use crate::preflight::{self, Outcome};
 use crate::preflight_checks::kill_tree;
 use crate::preflight_first_run;
+use crate::preflight_report::OLD_BROKER;
 use crate::preflight_tool::Tool;
 use crate::settings::Overrides;
 
@@ -62,6 +63,29 @@ pub fn command_args(tool: Tool, home: &Path, overrides: &Overrides) -> Vec<Strin
         args.extend(["--agent-id".into(), agent_id.clone()]);
     }
     args
+}
+
+/// The environment markers of the other tools (#579). `coor wrap` starts
+/// `tool`, so a marker of the shell around it (for example `CLAUDECODE`) says
+/// nothing about the tool and would give `WAIT tool mismatch` with no end.
+pub fn other_markers(tool: Tool, home: &Path) -> Vec<String> {
+    let usage = preflight::load_config(home)
+        .map(|limits| limits.usage)
+        .unwrap_or_default();
+    let own = usage.profile(tool).markers;
+    Tool::ALL
+        .into_iter()
+        .filter(|other| *other != tool)
+        .flat_map(|other| usage.profile(other).markers)
+        .filter(|name| !own.contains(name) && !name.is_empty())
+        .collect()
+}
+
+/// The line of a broker that stores no preflight results: the checks of the
+/// broker (a pause, a hold) are off then, and a `READY` alone hides it (#579).
+pub fn broker_warning(stderr: &Captured) -> Option<String> {
+    let old = stderr.text.lines().any(|line| line == OLD_BROKER);
+    old.then(|| format!("coor wrap: {OLD_BROKER}"))
 }
 
 /// The part of stderr that can go to the log. The token check reads the
@@ -163,6 +187,8 @@ pub struct Checked {
     pub outcome: Outcome,
     /// `READY` with no usage reading: the tool has no session file yet.
     pub no_session_yet: bool,
+    /// A line of a passed check that the user must see.
+    pub warning: Option<String>,
 }
 
 impl From<Outcome> for Checked {
@@ -170,6 +196,7 @@ impl From<Outcome> for Checked {
         Checked {
             outcome,
             no_session_yet: false,
+            warning: None,
         }
     }
 }
@@ -189,6 +216,9 @@ pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&st
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    for name in other_markers(tool, home) {
+        command.env_remove(name);
+    }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let child = match command.spawn() {
@@ -207,6 +237,7 @@ pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&st
             }
             let ready = matches!(outcome, Outcome::Ready(_));
             Checked {
+                warning: ready.then(|| broker_warning(&stderr)).flatten(),
                 no_session_yet: ready && preflight_first_run::is_marked(&stdout.text),
                 outcome,
             }

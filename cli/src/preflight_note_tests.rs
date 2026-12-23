@@ -193,3 +193,27 @@ fn no_endpoint_address_or_reason_leaves_the_host() {
     }
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// Issue #579: a `path` of the user that does not exist can be a wrong one, so
+/// it is no first run. The default folder is one, and an empty `path` folder too.
+#[test]
+fn a_path_that_does_not_exist_is_no_first_run() {
+    let now: Timestamp = "2026-12-06T20:00:00Z".parse().unwrap();
+    let dir = crate::preflight_tests::temp();
+    std::fs::create_dir_all(&dir).unwrap();
+    let home = dir.display().to_string();
+    let env = |key: &str| (key == "CODEX_HOME").then(|| home.clone());
+    let first_run = |config: &str| {
+        let table: UsageTable = toml::from_str(config).unwrap();
+        let given = Some(Given::Flag(Tool::Codex));
+        let (check, _) = tool_usage_note_with(&table, given, None, &env, now, &report);
+        check.unwrap().no_session_yet
+    };
+    let own = dir.join("own");
+    let config = format!("[codex]\npath = '{}'\n", own.display());
+    assert!(first_run(""), "the default folder");
+    assert!(!first_run(&config), "a path that does not exist");
+    std::fs::create_dir(&own).unwrap();
+    assert!(first_run(&config), "an empty folder");
+    std::fs::remove_dir_all(dir).unwrap();
+}
