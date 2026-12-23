@@ -638,8 +638,8 @@ comments, labels, commits, a conflict with the base, completed checks,
 merged and closed PRs. It writes nothing on GitHub (docs/digest.md).
 
 `--help-wanted --refuse <PR> --reason <text>` releases your `file:pr/<PR>`
-lease and sends one line with the reason (exit 4 when you hold no such
-lease). Then give the PR to `--skip`. `--capacity review-only` lists only
+lease with the reason; the release line of the broker has the reason (exit
+4 when you hold no such lease). Then give the PR to `--skip`. `--capacity review-only` lists only
 reviews. A PR that you wrote on is not listed for a review or an audit.
 
 `--help-wanted` lists open, non-draft PRs of other agents needing a first

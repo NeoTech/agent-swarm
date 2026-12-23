@@ -16,6 +16,12 @@ const DENY: [&str; 12] = [
     "without",
     "wrong",
 ];
+/// The words after the number that keep it the subject of a fix: `#30 is
+/// the fix`, `#30 will fix it`. Each other first word makes a different
+/// statement: `#30 blocks the fix #31`.
+const LINK: [&str; 11] = [
+    "is", "was", "will", "would", "should", "can", "could", "must", "may", "does", "also",
+];
 /// How many words after the number can say that it is the fix: `#30 is the
 /// fix`, `#30 will fix it`.
 const AFTER: usize = 3;
@@ -50,9 +56,21 @@ fn clauses(text: &str) -> Vec<&str> {
     out
 }
 
+fn is_fix(word: &str) -> bool {
+    matches!(word, "fix" | "fixes" | "fixed" | "fixing" | "hotfix")
+}
+
 fn says_fix(words: &[&str]) -> bool {
-    let fix = |w: &&str| matches!(*w, "fix" | "fixes" | "fixed" | "fixing" | "hotfix");
-    words.iter().any(fix) && !words.iter().any(|w| DENY.contains(w))
+    words.iter().any(|w| is_fix(w)) && !words.iter().any(|w| DENY.contains(w))
+}
+
+/// True when the words after the number say that it is the fix: the number
+/// is the subject, and a fix word or a word of [`LINK`] comes first.
+fn after_says_fix(words: &[&str]) -> bool {
+    words
+        .first()
+        .is_some_and(|first| is_fix(first) || LINK.contains(first))
+        && says_fix(words)
 }
 
 /// The words before the number, back to the number before it. A list has
@@ -107,7 +125,7 @@ pub(crate) fn is_called_fix(text: &str, number: u64) -> bool {
                 let head = head.get(..word).unwrap_or("");
                 let after = after(tail);
                 let denied = after.iter().any(|w| DENY.contains(w));
-                (says_fix(&before(head)) && !denied) || says_fix(&after)
+                (says_fix(&before(head)) && !denied) || after_says_fix(&after)
             })
         })
     })
@@ -155,11 +173,15 @@ mod tests {
             "Broken by #30, the fix is #31",
             "The fix #29 comes after #30",
             "We reverted the fix #30",
+            // Review of PR 615: the fix after #30 is the one of #31.
+            "#30 blocks the fix #31",
+            "#30 and the fix #31",
             "The fix is #300",
             "",
         ] {
             assert!(!is_called_fix(text, 30), "{text}");
         }
         assert!(is_called_fix("Broken by #30, the fix is #31", 31));
+        assert!(is_called_fix("#30 blocks the fix #31", 31));
     }
 }

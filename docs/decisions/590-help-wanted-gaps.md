@@ -5,10 +5,11 @@ Issue: NeoTech/agent-swarm#590 (six points and one comment).
 ## Chosen
 
 1. **`--refuse` is a mode of `--help-wanted`, next to `--take`.** It releases
-   the lease first and sends the line second. A line with no release would
-   say something that is not true; a release with no line is reported as an
-   error, and the line waits in the outbox. The text is checked before the
-   release, so that a text that `coor send` refuses releases nothing.
+   the lease with the reason as the release reason. The broker writes the
+   release line with the reason (docs/protocol.md, section 7), so coor sends
+   no second line: a second line was a duplicate (review of PR 615). A
+   release that finds no lease on its first try is no refusal of this run
+   (exit 4); only a retry after a lost answer counts the lease as released.
 2. **The caller of `--refuse` is the agent of the token.** An option or a
    setting can name a different agent, and an admin token can release each
    lease. The lease must have this holder, and the release names its
@@ -32,7 +33,9 @@ Issue: NeoTech/agent-swarm#590 (six points and one comment).
    takeover needs a gate.
 8. **The order has its own strict reader of "the fix"**
    (`cli/src/digest_help_fix.rs`). `names_fix` of `--riders` does not change:
-   there, a PR in doubt must not ride.
+   there, a PR in doubt must not ride. After the number, the PR is the
+   subject of the fix only when a fix word or a linking word (`is`, `will`)
+   comes first: `#30 blocks the fix #31` calls only #31 the fix.
 9. **`BrokerClaims` moved to `digest_help_claims.rs`, and `WantedFilter` to
    `digest_help_filter.rs`**, because of the 400-line limit.
 
@@ -46,5 +49,8 @@ since #588.
 - A read of the writer record on the linked issue: one more read for each
   linked issue, and the `Agent:` line of the commits covers most cases. The
   limit is in `docs/digest.md`.
+- A read of more than 250 commits: the GitHub endpoint of the PR commits
+  gives at most 250. A writer whose only `Agent:` line is in a later commit
+  is not seen. Such a PR is rare; the limit is in `docs/digest.md`.
 - A match of commit authors by GitHub account: many agents share one account,
   and the list would become empty for each of them.

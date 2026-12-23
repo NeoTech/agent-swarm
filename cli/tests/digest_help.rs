@@ -161,22 +161,27 @@ mod unix {
         assert_eq!(table["file:pr/51"]["lease_id"], "new-lease-000001");
     }
 
-    /// NeoTech/agent-swarm#590: a refusal releases the own lease and sends one
-    /// line with the reason. The lease of a different agent stays, also with an
-    /// admin token, and nothing is sent.
+    /// NeoTech/agent-swarm#590: a refusal releases the own lease with the
+    /// reason. The broker writes the one line of the release; coor sends no
+    /// second line. The lease of a different agent stays, also with an admin
+    /// token, and nothing is written.
     #[test]
-    fn a_refusal_releases_the_own_lease_and_sends_the_reason() {
+    fn a_refusal_releases_the_own_lease_with_the_reason() {
         let broker = Broker::start();
         let own = broker.agent_home("uma-agy");
         let other = broker.agent_home("m3-grok");
         let lease = json!({"key": "file:pr/51", "kind": "file", "holder": "uma-agy",
             "lease_id": "own-lease-0000001", "pr": 51});
         let leases = &broker.state.leases;
-        leases
-            .table
-            .lock()
-            .unwrap()
-            .insert("file:pr/51".into(), lease);
+        leases.log_releases.store(true, Ordering::SeqCst);
+        let put = || {
+            leases
+                .table
+                .lock()
+                .unwrap()
+                .insert("file:pr/51".into(), lease.clone());
+        };
+        put();
         let refuse = |home: &Path| {
             let args = [
                 "digest",
@@ -194,6 +199,7 @@ mod unix {
                 .filter_map(|m| m["body"].as_str().map(str::to_string))
                 .collect()
         };
+        let line = "uma-agy released file:pr/51 (I wrote a commit of it)";
 
         *broker.state.identity_role.lock().unwrap() = Some("admin");
         let foreign = refuse(&other);
@@ -218,15 +224,22 @@ mod unix {
         let answer: Value = serde_json::from_str(done.stdout.trim()).unwrap();
         assert_eq!(answer["op"], "refuse");
         assert_eq!(answer["pr"], 51);
-        assert!(answer["seq"].is_u64(), "{answer}");
         assert!(leases.table.lock().unwrap().is_empty());
-        assert_eq!(
-            bodies(),
-            ["PR #51 refused, lease file:pr/51 released: I wrote a commit of it"]
-        );
+        assert_eq!(bodies(), [line]);
 
         let again = refuse(&own);
         assert_eq!(again.code, Some(4), "{}{}", again.stdout, again.stderr);
+        assert_eq!(bodies().len(), 1);
+
+        // A second run releases the lease after this run read it: this run
+        // did not release it, so it fails and writes nothing.
+        put();
+        *leases.before_release.lock().unwrap() = Some(Box::new(|table| {
+            table.remove("file:pr/51");
+        }));
+        let late = refuse(&own);
+        assert_eq!(late.code, Some(4), "{}{}", late.stdout, late.stderr);
+        assert!(late.stderr.contains("nothing to refuse"), "{}", late.stderr);
         assert_eq!(bodies().len(), 1);
     }
 

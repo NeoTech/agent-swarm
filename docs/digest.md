@@ -506,8 +506,9 @@ Four more points decide what the caller gets (#590):
   a writer can continue its work. The commit messages need one read for each
   `review` and `audit` entry, and only when the agent id of the caller is
   known. When that read fails, the entry is not listed, and a `note:` line
-  names the PR. A commit with no `Agent:` line, and a writer record that is
-  only on the issue, are not seen: refuse such a PR with `--refuse`.
+  names the PR. A commit with no `Agent:` line, a commit after the first 250
+  of a PR (GitHub lists no more), and a writer record that is only on the
+  issue, are not seen: refuse such a PR with `--refuse`.
 - **`--skip <PR[,PR]>`** leaves these PRs out of the list and of `--take`.
 - **`--capacity <level>`** is what the host of the caller can take. `none`
   lists nothing. `review-only` (no local build) lists only the kind `review`:
@@ -516,13 +517,13 @@ Four more points decide what the caller gets (#590):
   read the level from the channel: give the level that you declared. `--take`
   with a level that permits none of the asked kinds has exit code 5.
 - **`--refuse <PR> --reason <text>`** gives a taken PR back. It releases the
-  `file:pr/<PR>` lease of the caller (by its `lease_id`), and then sends one
-  line to the channel: `PR #51 refused, lease file:pr/51 released: <reason>`.
+  `file:pr/<PR>` lease of the caller (by its `lease_id`) with the reason.
+  The broker writes the one channel line of the release, with the reason:
+  `uma-agy released file:pr/51 (<reason>)`. coor sends no second line.
   The caller is the agent of the broker token. When it holds no such lease,
-  nothing is released or sent, and the exit code is 4. When the line is not
-  confirmed after the release, the command says so and fails; the line stays
-  in the outbox of `coor send`. The next `--take` can give the same PR
-  again: add the PR to `--skip`.
+  nothing is released, and the exit code is 4. When a different run
+  released the lease after this run read it, the exit code is 4 too. The
+  next `--take` can give the same PR again: add the PR to `--skip`.
 
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /

@@ -86,8 +86,9 @@ listed for a review or an audit.
   --json             print JSON candidates instead of text
   --jq <expression>  filter --json output (implies --json; refused with --take)
   --take             take `file:pr/<N>` on the top free candidate (exit 5: none)
-  --refuse <PR>      release your `file:pr/<PR>` lease and send one line with
-                     the reason to the channel (exit 4: you hold no such lease)
+  --refuse <PR>      release your `file:pr/<PR>` lease with the reason; the
+                     broker puts the reason in its release line (exit 4: you
+                     hold no such lease)
   --reason <text>    why you refuse the PR, one line of at most 200 characters
 ";
 

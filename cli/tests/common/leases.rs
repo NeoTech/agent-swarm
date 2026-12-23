@@ -31,6 +31,12 @@ pub struct Leases {
     pub no_lease_id: AtomicBool,
     /// #566: run once after the next release, before its answer is sent or lost.
     pub on_release: Mutex<Option<OnRelease>>,
+    /// #590: run once at the next release, before the broker reads the table
+    /// (a different run that releases the lease first).
+    pub before_release: Mutex<Option<OnRelease>>,
+    /// #590: while true, a release writes its channel line as the Worker does
+    /// (`<agent> released <key> (<reason>)`).
+    pub log_releases: AtomicBool,
 }
 
 /// A change of the lease table that a test makes between two calls.
@@ -149,6 +155,9 @@ pub fn handle(
         }
         ("DELETE", path) => {
             let key = decode(path.strip_prefix("/leases/").unwrap_or(""));
+            if let Some(hook) = state.leases.before_release.lock().unwrap().take() {
+                hook(&mut table);
+            }
             let named = query.split('&').find_map(|p| p.strip_prefix("lease_id="));
             if named.is_some() && state.leases.no_lease_id.load(Ordering::SeqCst) {
                 let text = "a release takes only the query parameter \"reason\"";
@@ -179,6 +188,14 @@ pub fn handle(
                 Some(_) => {
                     let mut lease = table.remove(&key).unwrap_or(Value::Null);
                     lease["op"] = json!("release");
+                    if state.leases.log_releases.load(Ordering::SeqCst) {
+                        let reason = query.split('&').find_map(|p| p.strip_prefix("reason="));
+                        let note = reason.map_or(String::new(), |r| format!(" ({})", decode(r)));
+                        let body = format!("{agent} released {key}{note}");
+                        let line =
+                            json!({"from": agent, "to": "all", "kind": "lease", "body": body});
+                        super::store(state, line);
+                    }
                     if let Some(hook) = state.leases.on_release.lock().unwrap().take() {
                         hook(&mut table);
                     }

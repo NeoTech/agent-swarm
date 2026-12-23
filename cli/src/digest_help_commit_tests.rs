@@ -25,7 +25,7 @@ fn pr(mergeable: &str, labels: &[&str]) -> Value {
     })
 }
 
-/// The output of a run for one kind, and the count of commit reads.
+/// The output of a run for one kind, and the count of last-commit reads.
 fn run(pr: Value, kind: &str, commits: Result<&str, ()>) -> (String, usize) {
     let list = Value::Array(vec![pr]).to_string();
     let reads = Mutex::new(0);
@@ -37,6 +37,8 @@ fn run(pr: Value, kind: &str, commits: Result<&str, ()>) -> (String, usize) {
             }
             j if j.starts_with("pr list") => list.clone(),
             j if j.contains("/collaborators") => "mkinney\nNeoTech\nqsmits\n".into(),
+            // The writer check of #590 reads the commit messages: no `Agent:` line.
+            j if j.contains("pulls/50/commits") && j.contains(".commit.message") => String::new(),
             j if j.starts_with("issue list") => "[]".into(),
             j if j.contains("pulls/50/commits") => {
                 *reads.lock().expect("lock") += 1;

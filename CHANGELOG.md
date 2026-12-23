@@ -55,7 +55,8 @@
 - `coor digest --help-wanted` and `--riders`: gaps of the self-service of
   reviews (#590).
   - `--help-wanted --refuse <PR> --reason <text>` releases the own
-    `file:pr/<PR>` lease and sends one line with the reason to the channel.
+    `file:pr/<PR>` lease with the reason. The release line of the broker
+    has the reason; coor sends no second line.
     `--skip <PR[,PR]>` leaves PRs out of the list and of `--take`.
   - `--capacity review-only` lists only reviews, for a host that cannot
     build. `--capacity none` lists nothing.
