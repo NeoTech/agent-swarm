@@ -127,7 +127,14 @@ impl Input {
     /// has its first part. A cut after `ESC` or `ESC [` does not: that is the
     /// Escape key or Alt+`[`, and a hold would last until the next key.
     pub fn paste_open(&self) -> bool {
-        self.paste.open || self.paste.matched >= HOLD_AT
+        self.paste.open || self.paste_mark()
+    }
+
+    /// True: the hold of [`Self::paste_open`] comes only from a cut start
+    /// mark. The next bytes can also make a report (`ESC [ 2 0 ; 5 R`), which
+    /// is no key: Enter waits for them and is not stopped (#587).
+    pub fn paste_mark(&self) -> bool {
+        !self.paste.open && self.paste.matched >= HOLD_AT
     }
 
     /// Read the bytes of one read.

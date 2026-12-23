@@ -5,7 +5,9 @@
 - Fixed: `coor wrap` keeps a mode change of the tool (mode 2004) that a read
   cuts, also when a resize cuts a dialog before the rest of the change comes
   (#587). A start mark of a paste of the user that stops after `ESC [ 2` now
-  holds the lines of coor, as an open paste does.
+  holds the lines of coor, as an open paste does. Enter waits for the rest
+  of such a start: a report of the terminal (`ESC [ 20 ; 5 R`) with the same
+  first bytes no longer stops it.
 - `coor digest --help-wanted` has two new settings of the rules file (#601).
   Both are off when the file does not have them: the list is then as in
   0.1.20. The built-in Camcraft profile turns both on.

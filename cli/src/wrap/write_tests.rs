@@ -45,6 +45,7 @@ fn keys(last: Instant) -> Keys {
         last,
         kind: Kind::Text,
         paste_open: false,
+        paste_mark: false,
     }
 }
 
@@ -67,6 +68,53 @@ fn an_open_paste_of_the_user_stops_the_line_and_the_enter() {
     }
     assert!(tool.0.lock().unwrap().is_empty());
     assert!(notes.is_empty(), "no typed line in the log: {notes:?}");
+}
+
+/// The keys of the user as the key thread shows them: the classifier read
+/// the first part, and the next part comes at the second check of Enter.
+fn split_input(first: &'static [u8], rest: &'static [u8], last: Instant) -> impl Fn() -> Keys {
+    use super::super::input::Input;
+    let mut input = Input::default();
+    input.feed(first);
+    let state = std::cell::RefCell::new((input, 0));
+    move || {
+        let (input, checks) = &mut *state.borrow_mut();
+        *checks += 1;
+        let key = (*checks == 2 && input.feed(rest).key.is_some()).then(Instant::now);
+        Keys {
+            last: key.unwrap_or(last),
+            kind: Kind::Paste,
+            paste_open: input.paste_open(),
+            paste_mark: input.paste_mark(),
+        }
+    }
+}
+
+#[test]
+fn a_cut_report_that_looks_like_a_paste_start_delays_enter_and_does_not_stop_it() {
+    // #587 review: a cursor report `ESC [ 20 ; 5 R` that a read cuts after
+    // `ESC [ 20` has the first bytes of a paste start. It is no key.
+    let tool = Tool::default();
+    let w = writer(tool.clone());
+    let typed_at = Instant::now();
+    let keys = split_input(b"\x1b[20", b";5R", typed_at);
+    assert_eq!(enter(&w, Some(typed_at), keys), Enter::Sent);
+    assert_eq!(*tool.0.lock().unwrap(), b"\r");
+    // The rest of a real paste start stops Enter.
+    let keys = split_input(b"\x1b[20", b"0~x", typed_at);
+    assert_eq!(
+        enter(&w, Some(typed_at), keys),
+        Enter::KeyAfterText(Kind::Paste)
+    );
+    // A mark with no rest stops Enter after MARK_WAIT, as an open paste.
+    let keys = split_input(b"\x1b[20", b"", typed_at);
+    let start = Instant::now();
+    assert_eq!(
+        enter(&w, Some(typed_at), keys),
+        Enter::KeyAfterText(Kind::Paste)
+    );
+    assert!(start.elapsed() >= MARK_WAIT);
+    assert_eq!(*tool.0.lock().unwrap(), b"\r");
 }
 
 #[test]
@@ -116,6 +164,7 @@ fn a_key_thread_that_waits_for_the_writer_comes_after_enter() {
     let (started_tx, started) = std::sync::mpsc::channel();
     let to_tool = Arc::clone(&w);
     let got = enter(&w, Some(typed_at), || {
+        let (started_tx, to_tool) = (started_tx.clone(), Arc::clone(&to_tool));
         let key = std::thread::spawn(move || {
             started_tx.send(()).unwrap();
             lock(&to_tool).write_all(b"x").unwrap();

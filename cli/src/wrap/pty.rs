@@ -160,6 +160,7 @@ pub fn run_gated(
             last: start,
             kind: Kind::Text,
             paste_open: false,
+            paste_mark: false,
         },
     }));
 
@@ -244,8 +245,9 @@ pub fn run_gated(
                 )
             };
             // A paste of the user is open: no new line (#585). A typed line
-            // goes on to its end: the paste is a key, so it gets no Enter.
-            if keys.paste_open && !run.deliverer.is_typed() {
+            // goes on to its end: the paste is a key, so it gets no Enter. A
+            // cut start mark holds also its Enter: it can be a report (#587).
+            if keys.paste_mark || (keys.paste_open && !run.deliverer.is_typed()) {
                 if !hold_noted && run.deliverer.waiting() > 0 {
                     hold_noted = true;
                     (run.note)(PASTE_OPEN);

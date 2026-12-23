@@ -296,9 +296,9 @@ fn a_start_mark_cut_after_its_digit_holds_like_an_open_paste() {
     for cut in 3..6 {
         let mut input = Input::default();
         input.feed(&b"\x1b[200~"[..cut]);
-        assert!(input.paste_open(), "cut {cut}");
+        assert!(input.paste_open() && input.paste_mark(), "cut {cut}");
         input.feed(&b"\x1b[200~"[cut..]);
-        assert!(input.paste_open(), "cut {cut}");
+        assert!(input.paste_open() && !input.paste_mark(), "cut {cut}");
         input.feed(b"x\x1b[201~");
         assert!(!input.paste_open(), "cut {cut}");
     }
