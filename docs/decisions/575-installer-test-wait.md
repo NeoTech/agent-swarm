@@ -9,8 +9,10 @@ Status is proposed - waits for the maintainer.
   while sending the request"). The two runs failed in the first of the three
   PowerShell starts of the test. The logs do not show why that start was slow.
 - The mock server of `release_latest_tests.rs` now waits until its client
-  ends. It has no clock. The test stops the server after the PowerShell process
+  ends. This wait has no clock. The test stops the server after the PowerShell process
   ended. A failed assertion also stops it, because the stop is a drop.
+- After the client connected, a read ends after 10 s, as before. A client that
+  sends only a part of its request then fails the test and does not hang it.
 - The test now also checks that each server sent its answer.
 - Drop a larger limit: it makes the failure less likely, but the result still
   depends on real time (`219-timing-tests.md`).

@@ -4,29 +4,31 @@
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
+/// The longest wait for the next bytes of a connected client.
+pub const LIMIT: Duration = Duration::from_secs(10);
+
 /// Accept one connection or panic with a clear message after 10 seconds.
 /// A client call that failed before it connected then fails the test
 /// and does not hang it.
 pub fn accept_within_limit(listener: &TcpListener) -> TcpStream {
-    let limit = Duration::from_secs(10);
     let start = Instant::now();
-    let stream = accept_until(listener, || start.elapsed() >= limit)
-        .unwrap_or_else(|| panic!("mock server: no client connected within {limit:?}"));
-    stream
-        .set_read_timeout(Some(limit))
-        .expect("set_read_timeout");
-    stream
+    accept_until(listener, || start.elapsed() >= LIMIT)
+        .unwrap_or_else(|| panic!("mock server: no client connected within {LIMIT:?}"))
 }
 
 /// Accept one connection, or `None` when `ended` says that no client comes
 /// any more. The wait has no time limit of its own: use it for a client with a
-/// slow start, for example a different process (issue #575).
+/// slow start, for example a different process (issue #575). A client that
+/// connected and then sends nothing ends the read after [`LIMIT`].
 pub fn accept_until(listener: &TcpListener, mut ended: impl FnMut() -> bool) -> Option<TcpStream> {
     listener.set_nonblocking(true).expect("set_nonblocking");
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
                 stream.set_nonblocking(false).expect("set_nonblocking");
+                stream
+                    .set_read_timeout(Some(LIMIT))
+                    .expect("set_read_timeout");
                 return Some(stream);
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {

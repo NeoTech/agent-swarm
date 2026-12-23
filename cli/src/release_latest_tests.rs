@@ -278,7 +278,10 @@ fn a_server_waits_until_its_client_connects_or_ends() {
         }
         false
     });
-    assert!(stream.is_some() && late.is_some());
+    assert!(late.is_some());
+    // A client that connects and sends no full request cannot hang the test.
+    let timeout = stream.expect("a client connected").read_timeout().unwrap();
+    assert_eq!(timeout, Some(crate::test_accept::LIMIT));
     assert!(crate::test_accept::accept_until(&listener, || true).is_none());
 
     let server = Server::start(API_OK);
