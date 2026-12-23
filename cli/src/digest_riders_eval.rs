@@ -264,7 +264,7 @@ pub fn check(f: &Facts, ctx: &Ctx<'_>) -> Vec<Fail> {
     );
     let reviews = entry.counted.len() as u64;
     if reviews < u64::from(rules.reviews) {
-        let old = entry.old_reviews.first();
+        let old = entry.old_reviews.last();
         let old = old.map_or_else(String::new, |sha| format!(" (reviewed at {})", short(sha)));
         fail(
             &mut out,

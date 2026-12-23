@@ -160,6 +160,18 @@ fn a_quoted_head_is_not_the_head_of_the_record() {
     ] {
         assert!(!has_gate_record(&text, HEAD, &rules), "{text}");
     }
+    // A text whose blocks are not clear is no record (#616).
+    for text in [
+        format!("- ~~~\n  x\n  ~~~\n\nhead {HEAD}\n\n{line}"),
+        format!("head {HEAD}\n\n{line}\n<!--\nold\n-->"),
+    ] {
+        assert!(!has_gate_record(&text, HEAD, &rules), "{text}");
+    }
+    assert!(has_gate_record(
+        &format!("```\nx\n```\nhead {HEAD}\n\n{line}"),
+        HEAD,
+        &rules
+    ));
     // A different full commit id in a quote still makes the head unsure.
     let other = format!("head {HEAD}\n\n> old {OTHER}\n\n{line}");
     assert!(!has_gate_record(&other, HEAD, &rules));
@@ -256,14 +268,22 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         "1. Verdict: FAIL",
         "2) **Verdict:** FAIL",
         "- 3. Result: pre-check",
-        // A tab after the list mark (review of PR #574).
-        "1.\tVerdict: FAIL",
-        "2)\t**Verdict:** FAIL",
-        "-\tVerdict: FAIL",
         // Nested list marks (second review of PR #574).
         "+ 1. Verdict: FAIL",
         "1. 1. Verdict: FAIL",
         "+ Verdict: FAIL",
+    ] {
+        let text = format!("{clean}\n{fail}");
+        assert_eq!(audit_not_passed(&text), verdict, "{fail}");
+    }
+    // A tab in the marks or a fence that is not at the left edge makes the
+    // blocks unclear (#616): no clean findings, and the fail still counts.
+    let unclear = Some("findings unreadable (unclear Markdown blocks)".to_string());
+    for fail in [
+        // A tab after the list mark (review of PR #574).
+        "1.\tVerdict: FAIL",
+        "2)\t**Verdict:** FAIL",
+        "-\tVerdict: FAIL",
         // A fence in a list item that a deeper fence ends.
         "- ~~~text\n  example\n    ~~~\n\nVerdict: FAIL",
         // A list fence with no end ends with its list item (third review
@@ -276,9 +296,15 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         // (fifth review of PR #574).
         "\n    ~~~\n\nVerdict: FAIL",
         "- step\n\n      ~~~\n\n  Verdict: FAIL",
+        // The fail line in a block of an unclear text still counts.
+        "- ~~~\n  Verdict: FAIL\n  ~~~",
     ] {
         let text = format!("{clean}\n{fail}");
-        assert_eq!(audit_not_passed(&text), verdict, "{fail}");
+        assert_eq!(audit_not_passed(&text), unclear, "{fail}");
+        assert!(
+            own_lines(&text).iter().any(|line| verdict_fails(line)),
+            "{fail}"
+        );
     }
     assert_eq!(
         audit_not_passed("Verdict: pass").as_deref(),
