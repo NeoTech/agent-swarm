@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added: `coor wrap` has a built-in `codex` profile (#521): the `›`
+  composer between two frame lines, the dim placeholder as a suggestion and
+  input during a turn. Before, `coor wrap -- codex` typed nothing without a
+  `[wrap.tool.codex]` profile in `config.toml`. docs/wrap.md has a headless
+  tmux example for Codex.
 - Fixed: `coor digest` and `--riders` fail closed on Markdown blocks that
   are not clear (#616). Only a fence at the left edge is read. A fence in a
   list item, in a quote or after an indent, a fence with no end, a tab in

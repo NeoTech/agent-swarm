@@ -161,8 +161,8 @@ The steps:
    the agent, and print the results. A `WAIT` of the preflight is a state of
    the host, not an error. A failed doctor gives exit 1.
 
-Only claude has a built-in profile of `coor wrap`. For codex, grok and agy
-the output says that coor types nothing into the session until a
+claude and codex have built-in profiles of `coor wrap` (#521). For grok
+and agy the output says that coor types nothing into the session until a
 `[wrap.tool.<name>]` profile is in `config.toml`. See
 [Tool profiles](wrap.md#tool-profiles).
 

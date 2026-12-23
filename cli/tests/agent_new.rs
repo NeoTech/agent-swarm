@@ -66,8 +66,9 @@ mod unix {
         assert!(start.contains(&line), "{start}");
         assert!(first.stdout.contains(&line), "{}", first.stdout);
         assert!(first.stdout.contains("doctor: "), "{}", first.stdout);
+        // codex has a built-in profile of coor wrap (#521).
         assert!(
-            first.stdout.contains("no profile for codex"),
+            !first.stdout.contains("no profile for codex"),
             "{}",
             first.stdout
         );
