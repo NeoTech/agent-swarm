@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: `coor digest --riders` names the newest reviewed old head in
+  `(reviewed at <id>)`, as `--help-wanted` does, and `--help-wanted` puts a
+  PR on the release list only through a linked issue, not a linked open PR
+  (#600).
 - Fixed: `coor wrap` keeps a mode change of the tool (mode 2004) that a read
   cuts, also when a resize cuts a dialog before the rest of the change comes
   (#587). A start mark of a paste of the user that stops after `ESC [ 2` now
