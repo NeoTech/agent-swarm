@@ -10,7 +10,7 @@ use crate::error::CoorError;
 const RED_LIMIT: usize = 100;
 
 /// The open issues that say that the base is red, each with the text of
-/// its comments. A list that can be cut is an error: the issue that it does
+/// its body and its comments. A list that can be cut is an error: the issue that it does
 /// not show can name a PR as its fix.
 pub(crate) fn read_red_main(
     repo: &str,
@@ -31,7 +31,7 @@ pub(crate) fn read_red_main(
         "--limit",
         &limit,
         "--json",
-        "number,title",
+        "number,title,body",
     ]);
     let issues: Vec<Value> = serde_json::from_str(&gh(&list)?).map_err(|_| bad("no issue list"))?;
     if issues.len() >= RED_LIMIT {
@@ -49,10 +49,9 @@ pub(crate) fn read_red_main(
         };
         let path = format!("repos/{repo}/issues/{number}/comments");
         let jq = ".[] | (.body // \"\")";
-        out.push((
-            number,
-            gh(&words(&["api", "--paginate", &path, "--jq", jq]))?,
-        ));
+        let comments = gh(&words(&["api", "--paginate", &path, "--jq", jq]))?;
+        // The body of the issue can name the fix too (NeoTech/agent-swarm#572).
+        out.push((number, format!("{}\n{comments}", text_of(issue, "body"))));
     }
     Ok(out)
 }

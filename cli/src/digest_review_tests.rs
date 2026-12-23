@@ -139,6 +139,9 @@ fn a_maintainer_line_in_a_code_block_or_a_quote_is_not_his_word() {
         format!("~~~text\n{line}\n~~~"),
         format!("> {line}"),
         format!("- step\n  ```\n  {line}\n  ```"),
+        // A fence that opens a list item (review of PR #574).
+        format!("- ~~~text\n  {line}\n  ~~~"),
+        format!("1. ```\n   {line}\n   ```"),
     ] {
         assert_eq!(
             eval(pr(), &[note("NeoTech", &body, 1)]).word,

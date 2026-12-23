@@ -148,6 +148,9 @@ fn a_quoted_head_is_not_the_head_of_the_record() {
         format!("> head {HEAD}\n\n{line}"),
         format!("```\nhead {HEAD}\n```\n\n{line}"),
         format!("> head {HEAD}\n\n{CMD} passed on bbbbbbbb"),
+        // An indented code block (review of PR #574).
+        format!("    head {HEAD}\n\n{line}"),
+        format!("\thead {HEAD}\n\n{line}"),
     ] {
         assert!(!has_gate_record(&text, HEAD, &rules), "{text}");
     }
@@ -205,6 +208,14 @@ fn the_parents_of_a_stacked_pr_are_read_or_not_read() {
     ] {
         assert_eq!(parents(body), (Vec::new(), true), "{body}");
     }
+    // Each number of the sentence is a parent (NeoTech/agent-swarm#572).
+    for body in [
+        "Stacked on #12 and #13",
+        "stacked on #12, #13",
+        "Stacked on #12 and #13. Fixes #572",
+    ] {
+        assert_eq!(parents(body), (vec![12, 13], false), "{body}");
+    }
     assert_eq!(parents("stacked on #12\nstacked"), (vec![12], true));
     assert_eq!(parents("Fixes #12"), (Vec::new(), false));
     assert_eq!(stacked_parents("stacked on #12", ""), (Vec::new(), false));
@@ -235,6 +246,10 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         "1. Verdict: FAIL",
         "2) **Verdict:** FAIL",
         "- 3. Result: pre-check",
+        // A tab after the list mark (review of PR #574).
+        "1.\tVerdict: FAIL",
+        "2)\t**Verdict:** FAIL",
+        "-\tVerdict: FAIL",
     ] {
         let text = format!("{clean}\n{fail}");
         assert_eq!(audit_not_passed(&text), verdict, "{fail}");

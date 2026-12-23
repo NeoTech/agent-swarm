@@ -95,20 +95,21 @@ fn own_lines(text: &str) -> Vec<&str> {
         if line.starts_with('>') {
             continue;
         }
-        let line = line.trim_start_matches(['-', '*', '_', '#', '>', ' ']);
-        out.push(strip_list_number(line).trim_start_matches(['*', '_', ' ']));
+        let line = line.trim_start_matches(['-', '*', '_', '#', '>', ' ', '\t']);
+        out.push(strip_list_number(line).trim_start_matches(['*', '_', ' ', '\t']));
     }
     out
 }
 
-/// A line without a number list mark in front (`1. `, `12) `).
+/// A line without a number list mark in front (`1. `, `12) `, `1.` and a
+/// tab).
 pub(crate) fn strip_list_number(line: &str) -> &str {
     let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
     if rest.len() == line.len() {
         return line;
     }
     match rest.strip_prefix(['.', ')']) {
-        Some(after) if after.starts_with(' ') => after.trim_start(),
+        Some(after) if after.starts_with([' ', '\t']) => after.trim_start(),
         _ => line,
     }
 }

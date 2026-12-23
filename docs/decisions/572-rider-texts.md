@@ -24,5 +24,28 @@ Issue: #572. It continues `535-digest-riders.md`.
 - **`is not a` denies nothing.** Only `is not a fix` and `is not the fix` say
   that a PR is not the fix of a red main. In doubt, a named PR is the fix.
 
+## After the review of PR #574
+
+- **A fence can open a list item.** `- ~~~text` and `1. ~~~` open a fenced
+  code block (CommonMark, "List items"), also with a backtick fence. The
+  list marks count for the indent of the block. A fence that ends a block
+  cannot follow a list mark: a block that does not end hides more lines,
+  and that is the safe side for a `Maintainer:` line and a gate record.
+- **A tab after a list mark.** `1.<tab>Verdict: FAIL` is a failed verdict.
+  `strip_list_number` takes a space or a tab after the mark.
+- **An indented head.** A head on a line indented by 4 columns or more is
+  in an indented code block. It is not the head of the record.
+- **Each parent of a stacked line.** Each `#<number>` after the stacked word,
+  up to the end of the sentence, is a parent: `Stacked on #12 and #13` has
+  two parents. A number in a later sentence (`Stacked on #12. Fixes #40`) is
+  not a parent.
+- **A run in an edited text.** A run link in a text that a different account
+  edited is still read. A green run that only such a text names is dropped;
+  each other run stays. In doubt, a red run is red. A run that cannot be
+  read fails condition 4, as before.
+- **The body of a red-main issue.** The reader takes the issue body with
+  the comments. `coor digest --help-wanted` uses the same reader, so its
+  front order sees the body too.
+
 Dropped: a short id on a different line of the same table or paragraph does
 not stop the record. Such rows often name the base of a trial merge.

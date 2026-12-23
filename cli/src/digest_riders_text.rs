@@ -47,7 +47,7 @@ const VERDICT_FAILS: [&str; 3] = ["fail", "pre-check", "precheck"];
 /// (`Verdict: FAIL`, `1. **Result:** the review is a pre-check`, `Status:
 /// failed`).
 fn verdict_fails(line: &str) -> bool {
-    const MARKS: [char; 6] = ['-', '*', '_', '#', '`', ' '];
+    const MARKS: [char; 7] = ['-', '*', '_', '#', '`', ' ', '\t'];
     let line = strip_list_number(line.trim_start_matches(MARKS))
         .trim_start_matches(MARKS)
         .to_ascii_lowercase();
@@ -69,9 +69,10 @@ pub fn audit_not_passed(text: &str) -> Option<String> {
 }
 
 /// The parents of a stacked PR: for each stacked word of a PR body (in any
-/// case), the first `#<number>` after it on the same line (`stacked on #12`,
-/// `stacked on PR #12`, `Stacked on top of #12`). The flag is true when a
-/// line has the word and no such number after it: the parent is not read.
+/// case), each `#<number>` after it in the same sentence of the same line
+/// (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`,
+/// `Stacked on #12 and #13`). The flag is true when a line has the word and
+/// no such number after it: the parent is not read.
 pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
     let word = word.to_ascii_lowercase();
     let (mut found, mut unread) = (Vec::new(), false);
@@ -82,14 +83,22 @@ pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
         let line = line.to_ascii_lowercase();
         for (at, _) in line.match_indices(&word) {
             let rest = line.get(at + word.len()..).unwrap_or("");
-            let parent = rest.split('#').skip(1).find_map(|after| {
-                let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-                digits.parse::<u64>().ok()
-            });
-            match parent {
-                Some(number) if !found.contains(&number) => found.push(number),
-                Some(_) => {}
-                None => unread = true,
+            let sentence = rest.split(['.', ';', '!', '?']).next().unwrap_or("");
+            let parents: Vec<u64> = sentence
+                .split('#')
+                .skip(1)
+                .filter_map(|after| {
+                    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+                    digits.parse::<u64>().ok()
+                })
+                .collect();
+            if parents.is_empty() {
+                unread = true;
+            }
+            for number in parents {
+                if !found.contains(&number) {
+                    found.push(number);
+                }
             }
         }
     }
@@ -265,7 +274,8 @@ fn names_other_short(line: &str, head: &str) -> bool {
 /// True when a PR body or a comment holds a quick gate record for this
 /// head that reads as green: one own line that is not indented 4 columns or
 /// more (an indented code block) is a green gate line ([`gate_line_green`]);
-/// that line names the full head, or an own line names it, it is the only
+/// that line names the full head, or an own line that is not indented names
+/// it, it is the only
 /// full commit id of the text and the gate line names no different commit
 /// by a short id ([`names_other_short`]); and no line of the same table or
 /// paragraph, indented or not, has a red word with no count or with a count
@@ -277,9 +287,12 @@ pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
     let marked = marked_lines(text);
     let lines: Vec<&str> = marked.iter().map(|(line, _)| *line).collect();
     let names_head = |line: &str| tokens(line).iter().any(|word| word == head);
-    // The head of a quote or of a code block is not the head of the record.
-    // A different full id makes the head unsure, also in a quote.
-    let only = lines.iter().any(|line| names_head(line))
+    // The head of a quote or of a code block (fenced or indented) is not the
+    // head of the record. A different full id makes the head unsure, also in
+    // a quote.
+    let only = marked
+        .iter()
+        .any(|(line, indented)| !indented && names_head(line))
         && tokens(text)
             .iter()
             .all(|word| !is_sha(word) || word == head);

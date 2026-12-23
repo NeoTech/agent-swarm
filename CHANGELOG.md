@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Fix: `coor digest` does not read a `Maintainer:` line in a fenced code
+  block as the word of the maintainer (#572). `coor digest --riders` also
+  reads a failed audit verdict after a list number (`1. Verdict: FAIL`), and
+  it refuses a quick gate record whose head is only in a quote or that names
+  a different commit by a short id. It keeps a PR that a red-main comment
+  calls `not a rider` on the "do not ride" list.
+  After the review of PR #574: a fence that opens a list item hides its
+  `Maintainer:` line, a tab after a list number still marks a failed
+  verdict, a head in an indented code block is not the head of a gate
+  record, each `#N` of a stacked sentence is a parent, a run that is not
+  green counts also in an edited comment, and the body of a red-main issue
+  can name the fix.
 - `coor digest --help-wanted` has two new settings of the rules file (#601).
   Both are off when the file does not have them: the list is then as in
   0.1.20. The built-in Camcraft profile turns both on.
@@ -201,12 +213,6 @@ policy.
   check. The digest rules have a new optional `[riders]` table. See
   [docs/digest.md](docs/digest.md) and
   `docs/decisions/535-digest-riders.md`.
-- Fix: `coor digest` does not read a `Maintainer:` line in a fenced code
-  block as the word of the maintainer (#572). `coor digest --riders` also
-  reads a failed audit verdict after a list number (`1. Verdict: FAIL`), and
-  it refuses a quick gate record whose head is only in a quote or that names
-  a different commit by a short id. It keeps a PR that a red-main comment
-  calls `not a rider` on the "do not ride" list.
 - New: `coor process` shows the process version of the channel (#517).
   An admin, a channel-admin, a coordinator or the holder of
   `coordinator:main` sets a higher version. The broker appends one

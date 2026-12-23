@@ -128,7 +128,8 @@ decision ("build and review", "rework the findings first", "merge after the
 rework") keeps the PR listed, with the decision shown. When the line names
 an older head, the PR is listed with `Maintainer: line is for old head
 <sha>: head moved, a new line is needed` (the newest line names the head).
-A posted digest, a line in a fenced code block or a `>` quote, and a line
+A posted digest, a line in a fenced code block (also a fence that opens a
+list item, `- ~~~text`) or a `>` quote, and a line
 that still holds `<decision>` or `<his words>` are never read as his word.
 Drafts are not listed.
 
@@ -261,7 +262,7 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   | `3` | it has no wait label and no block label, and the label events show no void removal (see "A removed hold label"). The label events are read after the PR list: a hold label whose last event is an addition fails also when the PR list does not show it (`label <name> (added after the PR list)`) |
   | `4` | a quick gate record for the head reads as green (below), and a `P1` PR has `p1_reviews` counted reviews of different agents at the head |
   | `5` | a PR under the safety floor has a review audit at the head: a record whose first line is `<!-- review-audit: <full head> -->`, with an `Agent:` id that is not the author agent and not the agent of a counted review, and with a result that reads as a pass (see "The review audit"). A PR is under the safety floor when it is a safety PR of the digest (`safety-path`, `safety-word`, a diff that was not read) or when it changes a path of `audit_paths`. A `P1` PR with its two counted reviews needs no audit, when the `P1` label was read on the PR or on a linked issue. A PR that waits for the maintainer has his `Maintainer:` line with a merge decision for the head. These PRs wait: a process PR with a `Loosened rules:` line, a change in `.github/`, an outside PR, a changed path of `word_paths`, and a PR whose hold label the maintainer account removed |
-  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and no comment of such an issue names it; a comment that says that it is not the fix, such as `unrelated to #12` or `#12 is not the fix`, does not count; `#12 is not a rider` does not say that), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names the parent as the first `#<number>` after the word (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`). A line with the word and no number gives `stacked: the parent is not read` |
+  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and neither the body nor a comment of such an issue names it; a text that says that it is not the fix, such as `unrelated to #12` or `#12 is not the fix`, does not count; `#12 is not a rider` does not say that), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names each `#<number>` after the word, up to the end of the sentence, as a parent (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`, `Stacked on #12 and #13`). A line with the word and no number gives `stacked: the parent is not read` |
 
 - **Records that count.** A review, an audit, a `Maintainer:` line, a quick
   gate record and a removal comment count only when GitHub lists them and no
@@ -327,12 +328,16 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
      different conclusion (from each branch) fails condition 4: `a quick
      gate run at head is not green`. A green run or a record of form 2 for
      the same head does not lift it. A named run that cannot be read can be
-     a red run: it fails condition 4 also next to a green record.
+     a red run: it fails condition 4 also next to a green record. A link
+     in a text that a different account edited is no record: a green run
+     that only such a text names does not count, but a run that is not
+     green still fails condition 4.
   2. One result line of the author agent that names `gate_command`: in the
      PR body, or in a comment of the account of the author with the `Agent:`
      id of the PR body. The line names the full head, or the full head is
      the only full commit id of the text. In the second case, a line outside
-     a quote and a code block names the head, and the gate line names no
+     a quote and a code block (fenced, or indented by 4 columns or more)
+     names the head, and the gate line names no
      different commit by a short id (`passed on 4ebf175a`). An example:
 
      ```text
@@ -405,8 +410,8 @@ coor digest --help-wanted --take
 
 Each eligible PR is sorted by its front class, then priority, then help
 kind (`audit`, `review`, `takeover`), then age. The front classes are, in
-this order (#588): the fix of a red main (a comment of an open issue with
-the `red_main_title` of the rules names the PR; a `Fixes #N` line in the PR
+this order (#588): the fix of a red main (the body or a comment of an open
+issue with the `red_main_title` of the rules names the PR; a `Fixes #N` line in the PR
 is not enough), then the release list (the PR, or an open issue that it
 links, has a label of `release_labels`; who set the label is not read). A
 closed issue with the label does not count, and an issue whose state was
@@ -539,8 +544,8 @@ wrong in these cases. The merger reads each condition again:
   seen as stacked.
 - The agent that set or removed a label is read from the PR body and the
   comments. A label event shows only an account.
-- The labels of a linked issue and the comments of a red-main issue are read
-  one time. A change of them during the command is not seen.
+- The labels of a linked issue and the body and the comments of a red-main
+  issue are read one time. A change of them during the command is not seen.
 - Not read: the review level rows (the evidence table of a review), the
   targeted heavy step of a `P1` PR, the review slot holder of the broker.
 - Not read: condition 6 (a red main, the post-merge runs, the batch size)
@@ -571,7 +576,8 @@ accepts can fail here:
   condition 4.
 - A PR with activity during the command (a comment, a new label) is not a
   rider in that run. Run the command again.
-- A comment of a red-main issue that names a PR for a different reason,
+- The body or a comment of a red-main issue that names a PR for a
+  different reason,
   and does not say that the PR is not the fix, still holds that PR.
 - A renamed file counts with its old path: a file that moves out of a path
   of `audit_paths`, `safety_paths` or `word_paths` still needs the audit or
