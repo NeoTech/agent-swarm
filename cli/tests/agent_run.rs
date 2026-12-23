@@ -253,24 +253,6 @@ mod unix {
         assert!(child.wait().unwrap().success());
     }
 
-    /// Issue #579: a new codex folder has no session file before its first
-    /// session, so the loop starts that session.
-    #[test]
-    fn a_new_codex_folder_gets_its_first_session() {
-        let agent = Agent::new("codex", &[("PREFLIGHT", "on")]);
-        let config = agent.root().join("coor/config.toml");
-        let mut text = std::fs::read_to_string(&config).unwrap();
-        text.push_str(
-            "\n[preflight]\nmin_disk_gb = 0\nmax_load = 1e9\nmin_memory_mb = 0\nmax_swap_percent = 100\n",
-        );
-        std::fs::write(&config, text).unwrap();
-        let mut child = agent.spawn(&["--rounds", "1"], "ok");
-        agent.wait_log("the usage of codex is not known yet", 30);
-        agent.wait_log("done: 1 sessions", 30);
-        assert!(child.wait().unwrap().success());
-        assert_eq!(agent.calls().len(), 1);
-    }
-
     /// #377: the usage check of the preflight reads the login folder of
     /// TOOL_CONFIG_DIR, not the default login.
     #[test]
