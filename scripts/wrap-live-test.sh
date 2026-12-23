@@ -13,7 +13,7 @@
 # It starts its own tmux server (-L coor-wrap-live-<pid>), never the default server,
 # and it signals only the processes that it started. Each session asks for
 # permissions: the script never uses a mode that skips the questions (#583).
-# It does not answer the folder trust question: see docs/wrap-test.md.
+# No folder trust answer; a preflight that is not READY full stops it (docs/wrap-test.md).
 # Exit status: 0 each case passed, 1 a case failed, 2 the run could not start.
 
 set -u
@@ -90,6 +90,8 @@ PASSED=0
 FAILED=0
 LAST_NUDGE=0
 MARK=0
+# The mark at the start of the current case (cases move MARK).
+CASE_MARK=0
 WHY=""
 
 cleanup() {
@@ -220,6 +222,34 @@ first_line() {
 
 tok() { echo "$RUN_ID$1$RANDOM"; }
 
+# --- the preflight level (#583) --------------------------------------------------
+
+# preflight_full <session>: coor wrap runs `coor preflight` before each task. A
+# level other than READY full types a line that no case expects, and the model
+# starts a turn. Run the same check with the same settings before the start.
+preflight_full() {
+  local out status
+  clean_env_args
+  out="$("${CLEAN_ENV[@]}" "$COOR" preflight --tool claude --home "$(home_of "$1")" --allow-no-session \
+    2>"$WORK/preflight-$1.err")"
+  status=$?
+  out="$(printf '%s\n' "$out" | grep -v '^ *$' | tail -n 1)"
+  [ "$status" -eq 0 ] && [ "$out" = "READY full" ] && return 0
+  echo "wrap-live-test: coor preflight for the $1 session gives \"${out:-no result}\" (exit $status), not \"READY full\"." \
+    "coor wrap would type a line of the level into the sessions. Run when the check gives READY full" \
+    "(stderr: preflight-$1.err in the scratch folder, with --keep)" >&2
+  return 1
+}
+
+# level_note <session>: the preflight lines of coor wrap since the start of the
+# case: a changed level or a WAIT, for the FAIL line.
+level_note() {
+  local lines
+  lines="$(tail -c "+$((CASE_MARK + 1))" "$(log_of "$1")" 2>/dev/null |
+    grep -E '^coor wrap: preflight (READY|WAIT)' | sed 's/^coor wrap: //' | sort -u | paste -sd ';' - | sed 's/;/; /g')"
+  [ -n "$lines" ] && echo " (the preflight level changed: $lines)" | sed "s|$WORK|<scratch>|g"
+}
+
 # --- run -----------------------------------------------------------------------
 
 record() {
@@ -245,10 +275,11 @@ run_case() {
     WHY="the $session session was not idle in 180 s"
     refuse_dialog "$session"
     FAILED=$((FAILED + 1))
-    record "FAIL $name: $WHY | log: $(first_line "$session")"
+    record "FAIL $name: $WHY$(level_note "$session") | log: $(first_line "$session")"
     return 0
   fi
   mark "$session"
+  CASE_MARK="$MARK"
   WHY=""
   "$fn" "$session"
   status=$?
@@ -268,7 +299,7 @@ run_case() {
     record "PASS $name"
   else
     FAILED=$((FAILED + 1))
-    record "FAIL $name: ${WHY:-failed} | log: $(first_line "$session")"
+    record "FAIL $name: ${WHY:-failed}$(level_note "$session") | log: $(first_line "$session")"
   fi
 }
 
@@ -276,6 +307,23 @@ run_case() {
 . "$ROOT/scripts/wrap-live-test-screen.sh"
 # shellcheck source=scripts/wrap-live-test-cases.sh
 . "$ROOT/scripts/wrap-live-test-cases.sh"
+
+# Each session starts only when one of its cases runs.
+needed() {
+  local c
+  for c in $CASES; do
+    [ "${c%%:*}" = "$1" ] || continue
+    [ -z "$ONLY" ] && return 0
+    case " $ONLY " in *" ${c#*:} "*) return 0 ;; esac
+  done
+  return 1
+}
+# The settings files first: a scratch path that they cannot hold stops the
+# run before the build.
+for session in type hold ask; do
+  needed "$session" || continue
+  permission_settings "$session" >"$WORK/$session-settings.json" || die "no settings file for the $session session"
+done
 
 if [ -z "$COOR" ]; then
   echo "wrap-live-test: build target/release/coor" >&2
@@ -297,19 +345,12 @@ printf 'set -g window-size manual\nset -g default-size %sx%s\nset -g exit-empty 
 mkfifo "$WORK/client-in" || die "no FIFO for the clients"
 exec 3<>"$WORK/client-in"
 
-# Each session starts only when one of its cases runs.
-needed() {
-  local c
-  for c in $CASES; do
-    [ "${c%%:*}" = "$1" ] || continue
-    [ -z "$ONLY" ] && return 0
-    case " $ONLY " in *" ${c#*:} "*) return 0 ;; esac
-  done
-  return 1
-}
 for session in type hold ask; do
   needed "$session" || continue
-  permission_settings "$session" >"$WORK/$session-settings.json" || die "no settings file for the $session session"
+  preflight_full "$session" || die "the preflight check is not READY full"
+done
+for session in type hold ask; do
+  needed "$session" || continue
   permission_args "$session"
   start_session "$session" "${PERMISSION_ARGS[@]}" || die "the $session session did not start"
 done

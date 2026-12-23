@@ -74,10 +74,13 @@ ready() {
 
 # --- a dialog that no case expects -------------------------------------------------
 
-# A numbered menu, or a dialog text in place of the input field.
+# A numbered menu, or a dialog text in place of the input field. A numbered
+# row with no selection counts too: the field below it can be a stale one. A
+# numbered list of the model then also fails the case, and the FAIL line
+# names it (docs/wrap-test.md, Limits).
 unexpected_dialog() {
   [ "$1" != ask ] || return 1
-  menu_shows "$1" || { dialog_shows "$1" && ! field_shows "$1"; }
+  menu_shows "$1" || numbered_row "$1" || { dialog_shows "$1" && ! field_shows "$1"; }
 }
 
 # dialog_text <session>: the text of the dialog: from the frame line above it to
@@ -87,7 +90,7 @@ dialog_text() {
     index($0, "────────") { if (hit) exit; text = ""; next }
     { text = text " " $0 }
     /Do you want to|Esc to cancel|[Ee]nter to confirm/ { exit }
-    /❯ *[0-9]+\./ { hit = 1 }
+    /^[ │]*(❯ *)?[0-9]+\./ { hit = 1 }
     END { print text }' |
     tr -s ' ' | sed -e "s|$WORK|<scratch>|g" -e 's/^ //' | cut -c 1-300
 }

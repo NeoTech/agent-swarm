@@ -11,12 +11,23 @@
 # session asks for each Bash command. The other sessions allow only what the
 # cases make the model do: the command of TURN, and a read of the wrap log
 # that the nudge line names. A Read rule with // is an absolute path.
+# The path goes into JSON and into a path pattern with no escape: a character
+# that changes the meaning of either one (" \ * ? [ ] and the control
+# characters) stops the run before a session starts.
 permission_settings() {
+  local log
   if [ "$1" = ask ]; then
     printf '{"permissions":{"defaultMode":"manual","ask":["Bash","Bash(*)"]}}\n'
-  else
-    printf '{"permissions":{"defaultMode":"manual","allow":["Bash(sleep 6)","Read(/%s)"]}}\n' "$(log_of "$1")"
+    return 0
   fi
+  log="$(log_of "$1")"
+  case "$log" in
+    *[!A-Za-z0-9._/+@,~\ -]*)
+      echo "wrap-live-test: the scratch folder $WORK has a character that the settings file cannot hold; use a TMPDIR of letters, digits, spaces and . _ - / + @ , ~" >&2
+      return 1
+      ;;
+  esac
+  printf '{"permissions":{"defaultMode":"manual","allow":["Bash(sleep 6)","Read(/%s)"]}}\n' "$log"
 }
 
 # permission_args <session>: the arguments of Claude Code, in PERMISSION_ARGS.

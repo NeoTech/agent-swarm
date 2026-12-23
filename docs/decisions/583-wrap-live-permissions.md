@@ -31,6 +31,17 @@ permission questions.
    exception. A person trusts a parent folder one time and gives it in
    `TMPDIR`. This replaces the part of [482](482-wrap-live-test.md) on the
    trust question.
+9. **A row that starts with a number counts as a menu in `type` and `hold`**,
+   also with no selected option. A false `FAIL` on a numbered list of the
+   model is visible; a false `PASS` on a menu is not.
+10. **The run starts only on `READY full`.** A run on 0.1.20 at 88 % of the
+    usage limit got `READY review-only`, and the level line started turns
+    that no case expects. The script runs `coor preflight` with the same
+    settings first and stops with exit 2 on another result. A `FAIL` line
+    names the preflight lines of `coor wrap` in its case.
+11. **The scratch path has a safe set of characters.** It goes into JSON and
+    into a `Read` path pattern. One check that refuses the other characters
+    is simpler than two kinds of escape.
 
 ## Dropped
 
@@ -44,3 +55,7 @@ permission questions.
   Enter on a menu, and a changed menu can have a different selected item.
 - **A write of the trust into the configuration of Claude Code.** That file
   is of the user.
+- **`[wrap] preflight = false` for the run.** The release must be tested with
+  its default settings.
+- **A wait in the script until the level is `READY full`.** A usage limit
+  can need hours. A clear stop is better.

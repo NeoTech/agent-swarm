@@ -39,7 +39,23 @@ script stops with exit 2.
 
 Exit status: 0 when each case passed, 1 when a case failed, 2 when the run
 could not start (a missing tool, no login, a work folder with no trust, a
-build that failed, a broker that did not start).
+scratch path that a settings file cannot hold, a preflight check that is not
+`READY full`, a build that failed, a broker that did not start).
+
+### The preflight level
+
+`coor wrap` runs `coor preflight --tool claude` before each task. A level
+other than `READY full` types a line into the session (for example
+`[coor wrap] Preflight level: review-only. ...`), and the model starts a
+turn that no case expects. Thus the script runs the same check, with the
+same settings folder and environment, after the broker starts and before
+the first session. If the result is not `READY full`, it stops with exit 2
+and prints the result line. Run again when the check gives `READY full`, for
+example after the reset of the usage limit.
+
+If the level changes during the run, the `FAIL` line of the case names the
+preflight lines of `coor wrap` in that case, for example
+`(the preflight level changed: preflight READY review-only)`.
 
 ## What it starts
 
@@ -82,7 +98,8 @@ Claude Code runs some read-only commands with no question in each mode. Each
 other command opens a permission dialog. No case of `type` and `hold`
 expects a dialog: the case fails, and its `FAIL` line has the text of the
 dialog. A numbered menu counts as a dialog, also when its question is not on
-the screen. The script waits for the end of the turn before it records a
+the screen, and also when no option shows as selected (a row that starts with
+a number). The script waits for the end of the turn before it records a
 case, so the `FAIL` is on the case that caused the dialog. A session that is
 not idle 120 seconds after a case fails that case.
 
@@ -117,6 +134,11 @@ A person must trust a parent folder one time, by hand:
 2. Start `claude` in it, read the question, and answer it.
 3. Run the script with `TMPDIR=<that folder>`. The scratch folder is then
    inside the trusted folder.
+
+The path of the scratch folder goes into the settings file (JSON and a
+`Read` rule) with no escape. It can have only letters, digits, spaces and
+`. _ - / + @ , ~`. Another character stops the run with exit 2 before the
+build.
 
 ## Evidence
 
@@ -186,6 +208,10 @@ broker output and the screen of a session that did not start.
 - The model can do a different thing than the script asks (for example
   one Bash call for the four `sleep` commands). The cases check the log
   and the transcript, not the reply.
+- A numbered list in a reply of the model looks like a menu with no
+  selection. In `type` and `hold` the case then fails, and the `FAIL` line
+  has the rows. The script cannot tell the two apart, so it takes the safe
+  side: it sends no Enter and records no `PASS`.
 - The transcripts of the run stay in the Claude Code configuration folder,
   in project folders named after the scratch folder.
 - Not run on Windows. `script(1)` of util-linux and of macOS are supported.

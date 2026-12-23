@@ -238,6 +238,35 @@ test("type and hold run in the manual mode and allow only the exact commands of 
   }
 });
 
+test("a scratch path that JSON or the Read rule cannot hold stops the run (#583)", () => {
+  const cases = readFileSync(casesFile, "utf8");
+  for (const work of ['/t/a"b', "/t/a\\b", "/t/a*b", "/t/a?b", "/t/a[b]", "/t/a\tb"]) {
+    const probe = [
+      `WORK='${work}'`,
+      'log_of() { echo "$WORK/$1/monitor.log"; }',
+      extractFn(cases, "permission_settings"),
+      "permission_settings type",
+    ].join("\n");
+    const out = spawnSync("bash", ["-c", probe], { encoding: "utf8" });
+    assert.equal(out.status, 1, work);
+    assert.equal(out.stdout, "", work);
+    assert.match(out.stderr, /cannot hold; use a TMPDIR of letters/, work);
+  }
+  // A space and the usual folder names stay valid JSON.
+  const probe = [
+    "WORK='/t/My Trust/coor-wrap-live.a_b+c@d,e~f'",
+    'log_of() { echo "$WORK/$1/monitor.log"; }',
+    extractFn(cases, "permission_settings"),
+    "permission_settings type",
+  ].join("\n");
+  const out = spawnSync("bash", ["-c", probe], { encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(
+    JSON.parse(out.stdout).permissions.allow[1],
+    "Read(//t/My Trust/coor-wrap-live.a_b+c@d,e~f/type/monitor.log)",
+  );
+});
+
 test("no file of the live test names a flag or a setting that skips the permission questions (#583)", () => {
   for (const file of [script, screenFile, casesFile, doc]) {
     assert.doesNotMatch(

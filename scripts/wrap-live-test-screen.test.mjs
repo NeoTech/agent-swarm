@@ -112,6 +112,66 @@ test("a menu with no question and no footer fails the case and is named", () => 
   }
 });
 
+test("a numbered menu with no selection above a stale field fails the case and is named", () => {
+  const menu = `   2. No\n   3. Other\n${STALE}`;
+  const code = `case_idle_nudge() { SCREEN="$MENU"; }\nMENU='${menu}'\n${RUN}`;
+  assert.equal(
+    probe(code, { afterEscape: IDLE }),
+    "KEY:Escape\n0|1\nFAIL idle-nudge: an unexpected permission dialog showed in the type session: 2. No 3. Other | log: (stub line)\n",
+  );
+});
+
+test("a preflight line of coor wrap in the case is named in the FAIL line", () => {
+  const work = mkdtempSync(join(tmpdir(), "wrap-level-"));
+  try {
+    const dir = join(work, "broker", "homes", "gh-1.wrap-type", "wrap");
+    mkdirSync(dir, { recursive: true });
+    const log = join(dir, "monitor.log");
+    writeFileSync(log, "coor wrap: preflight READY review-only from an earlier case\n", "utf8");
+    // The case writes the line of a changed level, and moves MARK as start_turn does.
+    const code = [
+      "log_of() { echo \"$BROKER_DIR/homes/gh-1.wrap-$1/wrap/monitor.log\"; }",
+      "mark() { MARK=$(wc -c <\"$(log_of \"$1\")\"); }",
+      `case_idle_nudge() { printf 'coor wrap: preflight READY review-only\\n' >>"$(log_of "$1")"; mark "$1"; WHY=boom; return 1; }`,
+      RUN,
+    ].join("\n");
+    assert.equal(
+      probe(code, { work }),
+      "0|1\nFAIL idle-nudge: boom (the preflight level changed: preflight READY review-only) | log: (stub line)\n",
+    );
+    // A case with no preflight line has no note.
+    writeFileSync(log, "coor wrap: preflight READY full\n", "utf8");
+    const quiet = code.replace(/printf [^;]*; /, "");
+    assert.equal(probe(quiet, { work }), "0|1\nFAIL idle-nudge: boom | log: (stub line)\n");
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("the run starts only when coor preflight gives READY full", () => {
+  const work = mkdtempSync(join(tmpdir(), "wrap-preflight-"));
+  try {
+    const coor = join(work, "coor");
+    for (const [line, status, ok] of [
+      ["READY full", 0, true],
+      ["READY review-only", 10, false],
+      ["WAIT usage 88% retry=600", 20, false],
+      ["", 3, false],
+    ]) {
+      writeFileSync(coor, `#!/bin/sh\necho "$*" >"${work}/args"\necho '${line}'\nexit ${status}\n`, { mode: 0o755 });
+      const out = probe(`COOR='${coor}'; preflight_full type 2>&1 && echo GO || echo STOP`, { work });
+      assert.match(out, ok ? /^GO\n$/ : /STOP\n$/, line);
+      if (!ok) assert.match(out, new RegExp(`gives "${line || "no result"}" \\(exit ${status}\\), not "READY full"`));
+      assert.equal(
+        readFileSync(join(work, "args"), "utf8"),
+        `preflight --tool claude --home ${work}/broker/homes/gh-1.wrap-type --allow-no-session\n`,
+      );
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test("a session that is still busy at the limit of settle fails the case", () => {
   const code = `case_idle_nudge() { SCREEN="$BUSY"; }\nBUSY='${BUSY}'\n${RUN}`;
   const out = probe(code);
