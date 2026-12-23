@@ -34,6 +34,11 @@
   not start on a numbered menu or a dialog text above a stale input field,
   also in the `ask` session. The check before an Enter reads one capture of
   the screen.
+- Fix: three rare cases of the live test of `coor wrap` (#607). A dialog that
+  shows in one capture only fails the case and is named. The first case of a
+  session names the preflight lines of the session start. A scratch path with
+  a character that `sed` cannot take stops the run also when only the `ask`
+  session runs.
 
 ## 0.1.20 (2026-12-22)
 
