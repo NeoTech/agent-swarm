@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -41,6 +41,49 @@ fn failed(what: &str, path: &Path, err: &std::io::Error) -> CoorError {
     CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
 }
 
+/// Open the log to read it and to add to it. A log that does not exist is made.
+fn open_log(path: &Path) -> Result<std::fs::File, CoorError> {
+    std::fs::File::options()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(path)
+        .map_err(|err| failed("open", path, &err))
+}
+
+/// Hold the deletes of this log until the returned file closes (#578). One
+/// run at a time reads a branch again, writes its entry and deletes it. If
+/// not, a slow run can add an old tip after the entry of a real delete, and
+/// `restore` takes the newest entry.
+///
+/// The lock is on the log itself, so each path to the log (a symbolic link, a
+/// hard link) gives the same lock. On Windows a locked log cannot be read:
+/// there the lock is the file `<log>.lock` next to the real log. It stays on
+/// the disk, because a second run can wait for it.
+pub fn hold_deletes(log: &Path) -> Result<std::fs::File, CoorError> {
+    // First, so that a link to a log that does not exist yet has a target.
+    let opened = open_log(log)?;
+    let (file, path) = if cfg!(windows) {
+        let real = log
+            .canonicalize()
+            .map_err(|err| failed("find", log, &err))?;
+        let mut path = real.into_os_string();
+        path.push(".lock");
+        let path = PathBuf::from(path);
+        let file = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|err| failed("open", &path, &err))?;
+        (file, path)
+    } else {
+        (opened, log.to_path_buf())
+    };
+    file.lock().map_err(|err| failed("lock", &path, &err))?;
+    Ok(file)
+}
+
 /// The text of the open log.
 fn read_all(file: &mut std::fs::File) -> std::io::Result<String> {
     let mut text = String::new();
@@ -53,22 +96,16 @@ fn read_all(file: &mut std::fs::File) -> std::io::Result<String> {
 /// end with a line end (an edit by hand) gets one first, so that the entry is
 /// a line of its own.
 ///
-/// Two runs can use one log. The file lock lets one of them write at a time,
-/// and the log is checked again behind the lock: a write of the other run can
+/// Two runs can use one log. The caller holds `hold_deletes`, so one of them
+/// writes at a time. This takes no lock of its own: it would wait for the lock
+/// of the caller. The log is checked again here: a write of the other run can
 /// have stopped in the middle of a line after `check`. Each error here is
 /// `Io`, which stops the run before the delete.
 pub fn append(path: &Path, entry: &Entry) -> Result<(), CoorError> {
     let mut line = serde_json::to_string(entry)
         .map_err(|err| CoorError::Io(format!("cannot write {}: {err}", path.display())))?;
     line.push('\n');
-    let mut file = std::fs::File::options()
-        .create(true)
-        .read(true)
-        .append(true)
-        .open(path)
-        .map_err(|err| failed("open", path, &err))?;
-    // The lock goes when the file closes, also when the process stops.
-    file.lock().map_err(|err| failed("lock", path, &err))?;
+    let mut file = open_log(path)?;
     let text = read_all(&mut file).map_err(|err| failed("read", path, &err))?;
     entries(path, &text).map_err(|err| CoorError::Io(err.to_string()))?;
     if !text.is_empty() && !text.ends_with('\n') {
@@ -132,33 +169,45 @@ pub fn newest(path: &Path, fork: &str) -> Result<Newest, CoorError> {
 /// True when the line is only the first part of an entry: the text ends too
 /// early, and all before the end is good. The cut can be inside a character.
 fn is_cut(line: &[u8]) -> bool {
-    let whole = match std::str::from_utf8(line) {
-        Ok(_) => line,
-        Err(err) if err.error_len().is_none() => &line[..err.valid_up_to()],
+    let text = match std::str::from_utf8(line) {
+        Ok(text) => text.to_string(),
+        // The first bytes of a character count as one that is not ASCII, so
+        // that they are seen in a tip (#578).
+        Err(err) if err.error_len().is_none() => {
+            let good = String::from_utf8_lossy(&line[..err.valid_up_to()]);
+            format!("{good}{}", char::REPLACEMENT_CHARACTER)
+        }
         Err(_) => return false,
     };
-    !line.trim_ascii().is_empty()
-        && serde_json::from_slice::<Entry>(whole).is_err_and(|err| err.is_eof())
-        && tip_can_be_cut(whole)
+    !text.trim().is_empty()
+        && serde_json::from_str::<Entry>(&text).is_err_and(|err| err.is_eof())
+        && can_become_an_entry(&text)
 }
 
-/// False when the line stops inside a tip that is already not the start of a
-/// commit id. The check of `Entry` sees a tip only when its text has an end,
-/// so this gives the text an end first.
-fn tip_can_be_cut(line: &[u8]) -> bool {
-    // The line can stop after a backslash or inside `\u0000`.
-    ["\"}", "\\\"}", "0\"}", "00\"}", "000\"}", "0000\"}"]
-        .iter()
-        .find_map(|end| {
-            let whole = [line, end.as_bytes()].concat();
-            serde_json::from_slice::<BTreeMap<String, serde_json::Value>>(&whole).ok()
+/// The texts that end a cut line, one for each place where a write can stop:
+/// in a value, in a name, after a name, after a colon, after a comma, and
+/// after a value or the first brace. `append` writes only strings, so a value
+/// that starts in a different way (`n` of `null`, `-`) has no end (#578).
+const ENDS: [&str; 6] = ["\"}", "\":\"\"}", ":\"\"}", "\"\"}", "\"\":\"\"}", "}"];
+/// In a string, the line can also stop after a backslash or inside `\u0000`.
+const ESCAPES: [&str; 6] = ["", "\\", "0", "00", "000", "0000"];
+
+/// False when no end makes the line an object, or when the line stops inside
+/// a tip that is already not the start of a commit id. The check of `Entry`
+/// sees a tip only when its text has an end, so this gives it one first.
+fn can_become_an_entry(line: &str) -> bool {
+    let ended = ENDS.iter().find_map(|end| {
+        ESCAPES.iter().find_map(|escape| {
+            let whole = format!("{line}{escape}{end}");
+            serde_json::from_str::<BTreeMap<String, String>>(&whole).ok()
         })
-        .and_then(|fields| fields.get("tip").cloned())
-        .is_none_or(|tip| {
-            tip.as_str().is_some_and(|tip| {
-                tip.len() <= 64 && tip.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-            })
+    });
+    ended.is_some_and(|fields| {
+        fields.get("tip").is_none_or(|tip| {
+            tip.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                && (tip.len() < 64 || is_commit(tip))
         })
+    })
 }
 
 /// Each entry of the log text. A line that cannot be read is an error: a

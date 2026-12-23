@@ -19,8 +19,8 @@ repository, and the base of an open PR in the fork.
   --fork <owner/repo>  the fork. A repository that is not a fork is refused
   --apply              do it. Each branch is read again first, and GitHub
                        deletes it only when its tip did not change
-  --closed-days <n>    also delete a branch when its newest PR closed without
-                       a merge more than n days ago, at the same tip
+  --closed-days <n>    also delete a branch when its last closed PR closed
+                       without a merge more than n days ago, at the same tip
   --protect <pattern>  keep the branches with this name; * is any text.
                        config.toml can hold more: [repo_prune]
                        protect = [\"release/*\"]

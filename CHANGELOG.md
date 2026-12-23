@@ -46,6 +46,15 @@
   of the same agent after the failed audit counts; the PR is then listed for
   an audit (#604). An audit that says `changes no label` or `changes nothing`
   is no failed audit (#603).
+- Fix: rare cases of `coor repo prune` and `coor repo restore` (#578).
+  - `restore` refuses a last log line that no cut write can leave: a value
+    that does not start as a text, or a cut character in the tip.
+  - An all-zero commit id in the log is refused.
+  - `prune --closed-days` reads the close time of the PR that closed last,
+    not of the PR that was opened last.
+  - Two `prune --apply` runs with one log do not log an old tip after a real
+    delete, also when they name the log by two different paths. On Windows
+    they use the new lock file `<log>.lock`.
 - Fix: `coor digest --help-wanted` says when the commits of a possible
   takeover could not be read (#598). The idle time is then from the last
   update of the PR, and the PR could be missing in the list with no sign.

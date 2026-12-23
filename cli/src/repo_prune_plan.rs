@@ -76,8 +76,10 @@ pub fn decide(branch: &Branch, rules: &Rules, now: i64) -> Choice {
     if let Some(pr) = own().find(|pr| pr.state == "MERGED" && pr.head == branch.tip) {
         return Choice::Delete(format!("the head of merged PR #{}", pr.number));
     }
-    // The PRs come newest first.
-    let Some(newest) = own().next() else {
+    // The PR that closed last decides: GitHub lists the PRs by the time that
+    // they were opened (#578). A PR with no close time counts as the last.
+    let Some(newest) = own().max_by_key(|pr| (pr.closed_at.is_none(), pr.closed_at, pr.number))
+    else {
         return keep("no PR".into());
     };
     let number = newest.number;
@@ -183,9 +185,19 @@ mod tests {
         assert!(kept(&closed, Some(31)).contains("not more than 31 days"));
         let moved = branch(vec![pr(7, "CLOSED", "b", 31)]);
         assert!(kept(&moved, Some(30)).contains("tip is not the head"));
-        // Only the newest PR counts.
-        let newer = branch(vec![pr(8, "CLOSED", "a", 2), pr(7, "CLOSED", "a", 31)]);
-        assert!(kept(&newer, Some(30)).contains("PR #8"));
+        // Only the PR that closed last counts, in each order of the list.
+        for (first, second) in [(2, 31), (31, 2)] {
+            let two = branch(vec![
+                pr(8, "CLOSED", "a", first),
+                pr(7, "CLOSED", "a", second),
+            ]);
+            let last = if first == 2 { "PR #8" } else { "PR #7" };
+            assert!(kept(&two, Some(30)).contains(last), "{first} {second}");
+            assert!(deleted(&two, Some(1)).contains(last), "{first} {second}");
+        }
+        // The PR that closed last has a different head: the tip is not its work.
+        let other = branch(vec![pr(8, "CLOSED", "a", 40), pr(7, "CLOSED", "b", 31)]);
+        assert!(kept(&other, Some(30)).contains("tip is not the head of PR #7"));
         let mut no_time = closed.clone();
         no_time.prs[0].closed_at = None;
         assert!(kept(&no_time, Some(30)).contains("PR #7"));

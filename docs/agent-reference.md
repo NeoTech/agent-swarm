@@ -651,8 +651,9 @@ fork, and restore them. A headless session cannot run it.
 
 - Without `--apply`, each verb only lists what it would do, and why.
 - `prune` deletes a branch when its tip is exactly the head of a merged PR
-  from that branch. `--closed-days <n>` adds a branch whose newest PR closed
-  without a merge more than n days ago, at the same tip.
+  from that branch. `--closed-days <n>` adds a branch whose last closed PR
+  closed without a merge more than n days ago, at the same tip. The close
+  time decides which PR is the last one.
 - These branches stay: the default branch, a branch that GitHub or a
   pattern protects, the head of an open PR in any repository, and the base
   of an open PR in the fork. `*` in a pattern is any text. GitHub protects a
@@ -662,7 +663,10 @@ fork, and restore them. A headless session cannot run it.
   `protect = ["release/*"]`.
 - `--apply` reads each branch again, writes it to the log
   (`repo-prune.jsonl` in the settings folder), then deletes it. GitHub
-  refuses the delete when the tip moved.
+  refuses the delete when the tip moved. Two runs with one log delete one
+  branch at a time: each locks the log for that time. On Windows each locks
+  the file `<log>.lock` next to the log; this file stays, and it is always
+  empty.
 - `prune` refuses a log that `restore` cannot read, before the first delete.
   Repair the line that it names, or give a different file with `--log`.
 - `restore` makes a branch of the log again at its logged commit. A branch
