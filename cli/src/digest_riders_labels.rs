@@ -1,7 +1,7 @@
 //! Condition 3 of `coor digest --riders` (NeoTech/agent-swarm#535): the hold labels and their label events, by NeoTech/Camcraft docs/process/merge.md ("Merge loop conditions", item 3) and docs/process/pull-requests.md ("Review labels", the "Removed by" column); a removal that is not proved is void.
 
 use crate::digest_eval::{
-    agent_id, is_merge_decision, maintainer_line, reviewer_marker, same_login, Entry, Note, Word,
+    agent_id, is_merge_decision, maintainer_lines, reviewer_marker, same_login, Entry, Note, Word,
 };
 use crate::digest_render::POST_MARKER;
 use crate::digest_riders_eval::{Ctx, Facts, Fail, LabelEvent};
@@ -30,10 +30,8 @@ pub fn merge_line_after(clean: &[Note], f: &Facts, ctx: &Ctx<'_>, after: i64) ->
         note.at > after
             && same_login(&note.author, &ctx.rules.maintainer)
             && !note.body.trim_start().starts_with(POST_MARKER)
-            && note
-                .body
-                .lines()
-                .filter_map(|line| maintainer_line(line, f.pr.number))
+            && maintainer_lines(&note.body, f.pr.number)
+                .iter()
                 .any(|line| {
                     line.head == head
                         && is_merge_decision(&line.decision, &ctx.rules.merge_decisions)

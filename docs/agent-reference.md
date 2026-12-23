@@ -637,7 +637,9 @@ merged and closed PRs. It writes nothing on GitHub (docs/digest.md).
 counted review, an audit of a counted review, or a takeover when conflicting
 or labelled for rework and idle between `--idle-min` and `--idle-max` hours,
 applying wait, hold and skip rules from the digest rules file. `--take` leases
-the top free candidate with `file:pr/<N>` (exit 5 when none is free).
+the top free candidate with `file:pr/<N>` (exit 5 when none is free). A
+`note:` line names what was not read; with `--json` and `--take` it is on
+stderr.
 
 ## coor repo
 

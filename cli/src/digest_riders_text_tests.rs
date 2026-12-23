@@ -138,6 +138,58 @@ fn a_record_names_the_head() {
     assert!(!has_gate_record(&text, HEAD, &no_command));
 }
 
+/// NeoTech/agent-swarm#572: a head that only a quote or a code block names
+/// is not the head of the record.
+#[test]
+fn a_quoted_head_is_not_the_head_of_the_record() {
+    let rules = riders();
+    let line = format!("{CMD}: 12 steps ok, 0 failed");
+    for text in [
+        format!("> head {HEAD}\n\n{line}"),
+        format!("```\nhead {HEAD}\n```\n\n{line}"),
+        format!("> head {HEAD}\n\n{CMD} passed on bbbbbbbb"),
+        // An indented code block (review of PR #574).
+        format!("    head {HEAD}\n\n{line}"),
+        format!("\thead {HEAD}\n\n{line}"),
+        // A quote in a list item (second review of PR #574).
+        format!("- > head {HEAD}\n\n{line}"),
+        format!("1. > head {HEAD}\n\n{line}"),
+        // An indented code block in a list item (third review of PR #574).
+        format!("-     head {HEAD}\n\n{line}"),
+        format!("2.      head {HEAD}\n\n{line}"),
+    ] {
+        assert!(!has_gate_record(&text, HEAD, &rules), "{text}");
+    }
+    // A different full commit id in a quote still makes the head unsure.
+    let other = format!("head {HEAD}\n\n> old {OTHER}\n\n{line}");
+    assert!(!has_gate_record(&other, HEAD, &rules));
+}
+
+/// NeoTech/agent-swarm#572: a gate line that names a different commit by a
+/// short id is the record of that commit.
+#[test]
+fn a_short_id_of_a_different_commit_stops_the_record() {
+    let rules = riders();
+    let record = |line: &str| has_gate_record(&format!("head {HEAD}\n\n{line}"), HEAD, &rules);
+    for old in [
+        format!("{CMD} passed on bbbbbbbb"),
+        format!("{CMD} on deadbeef1234: passed"),
+        format!("{CMD} at head 1234567: 12 steps ok, 0 failed"),
+    ] {
+        assert!(!record(&old), "{old}");
+    }
+    let short = HEAD.get(..10).unwrap_or(HEAD);
+    for ok in [
+        format!("{CMD} on {short}: passed"),
+        // The number of a run is not a commit id.
+        format!("{CMD}, run quick-20261222-100617: 12 steps ok, 0 failed"),
+        // The line names the full head: the short id is the base.
+        format!("{CMD} (main 3c857306c4) on {HEAD}: 12 steps ok, 0 failed"),
+    ] {
+        assert!(record(&ok), "{ok}");
+    }
+}
+
 #[test]
 fn the_parents_of_a_stacked_pr_are_read_or_not_read() {
     let parents = |body: &str| stacked_parents(body, "stacked");
@@ -161,6 +213,18 @@ fn the_parents_of_a_stacked_pr_are_read_or_not_read() {
         "stacked on #x",
     ] {
         assert_eq!(parents(body), (Vec::new(), true), "{body}");
+    }
+    // Each number of the sentence is a parent (NeoTech/agent-swarm#572).
+    for body in [
+        "Stacked on #12 and #13",
+        "stacked on #12, #13",
+        "Stacked on #12 and #13. Fixes #572",
+        // A period in a link is not the end of the sentence (second review
+        // of PR #574).
+        "Stacked on [#12](../pull/12) and #13",
+        "stacked on #12 (see docs/process/issues.md) and #13",
+    ] {
+        assert_eq!(parents(body), (vec![12, 13], false), "{body}");
     }
     assert_eq!(parents("stacked on #12\nstacked"), (vec![12], true));
     assert_eq!(parents("Fixes #12"), (Vec::new(), false));
@@ -188,6 +252,30 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         "## Result: Pre-Check",
         "Status: failed",
         "Verdict: PRECHECK",
+        // A number list mark (NeoTech/agent-swarm#572).
+        "1. Verdict: FAIL",
+        "2) **Verdict:** FAIL",
+        "- 3. Result: pre-check",
+        // A tab after the list mark (review of PR #574).
+        "1.\tVerdict: FAIL",
+        "2)\t**Verdict:** FAIL",
+        "-\tVerdict: FAIL",
+        // Nested list marks (second review of PR #574).
+        "+ 1. Verdict: FAIL",
+        "1. 1. Verdict: FAIL",
+        "+ Verdict: FAIL",
+        // A fence in a list item that a deeper fence ends.
+        "- ~~~text\n  example\n    ~~~\n\nVerdict: FAIL",
+        // A list fence with no end ends with its list item (third review
+        // of PR #574).
+        "- ~~~text\n  example\n\nVerdict: FAIL",
+        "- ~~~\n  example\n- Verdict: FAIL",
+        // A fence on a list continuation line (fourth review of PR #574).
+        "- step\n  ~~~\n  example\n    ~~~\n\nVerdict: FAIL",
+        // A fence with 4 columns of indent is indented code, not a fence
+        // (fifth review of PR #574).
+        "\n    ~~~\n\nVerdict: FAIL",
+        "- step\n\n      ~~~\n\n  Verdict: FAIL",
     ] {
         let text = format!("{clean}\n{fail}");
         assert_eq!(audit_not_passed(&text), verdict, "{fail}");

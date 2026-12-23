@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crate::digest_eval::{same_login, Counted, Note, Pr, Word};
 use crate::digest_render::POST_MARKER;
 use crate::digest_rules::DigestRules;
-use crate::digest_text::{findings, is_merge_decision, maintainer_line, reviewer_marker};
+use crate::digest_text::{findings, is_merge_decision, maintainer_lines, reviewer_marker};
 
 /// The maintainer's word for the head, from the newest `Maintainer:` line
 /// of his account for this PR. Notes are in time order.
@@ -15,8 +15,7 @@ pub fn maintainer_word(notes: &[Note], pr: u64, head: &str, rules: &DigestRules)
         .filter(|note| same_login(&note.author, &rules.maintainer))
         // A posted digest holds prefilled lines: they are not his word.
         .filter(|note| !note.body.trim_start().starts_with(POST_MARKER))
-        .flat_map(|note| note.body.lines())
-        .filter_map(|line| maintainer_line(line, pr))
+        .flat_map(|note| maintainer_lines(&note.body, pr))
         .collect();
     let head = head.to_ascii_lowercase();
     if let Some(line) = lines.iter().rev().find(|line| line.head == head) {

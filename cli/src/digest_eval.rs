@@ -5,7 +5,7 @@ use std::collections::HashMap;
 pub use crate::digest_review::{maintainer_word, open_change_request, open_findings};
 use crate::digest_rules::DigestRules;
 pub use crate::digest_text::{
-    agent_id, diff_hits, findings, has_blocker, is_merge_decision, is_sha, maintainer_line,
+    agent_id, diff_hits, findings, has_blocker, is_merge_decision, is_sha, maintainer_lines,
     reviewer_marker, Findings,
 };
 

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Fix: `coor digest` does not read a `Maintainer:` line in a fenced code
+  block as the word of the maintainer (#572). `coor digest --riders` also
+  reads a failed audit verdict after a list number (`1. Verdict: FAIL`), and
+  it refuses a quick gate record whose head is only in a quote or that names
+  a different commit by a short id. It keeps a PR that a red-main comment
+  calls `not a rider` on the "do not ride" list.
+  After the review of PR #574: a fence that opens a list item hides its
+  `Maintainer:` line, a tab after a list number still marks a failed
+  verdict, a head in an indented code block is not the head of a gate
+  record, each `#N` of a stacked sentence is a parent, a run that is not
+  green counts also in an edited comment, and the body of a red-main issue
+  can name the fix. A fence on a list continuation line belongs to its list
+  item, a tab after a list mark goes to the next tab stop, and the findings
+  reader reads a verdict after nested list marks (`+ 1. `).
+  After the second review: a fence of a list item ends at a fence with up
+  to 3 more columns, nested list marks (`+ 1. Verdict: FAIL`) still mark a
+  failed verdict, a period in a link does not end a stacked sentence, and a
+  quote in a list item (`- > head ...`) is a quote.
+  After the third review: a fence of a list item also ends with its item (a
+  text line left of the item, a new item), and a list mark with 5 spaces
+  after it (`-     head ...`) starts indented code.
+  After the fifth review: a fence with 4 columns of indent more than its
+  list item opens no block, a `Maintainer:` line in indented code is an
+  example, and the findings reader skips a quote after a list mark
+  (`1. > Findings: ...`).
 - A link change on the earlier lease of a stored `issue:<N>` and
   `file:pr/<N>` pair follows the same rule as a renewal: the earlier lease
   stays. `coor bridge github` prints the pull request link that the broker
@@ -25,12 +50,20 @@
   when the five-second settle limit ends stops the session start. A broadcast
   `HOLD #N` at the limit is kept in `pending.jsonl` of the agent folder until
   the next pump, also over a restart. Each message whose write to the inbox
-  or holds file fails is kept there too, and the loop pauses until the message
-  is handled, one time also when the monitor sends it again. An inbox write
+  or holds file fails is kept there too (in memory when that file cannot be
+  written either), and the loop pauses until the message is handled, one
+  time also when the monitor sends it again. An inbox write
   that fails in the middle leaves no part of the message in the file. An
   ended monitor at the session start sets the status to `stopped`; the
   reason stays in the local log. The fast-failure clock starts when the tool
   starts, not before the prompt read, and uses the monotonic clock (#576).
+- Fix: `coor digest --help-wanted` says when the commits of a possible
+  takeover could not be read (#598). The idle time is then from the last
+  update of the PR, and the PR could be missing in the list with no sign.
+  With `--json`, `--jq` and `--take`, the notes go to stderr.
+- Tests: the mock server of the Windows installer test waits until its
+  PowerShell client ends, with no 10 s limit. A slow PowerShell start does not
+  fail the test (#575).
 - Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
   each Claude Code session in the manual permission mode (#583). The `type`
   and `hold` sessions allow only `sleep 6` and a read of the wrap log. A
