@@ -10,7 +10,7 @@ use crate::error::CoorError;
 const RED_LIMIT: usize = 100;
 
 /// The open issues that say that the base is red, each with the text of
-/// its comments. A list that can be cut is an error: the issue that it does
+/// its body and its comments. A list that can be cut is an error: the issue that it does
 /// not show can name a PR as its fix.
 pub(crate) fn read_red_main(
     repo: &str,
@@ -31,7 +31,7 @@ pub(crate) fn read_red_main(
         "--limit",
         &limit,
         "--json",
-        "number,title",
+        "number,title,body",
     ]);
     let issues: Vec<Value> = serde_json::from_str(&gh(&list)?).map_err(|_| bad("no issue list"))?;
     if issues.len() >= RED_LIMIT {
@@ -49,10 +49,9 @@ pub(crate) fn read_red_main(
         };
         let path = format!("repos/{repo}/issues/{number}/comments");
         let jq = ".[] | (.body // \"\")";
-        out.push((
-            number,
-            gh(&words(&["api", "--paginate", &path, "--jq", jq]))?,
-        ));
+        let comments = gh(&words(&["api", "--paginate", &path, "--jq", jq]))?;
+        // The body of the issue can name the fix too (NeoTech/agent-swarm#572).
+        out.push((number, format!("{}\n{comments}", text_of(issue, "body"))));
     }
     Ok(out)
 }
@@ -89,13 +88,14 @@ fn denied_before(before: &str) -> bool {
 }
 
 /// True when the words after a PR number say that it is not the fix: `#30
-/// is unrelated`, `#30 is not the fix`, `#30 does not fix it`.
+/// is unrelated`, `#30 is not the fix`, `#30 is not a fix`, `#30 does not
+/// fix it`. `#30 is not a rider` says nothing about the fix.
 fn denied_after(after: &str) -> bool {
     matches!(
         tokens(after).as_slice(),
         ["is", "unrelated", ..]
-            | ["is", "not", "related" | "a", ..]
-            | ["is", "not", "the", "fix", ..]
+            | ["is", "not", "related", ..]
+            | ["is", "not", "the" | "a", "fix", ..]
             | ["does", "not", "fix", ..]
     )
 }
@@ -134,6 +134,7 @@ mod tests {
             "Unrelated to #29 and PR #30",
             "#30 is unrelated",
             "#30 is not the fix",
+            "#30 is not a fix for this",
             "#30 does not fix it",
             "see #300",
         ] {
@@ -152,6 +153,9 @@ mod tests {
             "Do not merge others before #30",
             "Unrelated to #30.\nCorrection: #30 is the fix",
             "unrelated to the flake, #30 fixes it",
+            // NeoTech/agent-swarm#572: only `not a fix` denies the fix.
+            "#30 is not a rider because it fixes main.",
+            "#30 is not a candidate for the train",
         ] {
             assert!(names_fix(fix, 30), "{fix}");
         }
