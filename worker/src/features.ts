@@ -28,5 +28,6 @@ export const BROKER_FEATURES: readonly string[] = Object.freeze([
   "recovery",
   "remote-update",
   "runners",
+  "take-start",
   "workflow",
 ]);

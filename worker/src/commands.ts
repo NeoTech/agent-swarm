@@ -72,7 +72,7 @@ export interface LeaseCommand {
 export function internalLease(value: unknown): LeaseCommand | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  const { channel, key, kind, modules, pr, reason, branch, lease_id: leaseId } = record;
+  const { channel, key, kind, modules, pr, reason, branch, lease_id: leaseId, startWithinMs, started } = record;
   if (typeof channel !== "string") return null;
   if (key === undefined) return { channel, key: null, take: null, reason: null, leaseId: null };
   if (typeof key !== "string" || keyFamily(key) === null) return null;
@@ -91,7 +91,13 @@ export function internalLease(value: unknown): LeaseCommand | null {
   if (pr !== null && typeof pr !== "number") return null;
   // A Worker of an older version sends no branch.
   if (branch !== undefined && branch !== null && !isBranch(branch)) return null;
-  return { channel, key, take: { key, kind: known, modules, pr, branch: branch ?? null }, reason: null, leaseId: null };
+  // The start fields of #589. A Worker of an older version sends neither.
+  if (startWithinMs !== undefined && (typeof startWithinMs !== "number" || !Number.isSafeInteger(startWithinMs)))
+    return null;
+  if (started !== undefined && started !== true) return null;
+  const start = { ...(startWithinMs === undefined ? {} : { startWithinMs }), ...(started === true ? { started } : {}) };
+  const take = { key, kind: known, modules, pr, branch: branch ?? null, ...start };
+  return { channel, key, take, reason: null, leaseId: null };
 }
 
 /**

@@ -630,6 +630,7 @@ maintainer, REVIEWED first. It changes no label and approves nothing.
     coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
     coor digest --riders [--author <login> | --all-authors] [--repo <owner/repo>] [--rules <file>]
     coor digest --help-wanted [--kind <review|audit|takeover>] [--idle-min <h>] [--idle-max <h>] [--agent <id>] [--account <login>] [--skip <PR[,PR]>] [--capacity <none|review-only|one-build|full>] [--repo <owner/repo>] [--rules <file>] [--json [--jq <expression>] | --take [settings]]
+    coor digest --help-wanted --started <PR> [--repo <owner/repo>] [settings]
     coor digest --help-wanted --refuse <PR> --reason <text> [--repo <owner/repo>] [settings]
 
 `--mine` (or `--author <login>`) lists what changed on the open PRs of one
@@ -646,7 +647,9 @@ reviews. A PR that you wrote on is not listed for a review or an audit.
 counted review, an audit of a counted review, or a takeover when conflicting
 or labelled for rework and idle between `--idle-min` and `--idle-max` hours,
 applying wait, hold and skip rules from the digest rules file. `--take` leases
-the top free candidate with `file:pr/<N>` (exit 5 when none is free). A
+the top free candidate with `file:pr/<N>` (exit 5 when none is free). On a
+broker with `take-start` the take ends in 10 minutes unless `--started <PR>`
+confirms the start (#589); `--started` exits 4 when the take ended. A
 `note:` line names what was not read; with `--json` and `--take` it is on
 stderr.
 

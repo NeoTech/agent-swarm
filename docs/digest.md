@@ -562,7 +562,19 @@ the agent id of the token, and it refuses (no lease) when the broker gives
 none. An agent id does not match a PR with no `Agent:` line: give `--account`
 also to exclude your own PRs of that kind. The priority shows the label of the rules. Passing `--take` checks live leases
 and queue slots on the broker and takes `file:pr/<N>` (`--pr <N>`) on the
-top free candidate (exit code 5 when none is free). `--take` reads the
+top free candidate (exit code 5 when none is free). On a broker with the
+feature `take-start` the take has a start limit of 10 minutes (#589): the
+lease ends then, whatever the heartbeat, unless the agent confirms the start
+with `coor digest --help-wanted --started <PR>`. Confirm before you write
+the owner record on the PR. Exit code 4 of `--started` means that the take
+ended or that a different agent holds the PR: do not start, take again.
+`--started` also fails (exit 1) when the answer is not the full lease of the
+PR (with a lease id and a valid `expires_at`) or still has `start_limit`:
+the lease can still end, so do not start. `--started` exits 3 when the
+broker health does not list `take-start`. Like
+`--take`, `--started` refuses a `--repo` that is not the channel. The
+answer of `--take` has `start_limit` while the take is not confirmed. An
+older broker gets no limit. `--take` reads the
 repository of the channel: a `--repo` for another repository is refused
 before any broker call. After each take, of each help kind, it reads the
 leases again: when another claim on the PR (an `issue:<PR>` lease, a lease

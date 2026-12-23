@@ -132,14 +132,14 @@ fn take_gives_back_a_takeover_when_its_linked_issue_got_a_lease() {
         entry(14, HelpKind::Takeover, 500),
         entry(15, HelpKind::Takeover, 600),
     ];
-    let out = take_first(&broker, &candidates).expect("second candidate");
+    let out = take_first(&broker, &candidates, None).expect("second candidate");
     let v: Value = serde_json::from_str(out.trim()).expect("json");
     assert_eq!(v["pr"], json!(15));
     assert_eq!(*broker.released.borrow(), vec!["file:pr/14".to_string()]);
 
     let only = [entry(14, HelpKind::Takeover, 500)];
     assert!(matches!(
-        take_first(&broker, &only),
+        take_first(&broker, &only, None),
         Err(CoorError::NoWork(_))
     ));
 }
@@ -253,7 +253,7 @@ fn take_rechecks_pr_claims_for_every_kind() {
         wanted(22, HelpKind::Audit),
         wanted(21, HelpKind::Review),
     ];
-    let out = take_first(&broker, &candidates).expect("the free candidate");
+    let out = take_first(&broker, &candidates, None).expect("the free candidate");
     let v: Value = serde_json::from_str(out.trim()).expect("json");
     assert_eq!(v["pr"], json!(21), "the own lease does not block");
     assert_eq!(

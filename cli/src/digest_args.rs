@@ -20,6 +20,7 @@ Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
                    [--skip <PR[,PR]>] [--capacity <level>]
                    [--repo <owner/repo>] [--rules <file>]
                    [--json [--jq <expression>] | --take [settings]]
+       coor digest --help-wanted --started <PR> [--repo <owner/repo>] [settings]
        coor digest --help-wanted --refuse <PR> --reason <text>
                    [--repo <owner/repo>] [settings]
 
@@ -85,7 +86,11 @@ listed for a review or an audit.
                      build: only the kind review), one-build or full
   --json             print JSON candidates instead of text
   --jq <expression>  filter --json output (implies --json; refused with --take)
-  --take             take `file:pr/<N>` on the top free candidate (exit 5: none)
+  --take             take `file:pr/<N>` on the top free candidate (exit 5: none);
+                     on a broker with `take-start` the take ends in 10 minutes
+                     unless --started confirms it (#589)
+  --started <PR>     confirm the start of the own take of PR <PR>; exit 4: the
+                     take ended, so do not start
   --refuse <PR>      release your `file:pr/<PR>` lease with the reason; the
                      broker puts the reason in its release line (exit 4: you
                      hold no such lease)
@@ -112,6 +117,8 @@ pub struct DigestArgs {
     /// `--help-wanted` (#529): PRs of other agents needing review, audit or takeover.
     pub help_wanted: bool,
     pub take: bool,
+    /// `--started <PR>` (#589): confirm the start of the own `file:pr/<PR>` take.
+    pub started: Option<u64>,
     /// `--refuse <PR>` with its `--reason <text>` (#590).
     pub refuse: Option<u64>,
     pub reason: Option<String>,
@@ -156,6 +163,7 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
         all_authors: false,
         help_wanted: false,
         take: false,
+        started: None,
         refuse: None,
         reason: None,
         skip: Vec::new(),
@@ -230,6 +238,7 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
                 no_value(&name, &inline)?;
                 parsed.take = true;
             }
+            "started" => parsed.started = Some(parse_pr(&name, &words.value(&name, inline)?)?),
             "all-authors" => {
                 no_value(&name, &inline)?;
                 parsed.all_authors = true;
@@ -296,35 +305,10 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
             "--all-authors needs --riders and takes no --author".into(),
         ));
     }
-    validate_refuse(&parsed, &seen)?;
+    crate::digest_args_lease::validate_refuse(&parsed, &seen)?;
+    crate::digest_args_lease::validate_started(&parsed, &seen)?;
     validate_args(&parsed)?;
     Ok(parsed)
-}
-
-/// `--refuse` ends one lease and reads no PR, so it takes no option that
-/// selects or prints PRs.
-fn validate_refuse(parsed: &DigestArgs, seen: &[String]) -> Result<(), CoorError> {
-    const WITH: [&str; 9] = [
-        "agent-id",
-        "channel",
-        "help",
-        "help-wanted",
-        "home",
-        "reason",
-        "refuse",
-        "repo",
-        "worker-url",
-    ];
-    if parsed.refuse.is_some() != parsed.reason.is_some() {
-        return Err(CoorError::Usage(
-            "--refuse <PR> and --reason <text> go together".into(),
-        ));
-    }
-    let other = seen.iter().find(|name| !WITH.contains(&name.as_str()));
-    match (parsed.refuse, other) {
-        (Some(_), Some(other)) => Err(CoorError::Usage(format!("--refuse takes no --{other}"))),
-        _ => Ok(()),
-    }
 }
 
 fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
@@ -342,6 +326,7 @@ fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
         return Err(CoorError::Usage("--help-wanted takes no --post".into()));
     }
     let hw_only = parsed.take
+        || parsed.started.is_some()
         || parsed.refuse.is_some()
         || parsed.capacity.is_some()
         || !parsed.skip.is_empty()
@@ -360,9 +345,11 @@ fn validate_args(parsed: &DigestArgs) -> Result<(), CoorError> {
             "this option requires --help-wanted; run 'coor digest --help'".into(),
         ));
     }
-    if parsed.home.is_some() && !parsed.mine && !parsed.take && parsed.refuse.is_none() {
+    let one_lease = parsed.take || parsed.refuse.is_some() || parsed.started.is_some();
+    if parsed.home.is_some() && !parsed.mine && !one_lease {
         return Err(CoorError::Usage(
-            "--home needs --mine, --author, or --help-wanted with --take or --refuse".into(),
+            "--home needs --mine, --author, or --help-wanted with --take, --refuse or --started"
+                .into(),
         ));
     }
     if parsed.take && parsed.jq.is_some() {
