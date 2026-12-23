@@ -269,22 +269,51 @@ fn a_paste_split_over_reads_is_a_paste_to_its_end() {
 #[test]
 fn a_paste_is_open_from_its_start_to_its_end_at_each_cut() {
     let bytes = b"\x1b[200~a\x1b[20\x1b[200~\r\x1b[201~";
-    let (start, end) = (6, bytes.len());
+    // A cut after `ESC [ 2` already holds (#587).
+    const HOLD: usize = 3;
+    let end = bytes.len();
     for cut in 0..=end {
         let mut input = Input::default();
         for (at, part) in [(cut, &bytes[..cut]), (end, &bytes[cut..])] {
             input.feed(part);
-            assert_eq!(input.paste_open(), at >= start && at < end, "{cut} {at}");
+            assert_eq!(input.paste_open(), at >= HOLD && at < end, "{cut} {at}");
         }
     }
     let mut input = Input::default();
     for (at, b) in (1..).zip(bytes) {
         input.feed(&[*b]);
-        assert_eq!(input.paste_open(), at >= start && at < end, "{at}");
+        assert_eq!(input.paste_open(), at >= HOLD && at < end, "{at}");
     }
     // The end of a paste with no start opens nothing.
     input.feed(b"\x1b[201~");
     assert!(!input.paste_open());
+}
+
+#[test]
+fn a_start_mark_cut_after_its_digit_holds_like_an_open_paste() {
+    // #587: a read that ends inside `ESC [ 2 0 0 ~`, after the `2`, can be the
+    // start of a paste. The tool has the first part, so coor must wait.
+    for cut in 3..6 {
+        let mut input = Input::default();
+        input.feed(&b"\x1b[200~"[..cut]);
+        assert!(input.paste_open(), "cut {cut}");
+        input.feed(&b"\x1b[200~"[cut..]);
+        assert!(input.paste_open(), "cut {cut}");
+        input.feed(b"x\x1b[201~");
+        assert!(!input.paste_open(), "cut {cut}");
+    }
+    // A different sequence after the cut clears the hold.
+    let mut input = Input::default();
+    input.feed(b"\x1b[2");
+    assert!(input.paste_open());
+    input.feed(b"~");
+    assert!(!input.paste_open(), "the Insert key");
+    // A lone Escape and Alt+[ are keys: they hold nothing.
+    for key in [&b"\x1b"[..], b"\x1b["] {
+        let mut input = Input::default();
+        input.feed(key);
+        assert!(!input.paste_open(), "{key:?}");
+    }
 }
 
 #[test]

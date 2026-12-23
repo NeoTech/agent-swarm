@@ -434,7 +434,9 @@ log has the line in the same form.
 
 **While a paste of the user is open, coor sends nothing.** A paste is open
 from its start (`ESC [ 200 ~`) to its end (`ESC [ 201 ~`), also when the
-terminal stops for a long time between them. In this time coor types no line
+terminal stops for a long time between them. A start that stops after
+`ESC [ 2` already counts, until the next byte of the user shows a different
+sequence. In this time coor types no line
 and no key, and it sends no Enter. A line of coor would go into the paste, and
 its end would close the paste of the user. coor checks this again immediately
 before it writes the line and before Enter. The messages wait, and the log

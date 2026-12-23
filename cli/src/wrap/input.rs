@@ -23,6 +23,8 @@ const MAX_STRING: usize = 4096;
 const PASTE_START: &[u8] = b"\x1b[200~";
 /// The end of a bracketed paste.
 const PASTE_END: &[u8] = b"\x1b[201~";
+/// The bytes of a start mark (`ESC [ 2`) that hold the lines of coor (#587).
+const HOLD_AT: usize = 3;
 /// The least time between two trace lines of one kind.
 pub const TRACE_GAP: Duration = Duration::from_secs(1);
 
@@ -120,9 +122,12 @@ impl OpenPaste {
 }
 
 impl Input {
-    /// True: a paste of the user started and its end did not come yet.
+    /// True: a paste of the user started and its end did not come yet. A
+    /// start mark that a read cuts after `ESC [ 2` also counts (#587): the tool
+    /// has its first part. A cut after `ESC` or `ESC [` does not: that is the
+    /// Escape key or Alt+`[`, and a hold would last until the next key.
     pub fn paste_open(&self) -> bool {
-        self.paste.open
+        self.paste.open || self.paste.matched >= HOLD_AT
     }
 
     /// Read the bytes of one read.
