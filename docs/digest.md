@@ -438,6 +438,21 @@ review. The kinds are:
   and `M` hours (`--idle-min` / rules `takeover_idle_min_hours`, default
   `1`, and `--idle-max` / `takeover_idle_max_hours`).
 
+`idle_hours` of the JSON output has a different source for each kind (#598).
+It is always the time since the latest of three times: the last comment of
+the author, the opening of the PR, and this third time:
+
+- **`takeover`**: the last commit. When the commits could not be read, it is
+  the last update of the PR (`updatedAt`), and the output has the line
+  `note: the commits of #N could not be read; its idle time is from its last
+  update`. A label or a comment of any agent moves that time, so the PR can
+  be missing in the list.
+- **`review`** and **`audit`**: the last update of the PR. The commits of
+  such a PR are not read.
+
+With `--json`, `--jq` and `--take`, each `note:` line goes to stderr
+(`coor digest: note: ...`), and stdout does not change.
+
 Two settings of the rules file change what counts as a review (#601). Both
 are `false` when the file does not have them: the list is then as before.
 The built-in Camcraft profile has both `true`, because they are rules of
