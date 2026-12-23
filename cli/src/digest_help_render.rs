@@ -5,6 +5,7 @@ use std::io::Write;
 use serde_json::{json, Map, Value};
 
 use crate::digest_help_eval::{HelpKind, WantedEntry};
+use crate::digest_help_vendor::vendor_of;
 use crate::digest_text::agent_id;
 use crate::error::one_line;
 use crate::merge_audit::format_time;
@@ -70,6 +71,9 @@ pub fn merge_lease_json(lease: Value, entry: &WantedEntry) -> Value {
         json!(priority_word(entry.priority_label.as_deref())),
     );
     map.insert("author".into(), json!(entry.pr.author));
+    // #622: the writer's agent id and vendor (null when not known).
+    map.insert("author_agent".into(), json!(agent_id(&entry.pr.body)));
+    map.insert("author_vendor".into(), json!(vendor_of(&entry.pr.body)));
     map.insert("head".into(), json!(entry.pr.head));
     map.insert("idle_hours".into(), json!(entry.idle_secs / 3600));
     map.insert("reason".into(), json!(entry.reason));

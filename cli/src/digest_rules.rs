@@ -69,6 +69,16 @@ pub struct DigestRules {
     /// failed audit of the same head does not count (#601).
     #[serde(default)]
     pub failed_audit_voids_review: bool,
+    /// When true, in `--help-wanted` a review counts only when the vendor
+    /// of its `Agent:` line is known and differs from the vendor of the
+    /// writer (#622).
+    #[serde(default)]
+    pub other_vendor_reviews: bool,
+    /// With `other_vendor_reviews`: the hours after the newer of the
+    /// opening and the last commit of a PR from which a review of the
+    /// writer's vendor counts too (#622). `None`: never.
+    #[serde(default)]
+    pub other_vendor_wait_hours: Option<u32>,
     /// The data of `coor digest --riders` (#535). Without this table the
     /// rules cannot answer `--riders`.
     #[serde(default)]
@@ -204,6 +214,13 @@ pub fn parse(text: &str, what: &str) -> Result<DigestRules, CoorError> {
         if min > max {
             return Err(CoorError::Config(format!(
                 "the digest rules ({what}) have takeover_idle_min_hours ({min}) greater than takeover_idle_max_hours ({max})"
+            )));
+        }
+    }
+    if let Some(hours) = rules.other_vendor_wait_hours {
+        if !rules.other_vendor_reviews || hours > 87_600 {
+            return Err(CoorError::Config(format!(
+                "the digest rules ({what}) have other_vendor_wait_hours without other_vendor_reviews = true, or more than 87600 hours"
             )));
         }
     }
