@@ -1,7 +1,7 @@
 //! The text readers of `coor digest --riders` (NeoTech/agent-swarm#535): the quick gate record and the `pr-test.yml` run of NeoTech/Camcraft docs/process/review.md ("A review runs each test one time"), the audit marker ("Audit marker"), the "stacked on #M" line of docs/process/issues.md and the set key of the riders (SHA-256, FIPS 180-4).
 
 use crate::digest_eval::{findings, is_sha};
-use crate::digest_fence::{columns, unfenced};
+use crate::digest_fence::{after_list_marks, after_marks, first_sentence, indented_code, unfenced};
 use crate::digest_rules::RiderRules;
 
 /// One workflow run that a PR names, as GitHub gives it ("Get a workflow
@@ -41,13 +41,13 @@ const VERDICT_LABELS: [&str; 5] = ["verdict", "result", "status", "conclusion", 
 const VERDICT_FAILS: [&str; 3] = ["fail", "pre-check", "precheck"];
 
 /// True for an own line of an audit (outside a quote and a code block)
-/// that starts with a verdict label, after list, heading and emphasis
-/// marks, and has `fail` or `pre-check` in it, in any case (`Verdict:
-/// FAIL`, `**Result:** the review is a pre-check`, `Status: failed`).
+/// that starts with a verdict label, after list, number, heading and
+/// emphasis marks (also nested: `+ 1. `), and has `fail` or `pre-check` in
+/// it, in any case (`Verdict: FAIL`, `1. **Result:** the review is a
+/// pre-check`, `Status: failed`).
 fn verdict_fails(line: &str) -> bool {
-    let line = line
-        .trim_start_matches(['-', '*', '_', '#', '`', ' '])
-        .to_ascii_lowercase();
+    const MARKS: [char; 7] = ['-', '*', '_', '#', '`', ' ', '\t'];
+    let line = after_marks(line, &MARKS).to_ascii_lowercase();
     VERDICT_LABELS.iter().any(|label| line.starts_with(label))
         && VERDICT_FAILS.iter().any(|word| line.contains(word))
 }
@@ -66,9 +66,11 @@ pub fn audit_not_passed(text: &str) -> Option<String> {
 }
 
 /// The parents of a stacked PR: for each stacked word of a PR body (in any
-/// case), the first `#<number>` after it on the same line (`stacked on #12`,
-/// `stacked on PR #12`, `Stacked on top of #12`). The flag is true when a
-/// line has the word and no such number after it: the parent is not read.
+/// case), each `#<number>` after it in the same sentence of the same line
+/// ([`first_sentence`]: `stacked on #12`, `stacked on PR #12`, `Stacked on
+/// top of #12`, `Stacked on [#12](../pull/12) and #13`). The flag is true
+/// when a line has the word and no such number after it: the parent is not
+/// read.
 pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
     let word = word.to_ascii_lowercase();
     let (mut found, mut unread) = (Vec::new(), false);
@@ -79,14 +81,22 @@ pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
         let line = line.to_ascii_lowercase();
         for (at, _) in line.match_indices(&word) {
             let rest = line.get(at + word.len()..).unwrap_or("");
-            let parent = rest.split('#').skip(1).find_map(|after| {
-                let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-                digits.parse::<u64>().ok()
-            });
-            match parent {
-                Some(number) if !found.contains(&number) => found.push(number),
-                Some(_) => {}
-                None => unread = true,
+            let sentence = first_sentence(rest);
+            let parents: Vec<u64> = sentence
+                .split('#')
+                .skip(1)
+                .filter_map(|after| {
+                    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+                    digits.parse::<u64>().ok()
+                })
+                .collect();
+            if parents.is_empty() {
+                unread = true;
+            }
+            for number in parents {
+                if !found.contains(&number) {
+                    found.push(number);
+                }
             }
         }
     }
@@ -94,7 +104,8 @@ pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
 }
 
 /// The lines of a text that are not in a fenced code block and not in a `>`
-/// quote: a quoted record is not a record.
+/// quote, also a quote in a list item (`- > text`): a quoted record is not
+/// a record.
 fn own_lines(text: &str) -> Vec<&str> {
     marked_lines(text)
         .into_iter()
@@ -102,20 +113,14 @@ fn own_lines(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// True when a line starts with an indent of 4 columns or more (a tab is 4
-/// columns): in Markdown that can be an indented code block (CommonMark,
-/// "Indented code blocks"). In doubt, such a line is an example.
-fn indented(line: &str) -> bool {
-    columns(line) >= 4
-}
-
 /// [`own_lines`], each trimmed and with a flag that is true when the line
-/// was indented ([`indented`]).
+/// can be an indented code block ([`indented_code`], also in a list item).
+/// In doubt, such a line is an example.
 fn marked_lines(text: &str) -> Vec<(&str, bool)> {
     unfenced(text)
         .into_iter()
-        .map(|raw| (raw.trim(), indented(raw)))
-        .filter(|(line, _)| !line.starts_with('>'))
+        .map(|raw| (raw.trim(), indented_code(raw)))
+        .filter(|(line, _)| !after_list_marks(line).0.starts_with('>'))
         .collect()
 }
 
@@ -240,25 +245,54 @@ fn record_of<'a>(lines: &[&'a str], at: usize) -> Vec<&'a str> {
         .collect()
 }
 
+/// The words before a number that make it a commit id (`on 1234567`).
+const COMMIT_WORDS: [&str; 5] = ["on", "at", "head", "commit", "sha"];
+
+/// True when a line names a commit other than `head` by a short id: 7 to 39
+/// hex digits that are not the start of `head` (git shortens an id to 7
+/// digits or more). An id of decimal digits only can be the number of a run
+/// or a date: it is a commit id only after a word of [`COMMIT_WORDS`].
+fn names_other_short(line: &str, head: &str) -> bool {
+    let words = tokens(line);
+    words.iter().enumerate().any(|(at, word)| {
+        let short = (7..40).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_hexdigit());
+        let before = at.checked_sub(1).and_then(|i| words.get(i));
+        short
+            && !head.starts_with(word.as_str())
+            && (word.bytes().any(|b| b.is_ascii_alphabetic())
+                || before.is_some_and(|w| COMMIT_WORDS.contains(&w.as_str())))
+    })
+}
+
 /// True when a PR body or a comment holds a quick gate record for this
 /// head that reads as green: one own line that is not indented 4 columns or
 /// more (an indented code block) is a green gate line ([`gate_line_green`]);
-/// that line names the full head, or the full head is the only full commit
-/// id of the text; and no line of the same table or paragraph, indented or
-/// not, has a red word with no count or with a count that is not 0.
+/// that line names the full head, or an own line that is not indented names
+/// it, it is the only
+/// full commit id of the text and the gate line names no different commit
+/// by a short id ([`names_other_short`]); and no line of the same table or
+/// paragraph, indented or not, has a red word with no count or with a count
+/// that is not 0.
 pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
     if !is_sha(head) {
         return false;
     }
-    let all = tokens(text);
-    let named = all.iter().any(|word| word == head);
-    let only = named && all.iter().all(|word| !is_sha(word) || word == head);
     let marked = marked_lines(text);
     let lines: Vec<&str> = marked.iter().map(|(line, _)| *line).collect();
+    let names_head = |line: &str| tokens(line).iter().any(|word| word == head);
+    // The head of a quote or of a code block (fenced or indented) is not the
+    // head of the record. A different full id makes the head unsure, also in
+    // a quote.
+    let only = marked
+        .iter()
+        .any(|(line, indented)| !indented && names_head(line))
+        && tokens(text)
+            .iter()
+            .all(|word| !is_sha(word) || word == head);
     lines.iter().enumerate().any(|(at, line)| {
         marked.get(at).is_some_and(|(_, indented)| !indented)
             && gate_line_green(line, head, rules)
-            && (only || tokens(line).iter().any(|w| w == head))
+            && (names_head(line) || (only && !names_other_short(line, head)))
             && record_of(&lines, at)
                 .iter()
                 .all(|other| !marks(other, rules).red)
