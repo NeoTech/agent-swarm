@@ -54,7 +54,9 @@ impl Model {
             let before = screen::field(old.screen(), profile);
             if before != Field::Empty && self.field(profile) == Field::Empty {
                 // For example a cut dialog: only a new drawing is a proof.
-                self.process(b"\x1b[2J");
+                // Only the screen parser gets the clear: the mode parser
+                // can hold a cut mode change of the tool (#587).
+                self.guard(|parser| parser.process(b"\x1b[2J"));
             }
         }
     }
