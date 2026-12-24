@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Changed: `coor digest` reads only what changed at GitHub (#634).** Before,
+  each run made 100 or more requests on a repository with 80 open PRs. Now a
+  run with nothing changed makes at most 5. The lists do not change.
+  - The diff and the file list of a PR are kept by its full head SHA. One
+    GraphQL query reads the open PRs, and only a PR that changed is read
+    again. All agents of one user on one computer share the cache.
+  - An answer is at most 60 seconds old. `--help-wanted --take` reads the
+    chosen PR at GitHub before it takes the lease.
+  - The cache is in the cache folder of the user, or in `COOR_CACHE_DIR`. It
+    has the text of PRs, also of private repositories, and only the user can
+    open it. It has no token.
+  - A rate limit of GitHub stops the command with one line: what ran out and
+    when it resets. Before, a part of the reads could fail with only a note.
+  - stderr has a new line: `coor digest: GitHub requests: <n>`.
+
 ## 0.1.21 (2026-12-23)
 
 Read the [upgrade notes](#upgrade-notes-0121) before you upgrade. Update the

@@ -6,6 +6,9 @@ use crate::digest_github::parallel;
 use crate::digest_help_eval::{CallerIdentity, HelpKind, WantedEntry};
 use crate::error::CoorError;
 
+/// The message of each commit.
+pub(crate) const COMMIT_MESSAGES_JQ: &str = ".[] | (.commit.message // \"\")";
+
 /// True when a line of the text names this agent after the key: the first
 /// word of `Agent: <id> · <account>`, also with a remark after the id.
 fn agent_line(text: &str, agent: &str) -> bool {
@@ -75,8 +78,8 @@ pub(crate) fn drop_commit_writers(
             return Ok(false);
         }
         let path = format!("repos/{repo}/pulls/{}/commits", entry.pr.number);
-        let jq = ".[] | (.commit.message // \"\")";
-        let text = gh(&words(&["api", "--paginate", &path, "--jq", jq]))?;
+        let call = ["api", "--paginate", &path, "--jq", COMMIT_MESSAGES_JQ];
+        let text = gh(&words(&call))?;
         Ok(agent_line(&text, agent))
     });
     let mut kept = Vec::new();

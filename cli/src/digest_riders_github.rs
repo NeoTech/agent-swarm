@@ -14,12 +14,12 @@ use crate::pick_issue::parse_time;
 /// At most this many workflow runs are read for one PR, the newest names. A
 /// PR that names more has a run that was not read: condition 4 fails.
 const RUNS_LIMIT: usize = 30;
-const EVENTS_JQ: &str = ".[] | select(.event == \"labeled\" or .event == \"unlabeled\") | {e: .event, l: (.label.name // \"\"), a: (.actor.login // \"\"), t: (.created_at // \"\")}";
+pub(crate) const EVENTS_JQ: &str = ".[] | select(.event == \"labeled\" or .event == \"unlabeled\") | {e: .event, l: (.label.name // \"\"), a: (.actor.login // \"\"), t: (.created_at // \"\")}";
 const RUN_JQ: &str = "{p: (.path // \"\"), t: (.display_title // \"\"), s: (.status // \"\"), c: (.conclusion // \"\"), b: (.head_branch // \"\"), e: (.event // \"\")}";
 /// GitHub lists at most this many files of one PR ("List pull requests
 /// files", GitHub REST API docs). A list of this length can be cut.
 const FILES_MAX: usize = 3000;
-const FILES_JQ: &str = ".[] | {f: (.filename // \"\"), p: (.previous_filename // \"\")}";
+pub(crate) const FILES_JQ: &str = ".[] | {f: (.filename // \"\"), p: (.previous_filename // \"\")}";
 
 fn lines(text: &str, what: &str) -> Result<Vec<Value>, CoorError> {
     text.lines()
@@ -82,6 +82,32 @@ pub fn parse_edits(text: &str) -> Result<Edits, CoorError> {
     Ok(edits)
 }
 
+/// The arguments of the paged GraphQL read of one list (`comments` or
+/// `reviews`).
+pub(crate) fn edits_call(owner: &str, name: &str, number: u64, list: &str) -> Vec<String> {
+    let query = format!(
+        "query($owner:String!,$name:String!,$number:Int!,$endCursor:String){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{author{{login}} editor{{login}} {list}(first:100,after:$endCursor){{pageInfo{{hasNextPage endCursor}} nodes{{url author{{login}} editor{{login}}}}}}}}}}}}"
+    );
+    let jq = format!(
+        ".data.repository.pullRequest | ({{u: \"body\", a: (.author.login // \"\"), e: (.editor.login // \"\")}}, (.{list}.nodes[] | {{u: .url, a: (.author.login // \"\"), e: (.editor.login // \"\")}}))"
+    );
+    words(&[
+        "api",
+        "graphql",
+        "--paginate",
+        "-f",
+        &format!("owner={owner}"),
+        "-f",
+        &format!("name={name}"),
+        "-F",
+        &format!("number={number}"),
+        "-f",
+        &format!("query={query}"),
+        "--jq",
+        &jq,
+    ])
+}
+
 /// The author and the last editor of the PR body, of each comment and of
 /// each review (GraphQL `editor`; the REST answers do not have it).
 pub(crate) fn read_edits(repo: &str, number: u64, gh: Gh<'_>) -> Result<Edits, CoorError> {
@@ -90,27 +116,7 @@ pub(crate) fn read_edits(repo: &str, number: u64, gh: Gh<'_>) -> Result<Edits, C
         .ok_or_else(|| bad("no repository name"))?;
     let mut text = String::new();
     for list in ["comments", "reviews"] {
-        let query = format!(
-            "query($owner:String!,$name:String!,$number:Int!,$endCursor:String){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{author{{login}} editor{{login}} {list}(first:100,after:$endCursor){{pageInfo{{hasNextPage endCursor}} nodes{{url author{{login}} editor{{login}}}}}}}}}}}}"
-        );
-        let jq = format!(
-            ".data.repository.pullRequest | ({{u: \"body\", a: (.author.login // \"\"), e: (.editor.login // \"\")}}, (.{list}.nodes[] | {{u: .url, a: (.author.login // \"\"), e: (.editor.login // \"\")}}))"
-        );
-        text.push_str(&gh(&words(&[
-            "api",
-            "graphql",
-            "--paginate",
-            "-f",
-            &format!("owner={owner}"),
-            "-f",
-            &format!("name={name}"),
-            "-F",
-            &format!("number={number}"),
-            "-f",
-            &format!("query={query}"),
-            "--jq",
-            &jq,
-        ]))?);
+        text.push_str(&gh(&edits_call(owner, name, number, list))?);
         text.push('\n');
     }
     parse_edits(&text)

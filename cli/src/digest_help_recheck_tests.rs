@@ -88,6 +88,46 @@ fn take_skips_a_lease_that_another_agent_got_before_the_second_read() {
     }
 }
 
+/// A broker that must get no call.
+struct NoCall;
+
+impl LeaseBroker for NoCall {
+    fn leases(&self) -> Result<Value, CoorError> {
+        panic!("no read of the leases")
+    }
+    fn take(&self, payload: &Value) -> Result<Value, CoorError> {
+        panic!("no take: {payload}")
+    }
+    fn release(&self, key: &str, _lease_id: &str) -> Result<Value, CoorError> {
+        panic!("no release: {key}")
+    }
+}
+
+/// NeoTech/agent-swarm#634: the list can be a minute old, so each candidate
+/// is checked at GitHub before its take.
+#[test]
+fn a_pr_that_changed_or_was_not_checked_is_not_leased() {
+    let candidates: Vec<WantedEntry> = [30, 31]
+        .into_iter()
+        .map(|n| eval(conflicting(n), &[]).expect("takeover"))
+        .collect();
+    let broker = NoCall;
+    let checked = RefCell::new(Vec::new());
+    let answer = take_live(&broker, &candidates, None, &|entry| {
+        checked.borrow_mut().push(entry.pr.number);
+        Ok(false)
+    });
+    assert_eq!(answer, Ok(None), "the list is read again");
+    assert_eq!(
+        *checked.borrow(),
+        [30],
+        "no later candidate jumps the queue"
+    );
+    let failed = CoorError::Service("GitHub rate limit".into());
+    let answer = take_live(&broker, &candidates, None, &|_| Err(failed.clone()));
+    assert_eq!(answer, Err(failed));
+}
+
 #[test]
 fn a_new_pr_with_an_old_commit_is_not_idle() {
     // The commit of the fixture is four hours old; the minimum is one hour.
