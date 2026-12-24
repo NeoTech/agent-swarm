@@ -24,9 +24,32 @@ fn the_reason_is_a_fixed_text_with_no_path_or_pause_text() {
     }
 }
 
+fn lease(key: &str, pr: Option<u64>) -> Held {
+    Held {
+        key: key.into(),
+        kind: String::new(),
+        holder: "w1".into(),
+        lease_id: String::new(),
+        pr,
+    }
+}
+
 #[test]
-fn the_keys_owe_one_release_for_each_thread() {
-    let keys = ["issue:7", "file:pr/7", "review", "file:a.md", "issue:9"].map(String::from);
-    let threads = threads(&keys);
-    assert_eq!(threads, [(7, &keys[0]), (9, &keys[4])]);
+fn the_leases_owe_one_release_for_each_thread() {
+    let keys = ["issue:7", "file:pr/7", "review", "file:a.md", "issue:9"];
+    let leases = keys.map(|key| lease(key, None));
+    assert_eq!(threads(&leases), [(7, "issue:7"), (9, "issue:9")]);
+}
+
+/// #626: the record can be on the PR of the issue. Only the link of an issue
+/// lease counts, and a PR with its own lease is one thread.
+#[test]
+fn the_linked_pr_of_an_issue_lease_is_a_thread_too() {
+    let leases = [
+        lease("issue:7", Some(9)),
+        lease("file:pr/9", Some(9)),
+        lease("review", Some(11)),
+        lease("file:a.md", Some(12)),
+    ];
+    assert_eq!(threads(&leases), [(7, "issue:7"), (9, "issue:7")]);
 }

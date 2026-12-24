@@ -495,7 +495,8 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   `RESULT: DONE`.
 - **Ownership records (#623).** When the loop releases a left lease
   `issue:<N>` or `file:pr/<N>`, it also releases the open ownership record of
-  this agent on issue or PR N. It posts the `Ownership released:` comment of
+  this agent on issue or PR N, and on the linked PR of an issue lease
+  (`coor lease take <N> --pr <M>`, #626). It posts the `Ownership released:` comment of
   the Camcraft `issue-claims` procedure with the final head (`unknown` on an
   issue), `no verdict was posted` (a reviewer record) and a fixed reason, for
   example `the PAUSE file of the agent, for example a budget stop`.
@@ -503,7 +504,12 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
     `State: active`, older than the stop, and with the exact agent id in its
     `Agent:` line. With no `Agent:` line, the exact last part of `Owner:`
     counts. When the loop is not sure, it releases nothing and logs
-    `left the ownership record <url> open: <why>`.
+    `left the ownership record <url> open: <why>`, one time in a run of the
+    loop.
+  - A thread keeps its record while the agent holds a lease of it. When the
+    answer of a lease release is lost, the loop reads the lease list. If that
+    fails too, the record release waits in `record-release.json` until a
+    round start can read the list (#626).
   - The GitHub calls of one stop take at most about 6 seconds (`gh`, or the
     program in `COOR_GH`; the repository is `REPO` of `agent.env`).
   - A failed release stays in `record-release.json` with the agent id, `REPO`

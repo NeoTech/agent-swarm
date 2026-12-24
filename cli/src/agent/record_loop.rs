@@ -4,8 +4,10 @@ use std::time::{Duration, Instant};
 
 use crate::error::CoorError;
 use crate::issue_source::{run_program, ENV_GH};
+use crate::lease_release::{self, Held};
 
 use super::env_file as keys;
+use super::leases::Ended;
 use super::record;
 use super::record_owed::{self as ro, Owed};
 use super::record_release::{self as rr, Ctx};
@@ -27,17 +29,25 @@ fn reason(pause: Option<&str>, when: &str) -> &'static str {
     }
 }
 
-/// The first key of each thread that the lease keys name.
-fn threads(keys: &[String]) -> Vec<(u64, &String)> {
-    let mut threads: Vec<(u64, &String)> = Vec::new();
-    for key in keys {
-        if let Some(number) = rr::thread_of(key) {
-            if threads.iter().all(|(n, _)| *n != number) {
-                threads.push((number, key));
+/// Each thread of the leases, with the key of its first lease: the thread
+/// that the key names and, for an issue lease, its linked PR (#626).
+fn threads(leases: &[Held]) -> Vec<(u64, &str)> {
+    let mut threads: Vec<(u64, &str)> = Vec::new();
+    for lease in leases {
+        let linked = lease.pr.filter(|_| lease.key.starts_with("issue:"));
+        for number in rr::thread_of(&lease.key).into_iter().chain(linked) {
+            if key_on(&threads, number).is_none() {
+                threads.push((number, &lease.key));
             }
         }
     }
     threads
+}
+
+/// The lease key of the thread `number`, if the list has it.
+fn key_on<'k>(threads: &[(u64, &'k str)], number: u64) -> Option<&'k str> {
+    let found = threads.iter().find(|(n, _)| *n == number);
+    found.map(|(_, key)| *key)
 }
 
 impl Loop<'_> {
@@ -74,8 +84,8 @@ impl Loop<'_> {
     /// Before the release of the left leases: write what the stop owes to the
     /// file, so that a kill at any later moment leaves it for the next start.
     /// With no `REPO` or no known login nothing is sure: the stop owes nothing.
-    pub(super) fn owe_records(&mut self, keys: &[String], when: &str) -> Vec<Owed> {
-        let threads = threads(keys);
+    pub(super) fn owe_records(&mut self, held: &[Held], when: &str) -> Vec<Owed> {
+        let threads = threads(held);
         if threads.is_empty() {
             return Vec::new();
         }
@@ -98,7 +108,7 @@ impl Loop<'_> {
                 repo: repo.to_string(),
                 login: login.clone(),
                 number,
-                key: key.clone(),
+                key: key.to_string(),
                 reason: why.to_string(),
                 stopped: stopped.clone(),
             })
@@ -110,25 +120,61 @@ impl Loop<'_> {
     }
 
     /// After the release of the left leases: release the records on the
-    /// threads of the released keys. Only a failure stays in the file.
-    pub(super) fn release_records(&self, mut owed: Vec<Owed>, released: &[String]) {
+    /// threads of the released leases. A thread with a lease that is left
+    /// keeps its record. The file keeps only a failure, and a thread with a
+    /// lease release whose result is not known (#626).
+    pub(super) fn release_records(&self, owed: Vec<Owed>, ended: &Ended) {
         if owed.is_empty() {
             return;
         }
         let mut all = self.kept_records();
         all.retain(|item| !owed.contains(item));
-        let done = threads(released);
-        owed.retain(|o| done.iter().any(|(number, _)| *number == o.number));
-        all.extend(self.run_owed(owed));
+        let released = threads(&ended.released);
+        let refused = threads(&ended.refused);
+        let unknown = threads(&ended.unknown);
+        let mut due = Vec::new();
+        for mut item in owed {
+            if key_on(&refused, item.number).is_some() {
+                continue;
+            }
+            if key_on(&unknown, item.number).is_some() {
+                all.push(item);
+            } else if let Some(key) = key_on(&released, item.number) {
+                item.key = key.to_string();
+                due.push(item);
+            }
+        }
+        all.extend(self.run_owed(due));
         self.write_kept(&all);
+    }
+
+    /// The kept releases that can run now. A thread with a live lease of this
+    /// agent is work again: the end of that lease owes the release (#626).
+    fn due_records(&self) -> Result<Vec<Owed>, CoorError> {
+        let mut kept = self.kept_records();
+        if !kept.is_empty() {
+            let held = lease_release::held_retry(&self.client, &self.me)?;
+            let live = threads(&held);
+            kept.retain(|item| key_on(&live, item.number).is_none());
+        }
+        Ok(kept)
     }
 
     /// At a round start: learn the login for the next stop, which can have no
     /// network, and try the kept releases one more time.
     pub(super) fn retry_records(&mut self) {
         self.read_login();
+        let due = match self.due_records() {
+            Ok(due) => due,
+            Err(err) => {
+                self.log.line(&format!(
+                    "the kept ownership record releases wait for the next round: cannot list the leases: {err}"
+                ));
+                return;
+            }
+        };
         // The file goes only after the try: a kill during the try keeps it.
-        for item in self.run_owed(self.kept_records()) {
+        for item in self.run_owed(due) {
             self.log.line(&format!(
                 "gave up the ownership record release on #{}: post it by hand",
                 item.number
@@ -151,7 +197,8 @@ impl Loop<'_> {
                     Err(err) => Err(CoorError::Transport(err.clone())),
                 };
                 match &result {
-                    Ok(lines) => lines.iter().for_each(|line| self.log.line(line)),
+                    // #626: a record that stays open gives its line one time.
+                    Ok(lines) => lines.iter().for_each(|line| self.log.line_once(line)),
                     Err(err) => self.log.line(&format!(
                         "cannot release the ownership record on #{} ({}): {err}",
                         item.number, item.key

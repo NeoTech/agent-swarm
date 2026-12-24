@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: `coor agent run` releases more of its own ownership records
+  (#626).**
+  - A lease release whose answer is lost no longer drops the record release.
+    The loop reads the lease list. With no list, it waits for a round start
+    that can read it.
+  - The record on the linked PR of an issue lease (`--pr`) is released too.
+  - A thread keeps its record while the agent holds a lease of it.
+  - The line `left the ownership record ... open` comes one time in a run of
+    the loop, not at each stop.
+
 ## 0.1.21 (2026-12-23)
 
 Read the [upgrade notes](#upgrade-notes-0121) before you upgrade. Update the
