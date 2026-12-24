@@ -2405,7 +2405,8 @@ viewer in its bell and inbox. The viewer is the console sender ID
 `web-console-<user>`. The page also treats the legacy form
 `web-console:<user>` as the viewer. It keeps unread state in browser storage, per
 channel and viewer. Click a toast to open its message and mark it read in that
-browser. This action does not send an ack. Seen sends an ack. All readers see
+browser. This action does not send an ack. Seen sends an ack. `Seen, all`
+sends one ack for each unread message of the inbox. All readers see
 `seen by <name>` under the source message. After 30 minutes without an ack,
 only the sender sees `not seen yet`. Browser notifications are off until the
 user enables them for the current page. Use generic text such as

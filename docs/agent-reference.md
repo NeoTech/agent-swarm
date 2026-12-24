@@ -653,6 +653,12 @@ confirms the start (#589); `--started` exits 4 when the take ended. A
 `note:` line names what was not read; with `--json` and `--take` it is on
 stderr.
 
+What did not change comes from a cache on this computer, at most 60 seconds
+old; `--take` reads the chosen PR at GitHub first. stderr has the number of
+GitHub requests. A rate limit of GitHub stops the command with one line that
+says when it resets (exit 1): wait until then, do not run it again before
+(docs/digest.md, "GitHub requests and the cache").
+
 ## coor repo
 
 Role: none (it uses the login of `gh`). Delete the finished branches of a

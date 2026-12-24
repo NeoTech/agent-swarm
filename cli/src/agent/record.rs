@@ -1,6 +1,7 @@
 //! The records of `coor agent run` (NeoTech/agent-swarm#330): `loop.log` with UTC times (RFC 3339), one `runs/sessions.tsv` line for each session, and the count of sessions of one UTC day for DAILY_MAX.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -46,6 +47,8 @@ pub struct Log {
     token: Token,
     /// The time of the last line (Unix seconds), for [`Log::beat_at`].
     last: Cell<i64>,
+    /// The lines of [`Log::line_once`].
+    once: RefCell<BTreeSet<String>>,
 }
 
 /// The heartbeat line of a loop that waits or runs a session (#328: `coor agent soak`).
@@ -57,6 +60,14 @@ impl Log {
             path: root.join(LOG_FILE),
             token,
             last: Cell::new(now()),
+            once: RefCell::default(),
+        }
+    }
+
+    /// Write a line that this loop did not write with this call before (#626).
+    pub fn line_once(&self, text: &str) {
+        if self.once.borrow_mut().insert(text.to_string()) {
+            self.line(text);
         }
     }
 
@@ -165,6 +176,21 @@ mod tests {
         let text = std::fs::read_to_string(dir.join(LOG_FILE)).unwrap();
         assert!(!text.contains(secret), "{text}");
         assert!(text.contains("plain line"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #626: a record that stays open gives its line at the first stop only.
+    #[test]
+    fn a_line_once_is_written_one_time() {
+        let dir = std::env::temp_dir().join(format!("coor-once-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Log::new(&dir, Token::new("t0ken-of-a-test").unwrap());
+        for line in ["left A open", "left A open", "left B open", "left A open"] {
+            log.line_once(line);
+        }
+        let text = std::fs::read_to_string(dir.join(LOG_FILE)).unwrap();
+        assert_eq!(text.matches("left A open").count(), 1, "{text}");
+        assert_eq!(text.matches("left B open").count(), 1, "{text}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

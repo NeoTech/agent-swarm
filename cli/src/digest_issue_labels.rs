@@ -10,6 +10,10 @@ use crate::digest_github::{names, parallel, LIST_LIMIT};
 use crate::digest_rules::DigestRules;
 use crate::error::CoorError;
 
+/// The fields of the open issue list and of one linked issue.
+pub(crate) const LABEL_LIST_FIELDS: &str = "number,labels";
+pub(crate) const LABEL_VIEW_FIELDS: &str = "labels,state,url";
+
 /// The labels of the open issues, and of each issue that a PR links and the
 /// open list does not hold (a closed issue). An issue that cannot be read
 /// counts as P1: in doubt, it waits.
@@ -74,7 +78,7 @@ fn read_all(
         "--limit",
         &limit,
         "--json",
-        "number,labels",
+        LABEL_LIST_FIELDS,
     ]);
     let issue_list: Vec<Value> =
         serde_json::from_str(&gh(&list)?).map_err(|_| bad("no issue list"))?;
@@ -104,7 +108,7 @@ fn read_all(
             "--repo",
             repo,
             "--json",
-            "labels,state,url",
+            LABEL_VIEW_FIELDS,
         ]);
         let text = gh(&view).ok()?;
         let item: Value = serde_json::from_str(&text).ok()?;
@@ -135,7 +139,7 @@ fn read_all(
 /// number of a PR, with a `/pull/` URL (#600): an open PR is not an open
 /// issue. Only the end of the path counts, so a repository named `issues`
 /// does not make a PR an issue. A URL that was not read is not an issue.
-fn is_issue_url(url: &Value, number: u64) -> bool {
+pub(crate) fn is_issue_url(url: &Value, number: u64) -> bool {
     url.as_str()
         .is_some_and(|u| u.ends_with(&format!("/issues/{number}")))
 }
