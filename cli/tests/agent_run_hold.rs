@@ -258,6 +258,54 @@ mod unix {
         assert_one_release(&agent, PAUSE);
     }
 
+    /// #626: the agent took the lease again before the retry. The kept entry
+    /// goes, and the end of the new lease releases the record, one time.
+    #[test]
+    fn a_kept_release_with_a_live_lease_is_left_to_the_end_of_that_lease() {
+        let agent = Agent::new("claude", &[]);
+        let mut child = paused(&agent);
+        take(&agent, "7");
+        reviewer_record(&agent);
+        lose_the_release_answer(&agent, false);
+        let pause = agent.root().join("PAUSE");
+        std::fs::write(&pause, "hour budget used\n").unwrap();
+        std::fs::remove_file(agent.root().join("STOP")).unwrap();
+        agent.wait_log("the result of the release of the lease issue:7 is not", 10);
+        term(&child);
+        assert!(child.wait().unwrap().success());
+        take(&agent, "7");
+        let leases = &agent.f.broker.state.leases;
+        leases.refuse_lists.store(false, Ordering::SeqCst);
+        std::fs::remove_file(&pause).unwrap();
+        let next = agent.run(&["--rounds", "1"], "ok");
+        assert_eq!(next.code, Some(0), "{}", next.stderr);
+        assert_one_release(&agent, "session ended");
+    }
+
+    /// #626: one of the two leases of thread 7 is refused at the pause. The
+    /// record stays until the end of the loop releases that lease too.
+    #[test]
+    fn a_thread_with_a_lease_that_is_left_keeps_its_record() {
+        let agent = Agent::new("claude", &[]);
+        let mut child = paused(&agent);
+        take(&agent, "7");
+        take(&agent, "file:pr/7");
+        reviewer_record(&agent);
+        let leases = &agent.f.broker.state.leases;
+        leases.fail_releases.store(1, Ordering::SeqCst);
+        hold_all(&agent);
+        std::fs::remove_file(agent.root().join("STOP")).unwrap();
+        wait_for("the status with the count", || {
+            stopped_texts(&agent).contains(&"HOLD all from lead; released 1 lease".to_string())
+        });
+        let log = agent.log();
+        assert!(log.contains("cannot release the lease file:pr/7"), "{log}");
+        assert!(!agent.fake.join("gh.posts").exists(), "a post was made");
+        term(&child);
+        assert!(child.wait().unwrap().success());
+        assert_one_release(&agent, "a HOLD");
+    }
+
     /// #626: the lease names issue 7 and links PR 9; the record is on PR 9.
     #[test]
     fn a_record_on_the_linked_pr_of_an_issue_lease_is_released() {
