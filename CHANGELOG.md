@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Changed: `coor digest` reads only what changed at GitHub (#634).** Before,
+  each run made 100 or more requests on a repository with 80 open PRs. Now a
+  run with nothing changed makes at most 5. The lists do not change.
+  - The diff and the file list of a PR are kept by its full head SHA. One
+    GraphQL query reads the open PRs, and only a PR that changed is read
+    again. All agents of one user on one computer share the cache.
+  - An answer is at most 60 seconds old. `--help-wanted --take` reads the
+    chosen PR at GitHub before it takes the lease.
+  - The cache is in the cache folder of the user, or in `COOR_CACHE_DIR`. It
+    has the text of PRs, also of private repositories, and only the user can
+    open it. It has no token.
+  - A rate limit of GitHub stops the command with one line: what ran out and
+    when it resets. Before, a part of the reads could fail with only a note.
+  - stderr has a new line: `coor digest: GitHub requests: <n>`.
 - Fixed: the web console shows a person message one time (#627). While the
   Person messages list is open, no toast repeats its messages, and a message
   that is marked as seen has no toast. Each card says `to you` or

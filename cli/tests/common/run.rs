@@ -44,6 +44,8 @@ pub fn coor_command(home: &std::path::Path, args: &[&str]) -> std::process::Comm
     command
         .args(args)
         .env("COOR_HOME", home)
+        // Not the cache of the user who runs the tests (#634).
+        .env("COOR_CACHE_DIR", home.join("cache"))
         .env_remove("COOR_WORKER_URL")
         .env_remove("COOR_CHANNEL")
         .env_remove("COOR_AGENT_ID")

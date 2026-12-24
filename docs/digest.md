@@ -177,6 +177,44 @@ first line `<!-- coor-digest -->`. A repeat run edits the comment of the same
 GitHub account that starts with that line. It does not add a second one.
 A digest longer than a GitHub comment (65,536 characters) is refused.
 
+## GitHub requests and the cache
+
+Many agents on one computer share one GitHub account and its limit of
+requests for each hour. So `coor digest` reads only what changed
+(NeoTech/agent-swarm#634). What it lists does not depend on the cache.
+
+- **The number.** A line on stderr is `coor digest: GitHub requests: <n>`, in
+  each mode, also with `--json`.
+- **What belongs to one head.** The diff and the file list of a PR are kept
+  by repository, PR, full head SHA and base branch. A PR with the same head
+  costs no diff request.
+- **What changes.** One GraphQL query reads 100 open PRs, with labels, checks
+  and merge state. The comments, reviews and commits are read again only for
+  a PR whose head, base, `updatedAt`, comments or reviews changed, up to 20
+  PRs in one request.
+- **Age.** An answer that can change is at most 60 seconds old. `--take`
+  reads the chosen PR at GitHub before it takes the lease. When the PR
+  changed, it reads the list again. `--riders` reads its second list at GitHub.
+  `--mine` uses no cache.
+- **A rate limit.** The command stops at once, exits 1 and prints one line
+  with no list. It does not try again:
+
+  ```text
+  GitHub rate limit: the 5000 GraphQL points of this account ran out; it resets at 2026-12-24T15:17:34Z, in 17 min. No list is shown (GitHub requests: 3)
+  ```
+
+- **The folder.** `COOR_CACHE_DIR` (a full path), or `coor` in the cache
+  folder of the user: `$XDG_CACHE_HOME` or `~/.cache` on Linux,
+  `~/Library/Caches` on macOS, `%LOCALAPPDATA%\coor\cache` on Windows. The
+  files have the text of PRs, also of private repositories: on Linux and
+  macOS only the user can open them (folders 0700, files 0600). They hold no
+  token. Files older than 14 days go, and the oldest files above 256 MB. You
+  can delete the folder at any time.
+- **Without the cache.** A file that is broken is read again. When the folder
+  cannot be written (for example in a sandbox), one line on stderr says so,
+  and the command reads GitHub. A program in `COOR_GH` that does not know the
+  GraphQL query gets the calls of before, with no cache.
+
 ## `--mine`: what changed on my PRs
 
 An author asks the opposite question: what changed on *my* PRs since I last

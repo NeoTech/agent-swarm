@@ -96,6 +96,29 @@ pub fn run_with_hint(
     timeout: Duration,
     hint: &str,
 ) -> Result<String, CoorError> {
+    let reply = run_reply(program, args, timeout, hint)?;
+    match reply.failed {
+        Some(err) => Err(err),
+        None => Ok(reply.text),
+    }
+}
+
+/// What a program wrote on stdout, also when it failed: `gh api --include`
+/// writes the status and the headers of an HTTP error there (#634).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub text: String,
+    pub failed: Option<CoorError>,
+}
+
+/// [`run_with_hint`], with the stdout of a program that ended with an error.
+/// `Err`: the program did not start or did not end.
+pub fn run_reply(
+    program: &str,
+    args: &[String],
+    timeout: Duration,
+    hint: &str,
+) -> Result<Reply, CoorError> {
     let failed = |text: String| {
         CoorError::Transport(format!(
             "the call of '{}' failed: {text}",
@@ -157,9 +180,15 @@ pub fn run_with_hint(
             .lines()
             .find(|line| !line.trim().is_empty())
             .unwrap_or("no error text");
-        return Err(failed(format!("{status}: {first}")));
+        return Ok(Reply {
+            text: text.unwrap_or_default(),
+            failed: Some(failed(format!("{status}: {first}"))),
+        });
     }
-    text
+    Ok(Reply {
+        text: text?,
+        failed: None,
+    })
 }
 
 /// The least time for the read of the pipes after the child ended.

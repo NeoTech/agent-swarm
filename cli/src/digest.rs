@@ -1,16 +1,21 @@
 //! `coor digest` (NeoTech/agent-swarm#351): a read-only list of the open PRs that wait for the maintainer's word; GitHub data from the GitHub CLI manual (`gh pr list --json`, `gh pr diff`, `gh api`), wait rules from crate::digest_rules.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 pub use crate::digest_args::{parse, DigestArgs, DEFAULT_REPO, USAGE};
+use crate::digest_cache::{Store, ENV_CACHE};
 use crate::digest_github::collect;
 use crate::digest_help;
+use crate::digest_help_render::to_stderr;
 use crate::digest_mine;
 use crate::digest_render::{self, POST_MARKER};
 use crate::digest_riders::Authors;
 use crate::digest_rules::{self, DigestRules, RulesSource, REPO_RULES_PATH};
+use crate::digest_session::{scope, Session};
 use crate::error::{one_line, CoorError};
-use crate::issue_source::{run_program, ENV_GH};
+use crate::issue_source::{run_reply, ENV_GH};
+use crate::next::system_now;
 use crate::settings::{home_dir, Overrides};
 
 /// The longest comment that GitHub takes.
@@ -178,13 +183,45 @@ pub fn run_env(
     Ok(text)
 }
 
-/// Run `coor digest`.
+/// Run `coor digest`: the reads go through the cache of
+/// crate::digest_session (#634), and stderr has the number of requests.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError> {
     let program = env(ENV_GH)
         .filter(|p| !p.trim().is_empty())
         .unwrap_or_else(|| "gh".into());
-    let gh = move |args: &[String]| run_program(&program, args, Duration::from_secs(120));
-    run_env(args, &gh, crate::next::system_now(), env)
+    let host = env("GH_HOST").filter(|host| !host.trim().is_empty());
+    // The threads of a run cannot share `env`.
+    let folders: HashMap<&str, String> = [ENV_CACHE, "XDG_CACHE_HOME", "HOME", "LOCALAPPDATA"]
+        .into_iter()
+        .filter_map(|key| Some((key, env(key)?)))
+        .collect();
+    let open = |repo: &str| {
+        let scope = scope(host.as_deref(), &program, repo);
+        Store::open(&|key| folders.get(key).cloned(), &scope)
+    };
+    let hint = "install the GitHub CLI";
+    let raw = |args: &[String]| run_reply(&program, args, Duration::from_secs(120), hint);
+    run_session(args, &Session::new(&raw, &system_now, &open), env)
+}
+
+/// Run `coor digest` in this session. A rate limit wins over each result:
+/// a list that was read in part is never shown.
+pub(crate) fn run_session(
+    args: &[String],
+    session: &Session<'_>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, CoorError> {
+    let gh = |args: &[String]| session.call(args);
+    let result = run_env(args, &gh, session.now(), env);
+    let stopped = session.stopped();
+    session.finish();
+    if let Some(line) = stopped {
+        return Err(CoorError::Service(line));
+    }
+    if let Some(used) = session.used() {
+        to_stderr(&format!("GitHub requests: {used}"));
+    }
+    result
 }
 
 #[cfg(test)]
