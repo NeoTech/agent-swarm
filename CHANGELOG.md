@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed: the web console shows a person message one time (#627). While the
+  Person messages list is open, no toast repeats its messages, and a message
+  that is marked as seen has no toast. Each card says `to you` or
+  `to everyone`. New button `Seen, all`: it confirms each unread message and
+  clears the bell; a login that cannot send only clears the bell.
 - Fixed: when `coor agent run` releases a left lease of a PR or its issue
   (for example at a budget pause), it now also releases the open ownership
   record of this agent on that thread (#623). It touches only a record that is
