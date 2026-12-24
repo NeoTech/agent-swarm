@@ -44,6 +44,8 @@ import { BUILD_LIMIT_MS, MAX_LEASES, RETENTION_MS } from "./protocol.js";
 import { legacyReviews } from "./workflow_service.js";
 
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
+/** The limit of a complete first part. It is a little lower, because the CLI refuses an answer of exactly 8 MiB. */
+export const FIRST_PART_BYTES = MAX_BACKUP_BYTES - 1024;
 
 /** Format 2 adds `workflow`, the queue state (NeoTech/agent-swarm#214). Restore still takes a format 1 snapshot. */
 const FORMAT = 2;
@@ -79,6 +81,14 @@ function referenceTime(exported: number, now: number): number {
 function tooLarge(size: number): BackupRefused {
   return new BackupRefused(
     `the channel snapshot has at least ${size} bytes and the limit of one snapshot is ${MAX_BACKUP_BYTES} bytes; export it in parts (coor backup export of a CLI with the version of this broker)`,
+    "backup_too_large",
+  );
+}
+
+/** The refusal of a first part whose leases and queue state alone are over the limit. No export can hold them. */
+function stateTooLarge(size: number): BackupRefused {
+  return new BackupRefused(
+    `the leases and the queue state alone have ${size} bytes and the limit of one backup part is ${FIRST_PART_BYTES} bytes; release leases that no agent uses, or take them with fewer modules, then export again`,
     "backup_too_large",
   );
 }
@@ -168,21 +178,18 @@ export class ChannelBackup {
     this.staging = new RestoreStaging(storage);
   }
 
-  /** The channel at `now`, with the messages that fit in `budget` bytes. Call it inside a transaction, after the purge. */
-  private snapshot(format: 2 | 3, channel: string, now: number, budget: number): Snapshot {
+  /** The channel at `now` with no message yet. Call it inside a transaction, after the purge. */
+  private state(format: 2 | 3, channel: string, now: number): Snapshot {
     const num = (key: string): number =>
       Number(this.storage.sql.exec("SELECT num FROM meta WHERE key = ?", key).toArray()[0]?.["num"] ?? 0);
-    const last = this.log.lastSeq();
-    const purged = num("purged_through");
     return {
       format,
       channel: this.log.channelName() ?? channel,
       exported_ms: now,
-      last_seq: last,
+      last_seq: this.log.lastSeq(),
       last_ts: num("last_ts"),
-      purged_through: purged,
-      // A message with no kind_v (written before #516) has no kind_v field, so that its snapshot stays as before.
-      messages: messageRun(this.storage, purged, last, budget),
+      purged_through: num("purged_through"),
+      messages: [],
       // A lease with no branch has no branch field, so that the snapshot of a lease with no link stays as before.
       leases: (
         this.storage.sql
@@ -201,7 +208,8 @@ export class ChannelBackup {
       // Count first: a log of many times the limit must not fill the memory of the channel object (#630).
       const least = logBytes(this.storage);
       if (least > MAX_BACKUP_BYTES) throw tooLarge(least);
-      const snapshot = this.snapshot(FORMAT, channel, now, Infinity);
+      const snapshot = this.state(FORMAT, channel, now);
+      snapshot.messages = messageRun(this.storage, snapshot.purged_through, snapshot.last_seq, Infinity);
       const size = jsonBytes(snapshot);
       if (size > MAX_BACKUP_BYTES) throw tooLarge(size);
       return snapshot;
@@ -210,7 +218,8 @@ export class ChannelBackup {
 
   /**
    * One part of a snapshot (#630). `{}` asks for the first part: the sequence state, all leases and the queue state
-   * from one transaction, and the first messages. A request with `after` asks for the next messages.
+   * from one transaction, and the first messages that fit beside them (none, if that state fills the part). A request
+   * with `after` asks for the next messages.
    */
   exportPart(channel: string, value: unknown, now: number): Snapshot | Tail {
     const input = object(value);
@@ -218,7 +227,13 @@ export class ChannelBackup {
       return exportTail(this.storage, this.log.channelName() ?? channel, input, this.log.lastSeq());
     return this.storage.transactionSync(() => {
       this.log.purge(now);
-      return this.snapshot(PARTS_FORMAT, channel, now, PART_BYTES);
+      const first = this.state(PARTS_FORMAT, channel, now);
+      const size = jsonBytes(first);
+      // The leases can change between two requests, so they cannot go into a later part.
+      if (size > FIRST_PART_BYTES) throw stateTooLarge(size);
+      const budget = Math.min(PART_BYTES, FIRST_PART_BYTES - size);
+      first.messages = messageRun(this.storage, first.purged_through, first.last_seq, budget, 0);
+      return first;
     });
   }
 

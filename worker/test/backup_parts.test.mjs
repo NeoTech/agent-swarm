@@ -2,8 +2,10 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ChannelBackup, MAX_BACKUP_BYTES } from "../dist/backup.js";
-import { RETENTION_MS } from "../dist/protocol.js";
+import { ChannelBackup, FIRST_PART_BYTES, MAX_BACKUP_BYTES } from "../dist/backup.js";
+import { jsonBytes } from "../dist/backup_parts.js";
+import { insertRows } from "../dist/backup_rows.js";
+import { MAX_LEASES, RETENTION_MS } from "../dist/protocol.js";
 import { append, channel, cut, exportParts, largeChannel } from "./support/backup.mjs";
 
 const CHANNEL = "example/test";
@@ -70,6 +72,69 @@ test("the parts of a channel over the limit restore all messages, nonces, leases
   assert.equal(append(target.log, CHANNEL, 1101, T0 + 4).message.seq, 1101);
 });
 
+/**
+ * A channel with 600 messages and `count` leases of 32 modules, each module with 256 characters. The first lease goes
+ * through the lease table. The others are copies of its row, because a take compares its modules with each live lease.
+ */
+function manyLeases(count, letter = "x") {
+  const made = channel();
+  // Each quote needs two bytes in JSON, so one message is larger than one lease of ASCII modules.
+  for (let n = 1; n <= 600; n += 1) append(made.log, CHANNEL, n, T0, String(n).padEnd(8000, '"'));
+  const modules = Array.from({ length: 32 }, (_, n) => String(n).padStart(2, "0") + letter.repeat(254));
+  made.leases.take({ key: "issue:10001", kind: "work", holder: "agent", modules, pr: null }, T0);
+  const [row] = made.db.sql.exec("SELECT * FROM leases").toArray();
+  const copies = Array.from({ length: count - 1 }, (_, n) => ({
+    ...row,
+    key: `issue:${10002 + n}`,
+    lease_id: `copy-${10002 + n}`.padEnd(row.lease_id.length, "0"),
+  }));
+  insertRows(made.db, "leases", Object.keys(row), copies);
+  return made;
+}
+
+test("a first part with large leases stays in the limit, and its parts restore the channel", () => {
+  const stateBytes = (count) => {
+    const first = manyLeases(count).backup.exportPart(CHANNEL, {}, T0 + 1);
+    return jsonBytes({ ...first, messages: [] });
+  };
+  const one = stateBytes(1);
+  // As many leases as fit: the space that stays is less than one lease, and thus less than one message.
+  const full = 1 + Math.floor((FIRST_PART_BYTES - one) / (stateBytes(2) - one));
+  assert.ok(full > 600 && full <= MAX_LEASES, String(full));
+  for (const count of [600, full]) {
+    const made = manyLeases(count);
+    const parts = exportParts(made.backup, CHANNEL, T0 + 1);
+    assert.equal(parts[0].leases.length, count);
+    // 600 leases leave space for some messages. The full state leaves space for none.
+    assert.equal(parts[0].messages.length > 0, count === 600, `${count} leases`);
+    for (const part of parts) assert.ok(jsonBytes(part) < MAX_BACKUP_BYTES, `${count} leases`);
+    const target = channel();
+    const answers = parts.map((part) => target.backup.restore(part, CHANNEL, T0 + 2).restored);
+    assert.deepEqual(
+      answers,
+      parts.map((_, index) => index + 1 === parts.length),
+    );
+    assert.equal(staged(target), 0);
+    assert.deepEqual(exportParts(target.backup, CHANNEL, T0 + 1), parts);
+  }
+});
+
+test("leases that alone are over the limit of a part are refused with the size and the cause", () => {
+  // A path can have letters of more than one byte.
+  const made = manyLeases(600, "é");
+  assert.throws(
+    () => made.backup.exportPart(CHANNEL, {}, T0 + 1),
+    (error) => {
+      assert.equal(error.code, "backup_too_large");
+      assert.match(error.message, /leases and the queue state alone/);
+      const [size, limit] = error.message.match(/[0-9]{4,}/g).map(Number);
+      assert.equal(limit, FIRST_PART_BYTES);
+      assert.ok(size > limit, String(size));
+      return true;
+    },
+  );
+});
+
 test("a part that is not the next part ends the restore and writes nothing", () => {
   const parts = cut(small().backup.export(CHANNEL, T0 + 10));
   const changes = {
@@ -134,7 +199,7 @@ test("a new channel object does not keep the messages of a restore that stopped"
   const parts = cut(small().backup.export(CHANNEL, T0 + 10));
   const target = channel();
   target.backup.restore(parts[0], CHANNEL, T0 + 20);
-  assert.equal(staged(target), 2);
+  assert.equal(staged(target), 3);
   const next = new ChannelBackup(target.db, target.log);
   assert.equal(staged(target), 0);
   assert.throws(() => next.restore(parts[1], CHANNEL, T0 + 21), /no restore is in progress/);

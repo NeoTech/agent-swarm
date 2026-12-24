@@ -17,7 +17,7 @@ import {
 } from "./backup_rows.js";
 import type { LogStorage } from "./log.js";
 
-/** The message bytes of one part. With 1000 leases and full queues, the first part stays below the 8 MiB limit. */
+/** The most message bytes of one part. The first part has fewer when its leases and queue state need the space. */
 export const PART_BYTES = 4 * 1024 * 1024;
 /** Format 3 is a snapshot in parts. The first part has all of format 2, but only the first messages. */
 export const PARTS_FORMAT = 3;
@@ -45,6 +45,7 @@ export interface Head {
   last_seq: number;
   last_ts: number;
   messages: Row[];
+  leases: Row[];
 }
 
 export function jsonBytes(value: unknown): number {
@@ -59,8 +60,11 @@ export function logBytes(storage: LogStorage): number {
   return Number(row?.["n"] ?? 0);
 }
 
-/** The messages after `after`, up to `last`, until they fill `budget` bytes. It gives at least one message if there is one. */
-export function messageRun(storage: LogStorage, after: number, last: number, budget: number): Row[] {
+/**
+ * The messages after `after`, up to `last`, until they fill `budget` bytes. It gives at least `least` messages, if
+ * there are so many: a later part must have one, so that the export advances.
+ */
+export function messageRun(storage: LogStorage, after: number, last: number, budget: number, least = 1): Row[] {
   const run: Row[] = [];
   let bytes = 0;
   let next = after;
@@ -72,7 +76,7 @@ export function messageRun(storage: LogStorage, after: number, last: number, bud
     for (const item of page) {
       const row = stored(item, MESSAGE_OPTIONAL);
       bytes += jsonBytes(row) + 1;
-      if (run.length > 0 && bytes > budget) return run;
+      if (run.length >= least && bytes > budget) return run;
       run.push(row);
       next = whole(row["seq"]);
     }
@@ -108,6 +112,7 @@ export class RestoreStaging<H extends Head> {
 
   clear(): void {
     this.storage.sql.exec("DROP TABLE IF EXISTS restore_messages");
+    this.storage.sql.exec("DROP TABLE IF EXISTS restore_leases");
     this.storage.sql.exec("DROP TABLE IF EXISTS restore_head");
   }
 
@@ -121,9 +126,12 @@ export class RestoreStaging<H extends Head> {
     sql.exec(
       "CREATE TABLE restore_head (id INTEGER PRIMARY KEY, body TEXT NOT NULL, seq INTEGER NOT NULL, ts_ms INTEGER NOT NULL)",
     );
+    // One row for each lease: a row of a Durable Object has at most 2 MB, and all leases together can have more.
+    sql.exec("CREATE TABLE restore_leases (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
+    for (const lease of head.leases) sql.exec("INSERT INTO restore_leases (body) VALUES (?)", JSON.stringify(lease));
     sql.exec(
       "INSERT INTO restore_head VALUES (1, ?, ?, ?)",
-      JSON.stringify({ ...head, messages: [] }),
+      JSON.stringify({ ...head, messages: [], leases: [] }),
       run.seq,
       run.time,
     );
@@ -150,6 +158,10 @@ export class RestoreStaging<H extends Head> {
     if (run.messages.length === 0) return bad();
     insertRows(this.storage, "restore_messages", [...MESSAGE, ...MESSAGE_OPTIONAL], run.messages);
     sql.exec("UPDATE restore_head SET seq = ?, ts_ms = ?", run.seq, run.time);
+    head.leases = sql
+      .exec("SELECT body FROM restore_leases ORDER BY id")
+      .toArray()
+      .map((lease) => object(JSON.parse(String(lease["body"])) as unknown) as Row);
     return { head, seq: run.seq };
   }
 

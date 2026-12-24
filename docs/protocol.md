@@ -2011,7 +2011,9 @@ a lower bound. Then ask for the parts with `POST backup/export`:
 
 - `{}` gives the first part. It has the fields of format 2 with
   `"format": 3`. The sequence state, all leases and the queue state are from
-  one transaction. `messages` has only the first messages (about 4 MiB).
+  one transaction. `messages` has only the first messages: at most about
+  4 MiB, and fewer if the leases and the queue state need the space. The list
+  can be empty. Then the first `after` is `purged_through`.
 - `{"after": <seq>, "last_seq": <seq>, "exported_ms": <time>}` gives the next
   part: `format`, `channel`, `exported_ms`, `last_seq`, `after` and
   `messages`. `after` is the last seq that the caller has. The other two
@@ -2021,6 +2023,11 @@ A stored message does not change, so the parts together are the channel at
 the time of the first part. A later message or lease is not in them. If the
 retention removed a message of a part, the broker refuses that part: start
 the export again.
+
+Each part is below 8 MiB. If the leases and the queue state alone are over
+that limit, the broker refuses the first part with `backup_too_large`. The
+text has their size and says what to do: release leases that no agent uses,
+or take them with fewer modules.
 
 `POST backup/restore` takes the parts in the same order. The answer is
 `{"restored": false, "after": <seq>}` until the last part, and

@@ -31,9 +31,13 @@ export function largeChannel(name, now) {
 export function exportParts(backup, name, now, between = () => {}) {
   const parts = [backup.exportPart(name, {}, now)];
   between();
-  const { last_seq, exported_ms } = parts[0];
-  while (parts.at(-1).messages.at(-1).seq < last_seq)
-    parts.push(backup.exportPart(name, { after: parts.at(-1).messages.at(-1).seq, last_seq, exported_ms }, now + 1));
+  const { last_seq, exported_ms, purged_through } = parts[0];
+  // A first part can have no message: its leases and queue state can fill it.
+  let after = parts[0].messages.at(-1)?.seq ?? purged_through;
+  while (after < last_seq) {
+    parts.push(backup.exportPart(name, { after, last_seq, exported_ms }, now + 1));
+    after = parts.at(-1).messages.at(-1).seq;
+  }
   return parts;
 }
 

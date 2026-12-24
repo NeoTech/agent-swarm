@@ -41,6 +41,17 @@ complete.
    goes to the caller. For each other error, the caller gets a general text
    for that route, and the broker log gets the name of the error. The text of
    a JSON or an SQL error can have snapshot content.
+7. **The first part counts its state first.** Many leases with long module
+   lists can have more than 4 MiB. The broker measures the leases and the
+   queue state, and only then adds the messages that fit. The first part can
+   have no message. If the state alone is over the limit, the broker refuses
+   the export and names the cause. Only about 980 leases or more with full
+   lists of long ASCII paths, or fewer with other letters, get there. Dropped:
+   leases in later parts. A lease changes between two requests, so the parts
+   would not agree without a stored copy (item 2).
+8. **A staged lease has its own row.** A row of a Durable Object has at most
+   2 MB. The leases of a first part together can have more, so the restore
+   does not keep them in one row.
 
 Not exercised: a deployed broker, and a log near the memory limit of a
 channel object. The tests use a log of about 9 MiB.
