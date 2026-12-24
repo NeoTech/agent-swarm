@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fixed: `coor agent run` releases more of its own ownership records
+  (#626).**
+  - A lease release whose answer is lost no longer drops the record release.
+    The loop reads the lease list. With no list, it waits for a round start
+    that can read it.
+  - The record on the linked PR of an issue lease (`--pr`) is released too.
+  - A thread keeps its record while the agent holds a lease of it.
+  - The line `left the ownership record ... open` comes one time in a run of
+    the loop, not at each stop.
 - **Changed: `coor digest` reads only what changed at GitHub (#634).** Before,
   each run made 100 or more requests on a repository with 80 open PRs. Now a
   run with nothing changed makes at most 5. The lists do not change.

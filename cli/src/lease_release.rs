@@ -21,6 +21,8 @@ pub struct Held {
     pub holder: String,
     /// The id of this one lease of the key; empty when the broker gave none.
     pub lease_id: String,
+    /// The linked pull request (docs/protocol.md, section 7, "Links").
+    pub pr: Option<u64>,
 }
 
 /// Why a release did not happen.
@@ -46,6 +48,7 @@ pub fn listed(client: &Client) -> Result<Vec<Held>, CoorError> {
                         kind: lease["kind"].as_str().unwrap_or("").to_string(),
                         holder: lease["holder"].as_str()?.to_string(),
                         lease_id: lease["lease_id"].as_str().unwrap_or("").to_string(),
+                        pr: lease["pr"].as_u64().filter(|pr| *pr > 0),
                     })
                 })
                 .collect()
@@ -205,6 +208,7 @@ mod tests {
             kind: kind.into(),
             holder: "bot".into(),
             lease_id: "q3V9x0aT2bK7mN4p".into(),
+            pr: None,
         }
     }
 
