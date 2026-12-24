@@ -47,6 +47,26 @@ case "$tool" in
 esac
 "#;
 
+/// The fake GitHub CLI (#623): it records each call, answers the login
+/// `bot`, the comments of `gh.thread` (JSON lines), a post, and one head for
+/// each PR. The loop gets it in COOR_GH, so no test reaches a real `gh`. With
+/// the file `gh.slow` each call after the login takes 5 seconds; with the file
+/// `gh.down` each call fails.
+const FAKE_GH: &str = r#"#!/bin/sh
+printf '%s\n' "$*" >> "$FAKE_DIR/gh.calls"
+[ -f "$FAKE_DIR/gh.down" ] && exit 1
+case "$*" in
+  "api user"*) echo bot; exit 0 ;;
+esac
+[ -f "$FAKE_DIR/gh.slow" ] && sleep 5
+case "$*" in
+  *POST*) printf '%s\n' "$*" >> "$FAKE_DIR/gh.posts"; echo url ;;
+  *"/pulls/"*) echo 89abcdef0123456789abcdef0123456789abcdef ;;
+  *"/comments"*) cat "$FAKE_DIR/gh.thread" 2>/dev/null ;;
+  *) exit 1 ;;
+esac
+"#;
+
 pub struct Agent {
     pub f: Fixture,
     pub bin: PathBuf,
@@ -87,9 +107,15 @@ impl Agent {
         agent.set_env(&set);
         std::fs::create_dir_all(&agent.bin).unwrap();
         std::fs::create_dir_all(&agent.fake).unwrap();
-        for name in ["claude", "codex", "grok", "agy"] {
+        for (name, text) in [
+            ("claude", FAKE),
+            ("codex", FAKE),
+            ("grok", FAKE),
+            ("agy", FAKE),
+            ("fake-gh", FAKE_GH),
+        ] {
             let path = agent.bin.join(name);
-            std::fs::write(&path, FAKE).unwrap();
+            std::fs::write(&path, text).unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         agent
@@ -120,6 +146,7 @@ impl Agent {
             .env("FAKE_MODE", mode)
             .env("XAI_API_KEY", "fake-key-not-for-grok")
             .env("COOR_CHANNEL", "Other/Channel")
+            .env("COOR_GH", self.bin.join("fake-gh"))
             .env_remove("CLAUDECODE")
             .env_remove("CODEX_SANDBOX")
             .env_remove("CODEX_THREAD_ID");

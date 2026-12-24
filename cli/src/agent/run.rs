@@ -63,6 +63,7 @@ pub struct Loop<'a> {
     pub fast_failures: u32,
     /// #528: the leases that the end of a held session released; the next pause status names them.
     pub released_unshown: usize,
+    pub gh_login: Option<String>, // #623: the last login that `gh` gave, for a stop with no network
     /// The session status and the time of its last send (#357); `None` outside a session.
     pub session_beat: Option<super::beat::Beat>,
 }
@@ -178,6 +179,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         session_beat: None,
         fast_failures: 0,
         released_unshown: 0,
+        gh_login: None,
     };
     agent.log.line(&format!(
         "start: agent {} ({}) tool {} pid {}",
@@ -278,8 +280,7 @@ impl Loop<'_> {
         reason.is_some()
     }
 
-    /// Write the STOP file with the reason, so that no new session starts
-    /// until a person removes it.
+    /// Write the STOP file with the reason: no new session until a person removes it.
     pub fn self_stop(&mut self, why: &str) {
         let stop = self.layout.stop_file();
         let text = format!(

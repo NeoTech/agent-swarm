@@ -493,6 +493,24 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   releases each lease of the agent (no session holds it now), reports the
   status, and sleeps `SLEEP_S`, or `IDLE_SLEEP_S` after an answer that is not
   `RESULT: DONE`.
+- **Ownership records (#623).** When the loop releases a left lease
+  `issue:<N>` or `file:pr/<N>`, it also releases the open ownership record of
+  this agent on issue or PR N. It posts the `Ownership released:` comment of
+  the Camcraft `issue-claims` procedure with the final head (`unknown` on an
+  issue), `no verdict was posted` (a reviewer record) and a fixed reason, for
+  example `the PAUSE file of the agent, for example a budget stop`.
+  - The record must be surely its own: written by the `gh` login of the loop,
+    `State: active`, older than the stop, and with the exact agent id in its
+    `Agent:` line. With no `Agent:` line, the exact last part of `Owner:`
+    counts. When the loop is not sure, it releases nothing and logs
+    `left the ownership record <url> open: <why>`.
+  - The GitHub calls of one stop take at most about 6 seconds (`gh`, or the
+    program in `COOR_GH`; the repository is `REPO` of `agent.env`).
+  - A failed release stays in `record-release.json` with the agent id, `REPO`
+    and login of the stop. The next round start tries it one more time, then
+    logs `gave up ... post it by hand`. The thread is read before each try, so
+    a release is not posted twice. With no `REPO` or no known login at the
+    stop, nothing is kept.
 - **Pauses.** The `STOP` file; the `PAUSE` file (#537), with the same
   effect, for a tool that is not the operator, for example a budget pacer:
   it writes `PAUSE` with the reason in its first line and removes it to

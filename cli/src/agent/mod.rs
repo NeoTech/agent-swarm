@@ -51,6 +51,12 @@ pub mod prompt;
 #[cfg(unix)]
 pub mod record;
 #[cfg(unix)]
+mod record_loop;
+#[cfg(unix)]
+mod record_owed;
+#[cfg(unix)]
+mod record_release;
+#[cfg(unix)]
 mod round;
 #[cfg(unix)]
 pub mod run;

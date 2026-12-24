@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed: when `coor agent run` releases a left lease of a PR or its issue
+  (for example at a budget pause), it now also releases the open ownership
+  record of this agent on that thread (#623). It touches only a record that is
+  surely its own, and says so in the log when it is not sure. A failed post is
+  tried one more time at the next round start.
 - Added: `coor digest --help-wanted` can want reviews from another vendor
   than the writer (#622). The vendor is the known word after the id of an
   `Agent:` line (`Agent: rock-jay · Claude`) or in parentheses. Two keys of

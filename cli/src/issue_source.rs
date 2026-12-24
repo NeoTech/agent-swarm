@@ -3,6 +3,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::error::{one_line, CoorError};
@@ -112,11 +113,11 @@ pub fn run_with_hint(
     let stdout = child
         .stdout
         .take()
-        .map(|pipe| std::thread::spawn(move || read_bounded(pipe, "the list from GitHub")));
+        .map(|pipe| read_apart(move || read_bounded(pipe, "the list from GitHub")));
     let stderr = child
         .stderr
         .take()
-        .map(|pipe| std::thread::spawn(move || read_bounded(pipe.take(4096), "the error text")));
+        .map(|pipe| read_apart(move || read_bounded(pipe.take(4096), "the error text")));
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -133,13 +134,21 @@ pub fn run_with_hint(
             Err(err) => return Err(failed(format!("cannot wait for it ({err})"))),
         }
     };
-    let joined = |handle: Option<std::thread::JoinHandle<Result<String, CoorError>>>| match handle
-        .map(std::thread::JoinHandle::join)
-    {
-        Some(Ok(result)) => result,
-        _ => Err(CoorError::Io(
-            "cannot read the output of the child process".into(),
-        )),
+    // A process that the child started can hold the pipes open after the child
+    // ended: the two reads share the rest of the time limit (#623).
+    let end = (start + timeout).max(Instant::now() + PIPE_GRACE);
+    let joined = |answer: Option<Receiver<Result<String, CoorError>>>| {
+        let left = end.saturating_duration_since(Instant::now());
+        match answer.map(|answer| answer.recv_timeout(left)) {
+            Some(Ok(result)) => result,
+            Some(Err(RecvTimeoutError::Timeout)) => Err(failed(format!(
+                "its output did not end in {} seconds",
+                timeout.as_secs()
+            ))),
+            _ => Err(CoorError::Io(
+                "cannot read the output of the child process".into(),
+            )),
+        }
     };
     let text = joined(stdout);
     if !status.success() {
@@ -151,6 +160,21 @@ pub fn run_with_hint(
         return Err(failed(format!("{status}: {first}")));
     }
     text
+}
+
+/// The least time for the read of the pipes after the child ended.
+const PIPE_GRACE: Duration = Duration::from_millis(500);
+
+/// Read on a thread; the answer comes on the channel.
+fn read_apart(
+    read: impl FnOnce() -> Result<String, CoorError> + Send + 'static,
+) -> Receiver<Result<String, CoorError>> {
+    let (send, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // The receiver is gone after the time limit: then nobody waits.
+        let _ = send.send(read());
+    });
+    answer
 }
 
 /// Read the issue list as JSON text.
@@ -177,6 +201,18 @@ pub fn read(source: &Source) -> Result<String, CoorError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #623: the time limit holds also when a process of the child keeps the
+    /// pipe open.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_that_stays_open_does_not_pass_the_time_limit() {
+        let args = ["-c".to_string(), "sleep 8 & echo text".to_string()];
+        let start = Instant::now();
+        let result = run_program("sh", &args, Duration::from_secs(1));
+        assert!(result.is_err(), "{result:?}");
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
 
     #[test]
     fn the_source_of_each_option() {

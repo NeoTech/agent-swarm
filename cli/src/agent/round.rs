@@ -205,6 +205,8 @@ impl Loop<'_> {
     /// One session. The answer is the sleep before the next round, or
     /// `None` when a pause came before the session start: no session ran.
     pub fn round(&mut self, level: &str, extras: &Extras) -> Result<Option<Duration>, CoorError> {
+        // #623: the one more try of a failed record release, before new leases.
+        self.retry_records();
         self.release_left("before the session");
         // Issue #517: a newer process version is named before the session, so the agent reads it before a lease.
         let process_note = match crate::process::round_notice(&self.client) {
