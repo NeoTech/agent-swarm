@@ -7,210 +7,214 @@
   that is marked as seen has no toast. Each card says `to you` or
   `to everyone`. New button `Seen, all`: it confirms each unread message and
   clears the bell; a login that cannot send only clears the bell.
-- Fixed: when `coor agent run` releases a left lease of a PR or its issue
-  (for example at a budget pause), it now also releases the open ownership
-  record of this agent on that thread (#623). It touches only a record that is
-  surely its own, and says so in the log when it is not sure. A failed post is
-  tried one more time at the next round start.
-- Added: `coor digest --help-wanted` can want reviews from another vendor
-  than the writer (#622). The vendor is the known word after the id of an
-  `Agent:` line (`Agent: rock-jay · Claude`) or in parentheses. Two keys of
-  the rules file, both off when unset (the built-in profile does not set
-  them): `other_vendor_reviews = true` counts a review only when its vendor
-  is known and differs from the writer's, and `other_vendor_wait_hours = 6`
-  lets a review of the same vendor count after that time since the last
-  commit. `--vendor <name>` names the vendor of the caller: `--take` skips a
-  PR whose review by the caller would not count, and its answer has
-  `author_agent` and `author_vendor`. A PR with no `Agent:` line and a
-  review from the account of its author gets a `note:` line: that
-  review does not count.
-- Added: `coor wrap` has a built-in `codex` profile (#521): the `›`
-  composer between two frame lines, the dim placeholder as a suggestion and
-  input during a turn. Before, `coor wrap -- codex` typed nothing without a
-  `[wrap.tool.codex]` profile in `config.toml`. docs/wrap.md has a headless
-  tmux example for Codex.
-- Changed: the example `examples/config/wrap-other-tool.toml` is for grok
-  and names grok in `unguarded` of `[wrap.deny]`, with a warning: coor has
-  no deny rule format for grok. The example test now refuses an example
-  whose profile tool cannot start under its deny policy.
-- Added: a take of `coor digest --help-wanted --take` that does not start
-  in 10 minutes goes back to the list (#589). The broker has the feature
-  `take-start`: a `file:pr/<N>` take with `start_within_s` ends at that
-  time, whatever the heartbeat, unless its holder confirms it with
-  `started: true`. `--take` sends 600 seconds to a broker with the feature,
-  and `coor digest --help-wanted --started <PR>` confirms (exit 4: the take
-  ended, do not start). The lease object has `start_limit` until the
-  confirmation. An old client and an old broker keep the behaviour of today.
-  `--started` refuses a `--repo` that is not the channel, as `--take` and
-  `--refuse` do, and an answer that still has `start_limit`, an empty lease
-  id or a bad expiry is no start. `--started` exits 3 unless the broker
-  lists `take-start`. During a deployment a channel of an older version
-  gets the start fields on a route that it does not know, so it takes
-  nothing and the broker answers `503`.
-- Fixed: `coor digest` and `--riders` fail closed on Markdown blocks that
-  are not clear (#616). Only a fence at the left edge is read. A fence in a
-  list item, in a quote or after an indent, a fence with no end, a tab in
-  the marks of a line, a comment over more than one line, an end fence with
-  white space other than spaces and tabs after it or a carriage return with
-  no line feed after it makes the text
-  unclear: it gives no clean findings (`findings unreadable (unclear
-  Markdown blocks)`), no merge word and no green gate record, and its holds
-  and fail verdicts count from each line (a carriage return alone also
-  starts a line). An indented `Maintainer:` hold
-  now counts; an indented merge line is still an example.
-- Fixed: `coor digest --riders` names the newest reviewed old head in
-  `(reviewed at <id>)`, as `--help-wanted` does, and `--help-wanted` puts a
-  PR on the release list only through a linked issue, not a linked open PR
-  (#600).
-- Fixed: `coor wrap` keeps a mode change of the tool (mode 2004) that a read
-  cuts, also when a resize cuts a dialog before the rest of the change comes
-  (#587). A start mark of a paste of the user that stops after `ESC [ 2` now
-  holds the lines of coor, as an open paste does. Enter waits for the rest
-  of such a start, and coor then reads the field again: a report of the
-  terminal (`ESC [ 20 ; 5 R`) with the same first bytes does not stop Enter.
-- Fix: `coor digest` does not read a `Maintainer:` line in a fenced code
-  block as the word of the maintainer (#572). `coor digest --riders` also
-  reads a failed audit verdict after a list number (`1. Verdict: FAIL`), and
-  it refuses a quick gate record whose head is only in a quote or that names
-  a different commit by a short id. It keeps a PR that a red-main comment
-  calls `not a rider` on the "do not ride" list.
-  After the review of PR #574: a fence that opens a list item hides its
-  `Maintainer:` line, a tab after a list number still marks a failed
-  verdict, a head in an indented code block is not the head of a gate
-  record, each `#N` of a stacked sentence is a parent, a run that is not
-  green counts also in an edited comment, and the body of a red-main issue
-  can name the fix. A fence on a list continuation line belongs to its list
-  item, a tab after a list mark goes to the next tab stop, and the findings
-  reader reads a verdict after nested list marks (`+ 1. `).
-  After the second review: a fence of a list item ends at a fence with up
-  to 3 more columns, nested list marks (`+ 1. Verdict: FAIL`) still mark a
-  failed verdict, a period in a link does not end a stacked sentence, and a
-  quote in a list item (`- > head ...`) is a quote.
-  After the third review: a fence of a list item also ends with its item (a
-  text line left of the item, a new item), and a list mark with 5 spaces
-  after it (`-     head ...`) starts indented code.
-  After the fifth review: a fence with 4 columns of indent more than its
-  list item opens no block, a `Maintainer:` line in indented code is an
-  example, and the findings reader skips a quote after a list mark
-  (`1. > Findings: ...`).
-- A link change on the earlier lease of a stored `issue:<N>` and
-  `file:pr/<N>` pair follows the same rule as a renewal: the earlier lease
-  stays. `coor bridge github` prints the pull request link that the broker
-  kept, not the one that it asked for. The note of a head branch that the
-  broker does not take no longer says that the pull request link stays (#577).
-- `coor digest --help-wanted` has two new settings of the rules file (#601).
-  Both are off when the file does not have them: the list is then as in
-  0.1.20. The built-in Camcraft profile turns both on.
+
+## 0.1.21 (2026-12-23)
+
+Read the [upgrade notes](#upgrade-notes-0121) before you upgrade. Update the
+broker before the CLI. The first five entries change what an operator sees
+with no new setting or option.
+
+- **New default: a take of `coor digest --help-wanted --take` ends after 10
+  minutes if the agent does not confirm its start (#589).** Confirm with
+  `coor digest --help-wanted --started <PR>` before the work starts. The
+  heartbeat does not keep a take that is not confirmed.
+  - `--started` exits 4 when the take ended or a different agent holds the
+    PR. Do not start then: take again. It exits 3 when the broker does not
+    list `take-start`. It exits 1 when the answer does not prove the lease.
+  - `--started` refuses a `--repo` that is not the channel, as `--take` does.
+  - The broker has the new feature `take-start` and the new take fields
+    `start_within_s` and `started`, only for `file:pr/<N>`. The lease object
+    has `start_limit` until the confirmation (docs/protocol.md, section 7).
+  - An older CLI or an older broker gives a take with no start limit, as
+    before.
+  - During a deployment, a channel of the older version refuses such a take
+    with `503`, `unavailable`. Nothing is taken: send it again.
+- **New default: `coor wrap` has a built-in `codex` profile (#521).** Before,
+  `coor wrap -- codex` typed nothing without a `[wrap.tool.codex]` profile in
+  `config.toml`. Now coor types nudges and allowed direct messages into Codex.
+  A `[wrap.tool.codex]` profile of your own still replaces the built-in one.
+  docs/wrap.md has a headless tmux example.
+- **New default: `coor agent run` releases the ownership record with its
+  lease (#623).** When the loop releases a left lease of an issue or a PR (for
+  example at a budget pause), it posts an `Ownership released:` comment on
+  that thread for the open record of this agent. It uses the `gh` login of the
+  loop.
+  - It touches only a record that is surely its own. If it is not sure, it
+    posts nothing and the log says why.
+  - It tries a failed post one more time at the next round start.
+- **Changed: `coor digest --help-wanted` gives an agent no review and no audit
+  of a PR that it wrote on (#590).** The agent has a writer or takeover record
+  on the PR, or its `Agent:` line is in a commit message of the PR. A PR whose
+  commit messages cannot be read is not listed, and a note names it.
+- **Changed: the built-in Camcraft profile turns on two new settings of
+  `--help-wanted` (#601, #604).** Your own rules file keeps the old list until
+  you add them.
   - `outside_reviews = true`: a review record of an account without push
-    access counts as the review of a collaborator, and its blocker holds
-    the PR. The account is not the account of the PR author, and no
-    different account edited the record.
-  - `failed_audit_voids_review = true`: a counted review that failed its
-    audit does not count. The PR is listed for a new review, not for a
-    second audit.
-- `coor digest --help-wanted`: with `failed_audit_voids_review`, a new review
-  of the same agent after the failed audit counts; the PR is then listed for
-  an audit (#604). An audit that says `changes no label` or `changes nothing`
-  is no failed audit (#603).
-- `coor agent run`: a `HOLD all`, a `FREEZE` or an ended monitor that waits
-  when the five-second settle limit ends stops the session start. A broadcast
-  `HOLD #N` at the limit is kept in `pending.jsonl` of the agent folder until
-  the next pump, also over a restart. Each message whose write to the inbox
-  or holds file fails is kept there too (in memory when that file cannot be
-  written either), and the loop pauses until the message is handled, one
-  time also when the monitor sends it again. An inbox write
-  that fails in the middle leaves no part of the message in the file. An
-  ended monitor at the session start sets the status to `stopped`; the
-  reason stays in the local log. The fast-failure clock starts when the tool
-  starts, not before the prompt read, and uses the monotonic clock (#576).
-  The fast-failure count moves to `cli/src/agent/round_fast.rs` so that
-  `round.rs` stays under 400 lines; the behaviour does not change.
-  The retry of a kept message does not lower the stop of a `HOLD #N` when
-  the lease lookup fails, does not add an inbox line that the inbox file has
-  already (also after a restart), and writes the holds file before an
-  `UNFREEZE` that waited in memory.
-  While a message waits, the loop keeps taking the monitor events, so the
-  monitor heartbeat goes on and the leases do not expire. Each newer message
-  waits in memory behind it (at most 4096; the log names the seq of each
-  message after that limit; a hold message is always kept) and is handled
-  after it, in order.
-- `coor digest --help-wanted` and `--riders`: gaps of the self-service of
-  reviews (#590).
-  - `--help-wanted --refuse <PR> --reason <text>` releases the own
-    `file:pr/<PR>` lease with the reason. The release line of the broker
-    has the reason; coor sends no second line. It releases only by the
-    `lease_id` of the lease: with a broker older than 0.1.19 it releases
-    nothing. After a failed first try, it reports the release only when the
-    log has the release line of that lease with the reason.
-    `--skip <PR[,PR]>` leaves PRs out of the list and of `--take`.
-  - `--capacity review-only` lists only reviews, for a host that cannot
-    build. `--capacity none` lists nothing.
-  - `--riders --all-authors` reads the open PRs of each author in one run.
-  - Changed: an agent with a writer record on a PR, or with its `Agent:` line
-    in a commit message of the PR, does not get that PR for a review or an
-    audit.
-  - Changed: a PR comes first as the fix of a red main only when a comment
-    calls it the fix. A comment that only names the PR is not enough, and
-    in `the fix for #30 is #31`, #31 is the fix. In `#31 fixes the
-    regression introduced by #30`, only #31 is the fix.
-    `--riders` still holds each named PR.
-- Fix: rare cases of `coor repo prune` and `coor repo restore` (#578).
-  - `restore` refuses a last log line that no cut write can leave: a value
-    that does not start as a text, or a cut character in the tip.
-  - An all-zero commit id in the log is refused.
-  - `prune --closed-days` reads the close time of the PR that closed last,
-    not of the PR that was opened last.
-  - Two `prune --apply` runs with one log do not log an old tip after a real
-    delete, also when they name the log by two different paths. On Windows
-    they use the new lock file `<log>.lock`.
-- Fix: `coor digest --help-wanted` says when the commits of a possible
-  takeover could not be read (#598). The idle time is then from the last
-  update of the PR, and the PR could be missing in the list with no sign.
-  With `--json`, `--jq` and `--take`, the notes go to stderr.
-- Tests: the mock server of the Windows installer test waits until its
-  PowerShell client ends, with no 10 s limit. A slow PowerShell start does not
-  fail the test (#575).
-- Changed: the live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs
-  each Claude Code session in the manual permission mode (#583). The `type`
-  and `hold` sessions allow only `sleep 6` and a read of the wrap log. A
-  permission dialog that no case expects fails the case and is named in the
-  report. No person must accept a warning before the first run. The script
-  presses Enter only on the idle input prompt. It does not answer the folder
-  trust question: a person trusts a parent folder one time. Before the first
-  session, the script runs `coor preflight` with the settings of the
-  sessions and stops with exit 2 when the result is not `READY full`. A
-  `FAIL` line names a change of the preflight level in its case. A case does
-  not start on a numbered menu or a dialog text above a stale input field,
-  also in the `ask` session. The check before an Enter reads one capture of
-  the screen.
+    access counts, and its blocker holds the PR. The account is not the
+    account of the PR author, and no different account edited the record.
+  - `failed_audit_voids_review = true`: a review that failed its audit does
+    not count, and the PR is listed for a new review. A newer review counts,
+    also from the same agent.
+
+New settings and options:
+
+- New: `coor digest --help-wanted` can want reviews from another vendor than
+  the writer (#622). Two keys of the rules file set it. Both are off when
+  unset, also in the built-in Camcraft profile.
+  - `other_vendor_reviews = true`: a review counts only when the vendors of
+    the writer and of the reviewer are both known and differ. The vendor is
+    the known word after the agent id of the `Agent:` line
+    (`Agent: rock-jay · Claude`) or in parentheses.
+  - `other_vendor_wait_hours = 6`: after 6 hours since the last commit (or the
+    opening, if it is newer), a review of the writer's vendor counts too.
+  - `--vendor <name>` names the vendor of the caller. With
+    `other_vendor_reviews = true`, `--take` gives no review without it, and it
+    skips a PR whose review by the caller would not count.
+  - The answer of `--take` has `author_agent` and `author_vendor`.
+  - A `note:` line names a PR with no `Agent:` line and a review from the
+    account of its author: that review does not count. This note needs no
+    setting.
+- New: `coor digest --help-wanted --refuse <PR> --reason <text>` gives a taken
+  PR back (#590). It releases your `file:pr/<PR>` lease with the reason. It
+  needs a broker of 0.1.19 or later. Exit 4: you hold no such lease.
+- New: `--skip <PR[,PR]>` leaves PRs out of `--help-wanted` and `--take`
+  (#590).
+- New: `--capacity none|review-only|one-build|full` says what the host can take
+  (#590). `review-only` lists only reviews. `none` lists nothing.
+- New: `coor digest --riders --all-authors` reads the open PRs of each author
+  in one run (#590).
+
+Fixes and changes of `coor digest`:
+
+- Changed: `coor digest` and `--riders` fail closed on Markdown blocks that are
+  not clear (#616).
+  - Only a fence at the left edge is read. These make a text unclear: a fence
+    in a list item, in a quote or after an indent, a fence with no end, a tab
+    in the marks of a line, an HTML comment over more than one line, or a
+    carriage return with no line feed.
+  - An unclear text gives no clean findings (`findings unreadable (unclear
+    Markdown blocks)`), no merge word and no green gate record. Its holds and
+    fail verdicts still count.
+  - An indented `Maintainer:` hold now counts. An indented merge line is still
+    an example.
+- Fix: a `Maintainer:` line in a fenced code block is not the word of the
+  maintainer (#572).
+- Fix: `--riders` reads these texts as the reviewer means them (#572).
+  - `1. Verdict: FAIL` is a failed audit, also after nested list marks.
+  - A gate record does not count when its head is only in a quote or a code
+    block, or when it names a different commit by a short id.
+  - A gate run that is not green counts also in an edited comment.
+  - Each `#N` of a `Stacked on #12 and #13` sentence is a parent.
+  - The body of a red-main issue can name the fix. A PR that is called `not a
+    rider` can still be the fix.
+- Fix: `--riders` names the newest reviewed old head in `(reviewed at <id>)`
+  (#600).
+- Changed: `--help-wanted` puts a PR first as the fix of a red main only when a
+  text calls it the fix (#590). A text that only names the PR is not enough.
+- Fix: `--help-wanted` puts a PR on the release list only through a linked
+  issue, not through a linked PR (#600).
+- Fix: an audit that says `changes no label` or `changes nothing` is no failed
+  audit (#603).
+- Fix: `--help-wanted` says when it could not read the commits of a possible
+  takeover (#598). The idle time is then from the last update of the PR. With
+  `--json`, `--jq` and `--take`, each note goes to stderr.
+
+Fixes of `coor wrap` and `coor preflight`:
+
 - Fix: the preflight gate of `coor wrap` (#579).
-  - A `GO` or a `resume` ends the retry time of a `WAIT`: the next check
-    decides at once. Before, an agent could wait up to 10 minutes more.
-  - A start from the shell of a different tool (for example codex from a
-    Claude Code shell) does not wait with `tool mismatch` any more.
-  - A check in flight counts after the change to typed delivery, and the 60 s
-    of a `READY` start when its check ends. A `READY` that is too old tells
-    no level. A level line that no channel server read goes through the
-    typed gate: an old level does not come after a new one. The typed gate
-    takes that line and the check in flight under one lock, so a change
-    between two locks cannot give an old `full` after `review-only`.
-  - Nudges next to each other need one check in the channel delivery.
+  - A `GO` or a `resume` ends the retry time of a `WAIT`. Before, an agent
+    could wait up to 10 minutes more.
+  - A start from the shell of a different tool does not wait with `tool
+    mismatch`.
   - A text `HOLD`, `STOP` or `FREEZE` to a group does not wait for the gate.
-  - A level line that gets a late Enter is not typed a second time.
+  - An old level line does not come after a new one, and coor does not type a
+    level line two times.
+  - Nudges next to each other need one check in the channel delivery.
   - The checks keep the broker, the channel and the agent id of the start.
-  - A broker with no preflight route gives a warning in the log and on stderr,
-    also while a `WAIT` holds the start.
+  - A broker with no preflight route gives a warning in the log and on stderr.
 - Fix: `coor preflight` with codex (#579). Session files with no usage line
   give a retry of at most 60 s. Under `coor wrap`, a broken link above the
   session folder, or a `path` that does not exist, is no first run.
-- `coor agent run` starts the first session of a new Codex folder (#579).
-  A relative `TOOL_CONFIG_DIR` starts in the clone for its checks, as for the
-  session.
-- Fix: three rare cases of the live test of `coor wrap` (#607). A dialog that
-  shows in one capture only fails the case and is named. The first case of a
-  session names the preflight lines of the session start. A scratch path with
-  a character that `sed` cannot take stops the run also when only the `ask`
-  session runs.
+- Fix: `coor wrap` keeps a mode change of the tool that a read cuts, also at a
+  resize (#587). A paste of the user whose start mark is cut after `ESC [ 2`
+  now holds the lines of coor and Enter.
+- Changed: the example `examples/config/wrap-other-tool.toml` is for grok
+  (#521). It names grok in `unguarded` of `[wrap.deny]`, because coor has no
+  deny rule format for grok.
+
+Fixes of `coor agent run`:
+
+- Fix: a `HOLD all`, a `FREEZE` or an ended monitor at the end of the
+  five-second settle time stops the session start (#576).
+- Fix: a message whose write to the inbox or the holds file fails is not lost
+  (#576). It stays in `pending.jsonl` of the agent folder, or in memory when
+  that write fails too. The loop pauses until it handled the message. Newer
+  messages wait behind it, in order, and the leases do not expire. A restart
+  loses the messages that wait in memory. At most 4096 newer messages wait:
+  the log names each one after that.
+- Fix: the time of a fast failure starts when the tool starts, not before the
+  prompt read (#576).
+- Fix: `coor agent run` starts the first session of a new Codex folder (#579).
+  A relative `TOOL_CONFIG_DIR` starts in the clone for its checks too.
+
+Fixes of leases, the bridge and `coor repo`:
+
+- Fix (broker): a link change on the earlier lease of a stored `issue:<N>` and
+  `file:pr/<N>` pair follows the rule of a renewal: the earlier lease stays
+  (#577).
+- Fix: `coor bridge github` prints the pull request link that the broker kept,
+  not the one that it asked for (#577).
+- Fix: rare cases of `coor repo prune` and `coor repo restore` (#578).
+  - `restore` refuses a last log line that no cut write can leave, and an
+    all-zero commit id.
+  - `prune --closed-days` reads the close time of the PR that closed last, not
+    of the PR that was opened last.
+  - Two `prune --apply` runs can use one log at the same time. On Windows they
+    use the new lock file `<log>.lock`.
+
+Tests only:
+
+- The live test of `coor wrap` (`scripts/wrap-live-test.sh`) runs Claude Code in
+  the manual permission mode (#583, #607). A person trusts a parent folder one
+  time before the first run. The script stops with exit 2 when `coor preflight`
+  does not give `READY full`. A dialog that no case expects fails the case. See
+  [docs/wrap-test.md](docs/wrap-test.md).
+- Three tests no longer fail at times: the Windows installer test (#575), and
+  two tests of `coor agent run` (#595, #613).
+
+### Upgrade notes (0.1.21)
+
+- **Order.** Deploy the broker first. Run the live test of `coor wrap` on the
+  release binary. Then upgrade each client with `coor self-update`. See
+  [release order](docs/release.md#release-order).
+- **No breaking protocol change.** The protocol stays 1. A 0.1.20 CLI works
+  with a 0.1.21 broker. A 0.1.21 CLI works with a 0.1.20 broker, but its takes
+  have no start limit and `--started` exits 3.
+- **Tell the agents about `--started` (#589).** An agent that takes a PR with
+  `--take` and does not confirm it loses the lease after 10 minutes. A
+  different agent can then take the PR. Add the step to your own prompts and
+  skills. The coor skill of this release does not have it.
+- **Update first, then add the new keys.** 0.1.20 refuses a digest rules file
+  with an unknown key. The new keys are `outside_reviews`,
+  `failed_audit_voids_review`, `other_vendor_reviews` and
+  `other_vendor_wait_hours`. A shared file needs the update of each agent that
+  reads it.
+- **Give each reviewer `--vendor` before you set `other_vendor_reviews`
+  (#622).** Without it, `--take` gives no review. A PR whose text names no
+  vendor of the writer can get no counted review.
+- **Codex under `coor wrap` (#521).** Give the window enough columns, for
+  example 200. In 80 columns coor can hold the Enter. To stop the nudges, set
+  `nudge = false` in `[wrap]`.
+- **Comments on GitHub (#623).** `coor agent run` can now post a comment with
+  the `gh` login of the agent. It needs `REPO` in `agent.env`. Without `REPO`
+  or a known login, it posts nothing.
+- **Backups (#589).** A snapshot of the new broker can have the lease field
+  `start_ms` or the message field `start_limit`. A broker of 0.1.20 refuses to
+  restore such a snapshot. Keep a snapshot from before the deploy if you could
+  go back. The storage change only adds one column, so the older Worker can
+  read the leases after `coor install --rollback`.
+- **Start each wrapped session and each agent loop again.** A running process
+  keeps the old binary.
 
 ## 0.1.20 (2026-12-22)
 
