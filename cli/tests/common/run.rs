@@ -57,15 +57,15 @@ pub fn coor_command(home: &std::path::Path, args: &[&str]) -> std::process::Comm
     command
 }
 
-/// Wait for a started coor process. It is killed after 20 seconds.
+/// Wait for a started coor process. It is killed after 90 seconds: this only ends a hang (ten rounds of `agent run` take over 20 seconds on a busy macOS runner).
 pub fn finish(mut child: std::process::Child) -> Run {
     let start = Instant::now();
     loop {
         match child.try_wait().unwrap() {
             Some(_) => break,
-            None if start.elapsed() > Duration::from_secs(20) => {
+            None if start.elapsed() > Duration::from_secs(90) => {
                 let _ = child.kill();
-                panic!("coor did not exit in 20 seconds");
+                panic!("coor did not exit in 90 seconds");
             }
             None => std::thread::sleep(Duration::from_millis(5)),
         }
