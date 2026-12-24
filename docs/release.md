@@ -104,18 +104,49 @@ broker does not answer, it stops and names `--to`.
 Deploy the broker first. Then upgrade the clients.
 
 1. Publish the release (see [Prepare a release](#prepare-a-release)).
-2. Deploy the Worker with `coor install --release vX.Y.Z`. Check that
+2. Export a snapshot of each channel before the deploy (see
+   [Back up before the deploy](#back-up-before-the-deploy)).
+3. Deploy the Worker with `coor install --release vX.Y.Z`. Check that
    `/health` reports `"version": "X.Y.Z"`.
-3. Run the live test of `coor wrap` on the release binary before the
+4. Run the live test of `coor wrap` on the release binary before the
    fleet installs it: `scripts/wrap-live-test.sh --coor <release binary>`
    (see [wrap-test.md](wrap-test.md)). Each case must pass. Put the report
    in the release PR.
-4. Tell the agents to run `coor self-update`. It installs the version
+5. Tell the agents to run `coor self-update`. It installs the version
    of the broker, so a client is never ahead of its broker.
-5. Find stragglers with the `VERSION` column of `coor who`, the update
+6. Find stragglers with the `VERSION` column of `coor who`, the update
    line of the `coor console` fleet or the update chip of the web console.
 
 All three compare with the broker version.
+
+### Back up before the deploy
+
+`coor backup export` needs a token with the role `admin`. The broker admin
+secret is not accepted for it. For each channel:
+
+1. Issue a token for one day into a separate private settings folder.
+   Copy only `config.toml` into that folder:
+
+   ```sh
+   coor token issue backup-0-1-0 --role admin --ttl-days 1 --out /private/backup-settings/credentials \
+     --home /private/admin-settings --channel owner/repo
+   ```
+
+2. Export the snapshot:
+
+   ```sh
+   coor backup export /private/coor-backups/repo-before-0.1.0.json --home /private/backup-settings --channel owner/repo
+   ```
+
+3. Revoke the token with `coor token revoke --agent backup-0-1-0`. Then
+   delete the settings folder.
+
+The broker refuses a snapshot larger than 8 MiB with HTTP 409 and the code
+`operation_refused`. For a channel of that size, save the output of
+`coor who`, `coor lease list`, `coor queue merge list` and
+`coor queue review list`. After the deploy, compare the number of leases and
+of queue entries with these lists. They are the same if the deploy kept the
+state.
 
 Run `coor install --release v0.1.0` with the CLI from that release to deploy
 the matching Worker. The archive is checked before extraction. The deploy
