@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: `coor backup export` and `watch` work for a channel over 8 MiB
+  (#630).** The CLI gets such a channel in parts and writes one file.
+  `coor backup restore` takes that file. All messages, nonces, leases, queues
+  and holds are in it. A smaller channel gives the same file as before.
+  - Update the broker before the CLI. An older broker still refuses such a
+    channel, and it cannot restore a file in parts.
+  - A refused export or restore names its cause. The new code
+    `backup_too_large` has the size and the limit.
+
 ## 0.1.21 (2026-12-23)
 
 Read the [upgrade notes](#upgrade-notes-0121) before you upgrade. Update the
