@@ -200,7 +200,7 @@ pub fn parse_swapusage(text: &str) -> Option<f64> {
             .ok()
     };
     let (total, used) = (value("total")?, value("used")?);
-    (total > 0.0).then(|| 100.0 * used / total)
+    (total > 0.0).then_some(100.0 * used / total)
 }
 
 /// The host data that the built-in checks compare. None: not measured on this system.

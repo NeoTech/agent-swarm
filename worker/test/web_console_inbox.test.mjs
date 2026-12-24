@@ -196,6 +196,127 @@ test("reply draft survives refresh and sends a threaded text message", async () 
   assert.equal(b.sent[0].body, "Build checked");
 });
 
+/** Three unread messages, and the panel closed as on a real page (the fake DOM does not parse the hidden attribute). */
+async function threeUnread(options = {}) {
+  const messages = [
+    person(1, { body: "first" }),
+    person(2, { body: "second", to: "web-console-operator" }),
+    person(3, { body: "third", to: "web-console:operator" }),
+  ];
+  const b = await setup({ messages, ...options });
+  b.el("inbox").hidden = true;
+  const poll = async () => {
+    b.intervals.find((item) => item.ms === 5000).fn();
+    await b.settle();
+  };
+  return { ...b, messages, poll };
+}
+
+test("the open list replaces the toasts; a message that it showed gets no toast after it closes (#627)", async () => {
+  const b = await threeUnread();
+  assert.equal(b.el("toasts").children.length, 3);
+  b.el("bell").onclick();
+  assert.equal(b.el("inbox").hidden, false);
+  assert.equal(b.el("toasts").children.length, 0);
+  // The list is not a confirmation: the messages stay unread and no ack is sent.
+  assert.equal(b.el("bell").textContent, "🔔 3");
+  b.messages.push(person(4, { body: "during" }));
+  await b.poll();
+  assert.equal(b.el("bell").textContent, "🔔 4");
+  assert.equal(b.el("toasts").children.length, 0);
+  b.el("bell").onclick();
+  assert.equal(b.el("inbox").hidden, true);
+  assert.equal(b.el("toasts").children.length, 0);
+  b.messages.push(person(5, { body: "after" }));
+  await b.poll();
+  assert.deepEqual(
+    b.el("toasts").children.map((toast) => toast.textContent.split(": ").at(-1)),
+    ["after"],
+  );
+  assert.equal(b.sent.length, 0);
+});
+
+test("a message that is marked as seen has no toast, also when a different browser marked it (#627)", async () => {
+  const b = await threeUnread();
+  const seen = descendants(b.el("inbox-messages"), "button").filter((node) => node.textContent === "Seen ✓");
+  seen.at(-1).onclick();
+  await b.settle();
+  const toasts = () => b.el("toasts").children.map((toast) => toast.textContent.split(": ").at(-1));
+  assert.deepEqual(toasts(), ["third", "second"]);
+  b.messages.push(person(200, { kind: "ack", body: "", from: "web-console-operator", reply_to: 2 }));
+  // The ack of a different person does not remove the toast of this person.
+  b.messages.push(person(201, { kind: "ack", body: "", from: "web-console-other", reply_to: 3 }));
+  await b.poll();
+  assert.deepEqual(toasts(), ["third"]);
+});
+
+test("each card says if the message is to you or to everyone (#627)", async () => {
+  const b = await threeUnread();
+  const cards = descendants(b.el("inbox-messages"), "article").map((card) => card.textContent);
+  assert.equal(cards.length, 3);
+  assert.match(cards[0], / · to you · /);
+  assert.match(cards[1], / · to you · /);
+  assert.match(cards[2], / · to everyone · /);
+});
+
+test("Seen, all confirms each unread message one time and clears the bell (#627)", async () => {
+  const b = await threeUnread();
+  assert.equal(b.el("seen-all").disabled, false);
+  b.el("seen-all").onclick();
+  b.el("seen-all").onclick();
+  await b.settle();
+  await b.settle();
+  assert.deepEqual(
+    b.sent.map((body) => [body.kind, body.reply_to, body.to, body.body]),
+    [1, 2, 3].map((seq) => ["ack", seq, "web-console:sender", ""]),
+  );
+  assert.equal(b.el("bell").textContent, "🔔 0");
+  assert.equal(b.el("toasts").children.length, 0);
+  assert.equal(b.el("seen-all").disabled, true);
+  const seen = descendants(b.el("inbox-messages"), "button").filter((node) => node.textContent === "Seen ✓");
+  assert.deepEqual(
+    seen.map((node) => node.disabled),
+    [true, true, true],
+  );
+});
+
+test("Seen, all stops at a refusal, keeps the messages before it, and the next press continues (#627)", async () => {
+  let refuse = true;
+  const b = await threeUnread({
+    post: async (body) => {
+      if (refuse && body.reply_to === 2) throw new Error("local mock refusal");
+    },
+  });
+  b.el("seen-all").onclick();
+  await b.settle();
+  assert.deepEqual(
+    b.sent.map((body) => body.reply_to),
+    [1, 2],
+  );
+  assert.equal(b.el("bell").textContent, "🔔 2");
+  assert.equal(b.el("seen-all").disabled, false);
+  assert.match(b.el("status").textContent, /local mock refusal\. 1 of 3 messages are seen/);
+  refuse = false;
+  b.el("seen-all").onclick();
+  await b.settle();
+  await b.settle();
+  assert.deepEqual(
+    b.sent.map((body) => body.reply_to),
+    [1, 2, 2, 3],
+  );
+  assert.equal(b.el("bell").textContent, "🔔 0");
+});
+
+test("Seen, all of a login that cannot send clears the bell in this browser and sends nothing (#627)", async () => {
+  const b = await threeUnread({ writable: false });
+  b.el("seen-all").onclick();
+  await b.settle();
+  assert.equal(b.sent.length, 0);
+  assert.equal(b.el("bell").textContent, "🔔 0");
+  assert.equal(b.el("toasts").children.length, 0);
+  assert.equal(b.el("seen-all").disabled, true);
+});
+
 test("browser notifications remain off until the permission button is pressed", async () => {
   let requested = 0;
   const notices = [];

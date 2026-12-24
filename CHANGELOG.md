@@ -16,6 +16,11 @@
   - A rate limit of GitHub stops the command with one line: what ran out and
     when it resets. Before, a part of the reads could fail with only a note.
   - stderr has a new line: `coor digest: GitHub requests: <n>`.
+- Fixed: the web console shows a person message one time (#627). While the
+  Person messages list is open, no toast repeats its messages, and a message
+  that is marked as seen has no toast. Each card says `to you` or
+  `to everyone`. New button `Seen, all`: it confirms each unread message and
+  clears the bell; a login that cannot send only clears the bell.
 
 ## 0.1.21 (2026-12-23)
 
