@@ -37,6 +37,11 @@ fn run(world: &World, dir: &std::path::Path, args: &[&str]) -> (Result<String, C
 
 /// The answer of the calls of before #634, which each read GitHub.
 fn before(world: &World, args: &[&str]) -> String {
+    before_calls(world, args).0
+}
+
+/// The answer of before #634 and the number of its calls.
+fn before_calls(world: &World, args: &[&str]) -> (String, usize) {
     let gh = |args: &[String]| {
         let reply = world.raw(args)?;
         reply.failed.map_or(Ok(reply.text), Err)
@@ -44,8 +49,8 @@ fn before(world: &World, args: &[&str]) -> String {
     let answer = run_env(&words(args), &gh, world.now(), &|_| {
         Some("/nonexistent".into())
     });
-    world.calls();
-    answer.expect("the answer of before")
+    let calls = world.calls().len();
+    (answer.expect("the answer of before"), calls)
 }
 
 fn later(world: &World, seconds: i64) {
@@ -192,10 +197,54 @@ fn a_rate_limit_at_any_request_gives_one_line_and_no_list() {
 #[test]
 fn a_program_without_graphql_gets_the_calls_of_before() {
     let (world, dir) = (World::new(20), TempDir::new().unwrap());
-    world.graph.store(false, Ordering::SeqCst);
+    *lock(&world.refuse) = Some("query(");
     for args in LISTS {
         let old = before(&world, args);
         assert_eq!(run(&world, &dir.path, args).0.unwrap(), old, "{args:?}");
+    }
+}
+
+/// GitHub answers the list but refuses the batches: after a small number of
+/// them the run uses the reads of before.
+#[test]
+fn refused_batches_do_not_multiply_the_requests() {
+    for args in &LISTS[..2] {
+        let (world, dir) = (World::new(80), TempDir::new().unwrap());
+        let (old, calls) = before_calls(&world, args);
+        *lock(&world.refuse) = Some("{number author");
+        let (answer, used) = run(&world, &dir.path, args);
+        assert_eq!(answer.unwrap(), old, "{args:?}");
+        let refused = world.calls();
+        let refused = refused.iter().filter(|c| c.contains("{number author"));
+        assert_eq!(refused.count(), 8, "{args:?}");
+        // The list, the labels, the check of the heads and the refused ones.
+        assert!(used <= calls + 12, "{args:?}: {used}, before {calls}");
+    }
+}
+
+/// One PR that GitHub cannot answer does not end the batches of the others.
+#[test]
+fn one_pr_that_fails_does_not_stop_the_batches() {
+    for (bad, path) in [
+        ("n1:pullRequest(number:1){number author", "/1/"),
+        ("n16:pullRequest(number:16){number author", "/16/"),
+    ] {
+        let (world, dir) = (World::new(80), TempDir::new().unwrap());
+        let args = LISTS[1];
+        let (old, before) = before_calls(&world, args);
+        *lock(&world.refuse) = Some(bad);
+        let (answer, used) = run(&world, &dir.path, args);
+        assert_eq!(answer.unwrap(), old, "{bad}");
+        let calls = world.calls();
+        let refused = calls.iter().filter(|c| c.contains(bad)).count();
+        assert!((1..=6).contains(&refused), "{bad}: {refused}");
+        // Only the reads of this PR are single ones.
+        let single = |c: &&String| c.contains("/comments") || c.contains("/reviews");
+        for call in calls.iter().filter(single) {
+            assert!(call.contains(path), "{bad}: {call}");
+        }
+        // How many batches have the smaller size depends on the threads.
+        assert!(used < before / 2, "{bad}: {used}, before {before}");
     }
 }
 

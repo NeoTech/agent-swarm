@@ -1,6 +1,6 @@
 //! A fake GitHub for the tests of crate::digest_session (NeoTech/agent-swarm#634): it answers the GitHub CLI calls of before #634 and the new ones from the same PRs, so that the two outputs can be compared; the forms are those of the GitHub REST and GraphQL API docs.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
@@ -42,7 +42,8 @@ pub struct World {
     pub now: AtomicI64,
     /// The number of requests that GitHub still answers.
     pub left: AtomicUsize,
-    pub graph: AtomicBool,
+    /// GitHub refuses each GraphQL query with this text.
+    pub refuse: Mutex<Option<&'static str>>,
     pub hook: Mutex<Option<Hook>>,
 }
 
@@ -94,7 +95,7 @@ impl World {
             log: Mutex::default(),
             now: AtomicI64::new(NOW),
             left: AtomicUsize::new(usize::MAX),
-            graph: AtomicBool::new(true),
+            refuse: Mutex::new(None),
             hook: Mutex::new(None),
         }
     }
@@ -331,7 +332,7 @@ impl World {
             });
         }
         if list.get(2) == Some(&"graphql") {
-            if !self.graph.load(Ordering::SeqCst) {
+            if lock(&self.refuse).is_some_and(|text| line.contains(text)) {
                 return Ok(failed(String::new(), "HTTP 502"));
             }
             let answer = self.graph_answer(args).map_err(CoorError::Io)?;

@@ -24,15 +24,19 @@
    minutes before its read is read again after 60 seconds.
 4. **One list query.** 100 PRs for each page, then 40, then 15 when GitHub
    refuses the page. The comments, reviews and commits come for 20 PRs in one
-   request, and a refused request is halved. A PR with more than 100 comments,
-   reviews or commits uses the paged reads of before.
+   request. A refused request is halved, and the size that works stays for the
+   run. After 8 refused requests the run makes no more of them and uses the
+   paged reads of before. A PR with more than 100 comments, reviews or commits
+   uses them too.
 5. **60 seconds.** The PR list, the rules file, the collaborators and the
    labels of the linked issues are used again for at most 60 seconds, also by
    a different agent on the same computer. The second list of one run
    (`--riders`) is always read at GitHub.
 6. **`--take` checks the chosen PR live.** A PR that changed is not taken:
    the list is read again, at most three times. A check that fails is no
-   take.
+   take. The cache is written before this check, so no GitHub request comes
+   between a take and its answer: an agent that stops a slow command must not
+   hold a lease that it does not know.
 7. **A rate limit stops the run.** A 429, a 403 of a rate limit and the
    GraphQL error `RATE_LIMITED` stop it. After that no request starts, and
    the error replaces each result, also one that is complete except for a

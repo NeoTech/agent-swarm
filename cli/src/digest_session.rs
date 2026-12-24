@@ -42,8 +42,14 @@ pub(crate) struct State {
     pub scope: Vec<u64>,
     pub kept: HashMap<u64, Kept>,
     pub no_batch: HashSet<u64>,
+    /// The batch size after a refused batch. `None`: the full size.
+    pub batch_size: Option<usize>,
+    /// The batches that GitHub refused in this run.
+    pub batch_failed: usize,
     pub issues: Option<BTreeMap<u64, Option<Value>>>,
     pub pending: Vec<Pending>,
+    /// A read came after the last [`Session::finish`].
+    unsaved: bool,
     stopped: Option<String>,
 }
 
@@ -232,6 +238,7 @@ impl<'a> Session<'a> {
         if let Some(line) = self.stopped() {
             return Err(CoorError::Service(line));
         }
+        self.state().unsaved = true;
         let list: Vec<&str> = args.iter().map(String::as_str).collect();
         if repo_of(&list).is_none_or(|repo| self.bind(&repo).is_none()) {
             return self.pass(args);
@@ -295,7 +302,12 @@ impl<'a> Session<'a> {
     }
 
     /// Write what this run read, also after a stop, and clean the cache.
+    /// It does nothing when no read came after the last time: the live check
+    /// before a take does this work, so that no request follows the take.
     pub fn finish(&self) {
+        if !std::mem::take(&mut self.state().unsaved) {
+            return;
+        }
         self.keep_heads();
         self.keep_answers();
         self.store().prune();

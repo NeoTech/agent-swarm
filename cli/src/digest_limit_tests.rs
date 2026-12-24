@@ -31,6 +31,9 @@ fn each_form_of_a_limit_is_a_limit() {
     let graph = "HTTP/2.0 200 OK\r\nX-RateLimit-Remaining: 0\r\nx-ratelimit-reset: 1798125454\r\nX-RateLimit-Resource: graphql\r\n\r\n{\"errors\":[{\"type\":\"RATE_LIMITED\"}]}";
     let found = limit(graph, "gh: API rate limit already exceeded for user ID 1.").unwrap();
     assert!(found.what.contains("GraphQL points") && found.reset == Some(1_798_125_454));
+    // The type alone, with points left in the header.
+    let kind = "HTTP/2.0 200 OK\r\nX-RateLimit-Remaining: 9\r\n\r\n{\"errors\":[{\"type\":\"RATE_LIMITED\"}]}\n";
+    assert!(limit(kind, "gh: a message").is_some());
     assert!(limit("HTTP/1.1 429 Too Many Requests\r\n\r\n", "gh: HTTP 429").is_some());
     // A command that has no headers.
     let found = limit("", "GraphQL: API rate limit exceeded for user ID 1.").unwrap();
@@ -57,6 +60,13 @@ fn other_errors_are_not_a_limit() {
         // A PR text about rate limits in an answer with a different error.
         (
             format!("HTTP/2.0 200 OK\r\n{head}{{\"body\":\"secondary rate limit\"}}"),
+            "gh: Could not resolve",
+        ),
+        (
+            format!(
+                "HTTP/2.0 200 OK\r\n{head}{}",
+                r#"{"data":{"body":"the key \"rate_limit\" of the file"},"errors":[{"type":"NOT_FOUND","message":"\"RATE_LIMITED\""}]}"#
+            ),
             "gh: Could not resolve",
         ),
         (String::new(), "HTTP 502"),

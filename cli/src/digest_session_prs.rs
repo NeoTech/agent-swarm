@@ -21,6 +21,9 @@ const LIST_FILE: &str = "prs";
 const PAGES: [usize; 3] = [100, 40, 15];
 /// The PRs whose comments one request reads.
 const BATCH: usize = 20;
+/// After this number of refused batches a run makes no more of them. One PR
+/// that GitHub cannot answer costs 6: 20, 10, 5, 3, 2 and 1.
+const MAX_REFUSED: usize = 8;
 /// GitHub gives `updatedAt` in seconds: a change in the same second as the
 /// read does not show. A PR that changed this short before its read is read
 /// again after [`FRESH`] seconds. It also covers a clock that is not exact.
@@ -246,13 +249,21 @@ impl Session<'_> {
 
     /// Read the comments, reviews and commits of this PR, and of the next
     /// PRs of the list that need it, in one request. A batch that GitHub
-    /// refuses is halved; a PR that fails alone is read one by one.
+    /// refuses is halved, and the size that works stays for the next ones; a
+    /// PR that fails alone is read one by one. After [`MAX_REFUSED`] refused
+    /// batches each PR is.
     fn read_batch(&self, number: u64) {
-        let scope = self.state().scope.clone();
+        if !self.can_batch(number) {
+            return;
+        }
+        let (scope, size) = {
+            let state = self.state();
+            (state.scope.clone(), state.batch_size.unwrap_or(BATCH))
+        };
         let start = scope.iter().position(|n| *n == number).unwrap_or(0);
         let mut numbers = vec![number];
         for n in scope.iter().cycle().skip(start).take(scope.len()) {
-            if numbers.len() >= BATCH {
+            if numbers.len() >= size {
                 break;
             }
             let tried = self.state().no_batch.contains(n);
@@ -260,7 +271,7 @@ impl Session<'_> {
                 numbers.push(*n);
             }
         }
-        while !self.state().no_batch.contains(&number) {
+        while self.can_batch(number) {
             let answer = self.graph(&graph::talk_query(&numbers), None);
             if self.stopped().is_some() {
                 return;
@@ -271,11 +282,22 @@ impl Session<'_> {
                 }
                 return;
             }
+            let mut state = self.state();
+            state.batch_failed += 1;
             if numbers.len() == 1 {
-                self.state().no_batch.insert(number);
+                // This PR was the cause: the others get the full size again.
+                state.no_batch.insert(number);
+                state.batch_size = None;
+            } else {
+                numbers.truncate(numbers.len().div_ceil(2));
+                state.batch_size = Some(numbers.len());
             }
-            numbers.truncate(numbers.len().div_ceil(2));
         }
+    }
+
+    fn can_batch(&self, number: u64) -> bool {
+        let state = self.state();
+        state.batch_failed < MAX_REFUSED && !state.no_batch.contains(&number)
     }
 
     fn has_talk(&self, number: u64) -> bool {

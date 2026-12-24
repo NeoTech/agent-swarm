@@ -83,6 +83,20 @@ fn resource(name: &str, limit: Option<i64>) -> String {
     }
 }
 
+/// True for a GraphQL answer with an error of the type `RATE_LIMITED`. Only
+/// the types count: the same answer can have the text of PRs and comments.
+fn graph_limit(body: &str) -> bool {
+    let answer: Value = serde_json::from_str(body.trim()).unwrap_or_default();
+    let is_limit = |error: &Value| {
+        error["type"]
+            .as_str()
+            .is_some_and(|kind| kind.starts_with("RATE_LIMIT"))
+    };
+    answer["errors"]
+        .as_array()
+        .is_some_and(|errors| errors.iter().any(is_limit))
+}
+
 /// The limit that a failed read names, or `None` for each other error. A
 /// 403 that is not a limit (no access to one resource) is not one. `error`
 /// is the error text of the program, `http` its answer.
@@ -92,7 +106,7 @@ pub fn limit_of(http: Option<&Http<'_>>, error: &str, now: i64) -> Option<Limit>
     let status = http.map(|http| http.status);
     let refused = matches!(status, Some(403 | 429));
     let says = |text: &str| error.contains(text) || (refused && body.contains(text));
-    let graph = status == Some(200) && body.contains("\"rate_limit");
+    let graph = status == Some(200) && http.is_some_and(|http| graph_limit(http.body));
     let empty = http.and_then(|http| http.number("x-ratelimit-remaining")) == Some(0);
     let after = http.and_then(|http| http.number("retry-after"));
     let is_limit = status == Some(429)

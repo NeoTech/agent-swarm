@@ -52,8 +52,11 @@ pub(crate) fn unchanged(repo: &str, pr: &Pr, gh: Gh<'_>) -> Result<bool, CoorErr
 }
 
 impl Session<'_> {
-    /// The PR as GitHub has it now.
+    /// The PR as GitHub has it now. The cache is written before this read: a
+    /// take can follow it, and the caller must get its lease without a wait
+    /// for GitHub.
     pub(crate) fn live(&self, number: u64) -> Result<String, CoorError> {
+        self.finish();
         if self.plain() {
             // The same read that this program answered for the list.
             let limit = LIST_LIMIT.to_string();
