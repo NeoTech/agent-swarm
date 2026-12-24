@@ -249,11 +249,13 @@ export class ChannelBackup {
       }
     }
     const { snapshot } = validate(value, channel, now);
-    this.storage.transactionSync(() =>
+    this.storage.transactionSync(() => {
       this.write(snapshot, now, () =>
         insertRows(this.storage, "messages", [...MESSAGE, ...MESSAGE_OPTIONAL], snapshot.messages),
-      ),
-    );
+      );
+      // The channel is full now, so a restore in parts that was in progress cannot end. Do not keep its messages.
+      this.staging.clear();
+    });
     return { restored: true };
   }
 

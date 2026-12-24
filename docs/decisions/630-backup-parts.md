@@ -24,9 +24,10 @@ complete.
    writes the complete channel in one transaction, as before. A channel with
    half of its log would give an agent a wrong answer. Each part goes through
    the row checks of a complete snapshot. The unique index of the log refuses
-   a nonce that two parts have. A refused part and a new channel object
-   delete the tables, so that no messages stay behind. Dropped: a restore
-   that continues after a stop. The operator runs the command again.
+   a nonce that two parts have. A refused part, a new channel object and the
+   restore of a complete snapshot delete the tables, so that no messages stay
+   behind. Dropped: a restore that continues after a stop. The operator runs
+   the command again.
 4. **The same routes and one file.** `POST backup/export` asks for a part.
    The CLI first asks for the complete snapshot, and uses parts only after
    `backup_too_large`. A small channel gives the same format 2 file as

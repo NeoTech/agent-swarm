@@ -205,6 +205,23 @@ test("a new channel object does not keep the messages of a restore that stopped"
   assert.throws(() => next.restore(parts[1], CHANNEL, T0 + 21), /no restore is in progress/);
 });
 
+test("a complete snapshot ends a restore in parts that is in progress", () => {
+  const snapshot = small().backup.export(CHANNEL, T0 + 10);
+  const parts = cut(snapshot);
+  const target = channel();
+  target.backup.restore(parts[0], CHANNEL, T0 + 20);
+  assert.equal(staged(target), 3);
+  // A refused snapshot writes nothing, and the restore in parts stays in progress.
+  target.db.failOn = "INSERT INTO meta";
+  assert.throws(() => target.backup.restore(snapshot, CHANNEL, T0 + 21), /storage write failed/);
+  assertEmpty(target);
+  assert.equal(staged(target), 3);
+  assert.deepEqual(target.backup.restore(snapshot, CHANNEL, T0 + 22), { restored: true });
+  assert.equal(staged(target), 0);
+  assert.deepEqual(target.backup.export(CHANNEL, T0 + 10), snapshot);
+  assert.throws(() => target.backup.restore(parts[1], CHANNEL, T0 + 23), /no restore is in progress/);
+});
+
 test("a request for a part that the log does not have is refused", () => {
   const made = small();
   const first = made.backup.exportPart(CHANNEL, {}, T0 + 10);
