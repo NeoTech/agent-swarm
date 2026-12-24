@@ -1,35 +1,85 @@
 # Changelog
 
-## Unreleased
+## 0.1.22 (2026-12-24)
 
+Read the [upgrade notes](#upgrade-notes-0122) before you upgrade. This release
+has no new command and no new option. The new CLI also works with a 0.1.21
+broker, but keep the usual order: update the broker before the CLI.
+
+- **Changed: `coor digest` reads only what changed at GitHub (#634).** On a
+  repository with 94 open PRs, each run made about 200 requests (calculated).
+  Now `coor digest` and `--help-wanted` need about 5 when nothing changed. The
+  first run with an empty cache needs more: 52 on that repository. The rules
+  for the lists do not change.
+  - The diff and the file list of a PR are kept by its full head SHA. One
+    GraphQL query reads the open PRs, and only a PR that changed is read
+    again. All agents of one user on one computer share the cache.
+  - A cached answer that can change is at most 60 seconds old.
+    `--help-wanted --take` reads the chosen PR at GitHub before it takes the
+    lease. If the PR changed, it reads the list again. When this occurs three
+    times, it takes nothing and exits 5.
+  - `--riders` uses the cache too, but it needs more requests. `--mine` does
+    not use the cache.
+  - New setting: the environment variable `COOR_CACHE_DIR`, a full path for the
+    cache. The default is the cache folder of the user. The cache has the text
+    of PRs, also of private repositories. On Linux and macOS, only the user
+    can open it. It has no token. Files older than 14 days go, and the oldest
+    files above 256 MB.
+  - A rate limit of GitHub stops the command with exit 1 and one line: what
+    ran out and when it resets. It shows no list. Before, a part of the reads
+    could fail with only a note.
+  - stderr has a new line: `coor digest: GitHub requests: <n>`. The JSON
+    output does not change.
 - **Fixed: `coor agent run` releases more of its own ownership records
   (#626).**
   - A lease release whose answer is lost no longer drops the record release.
     The loop reads the lease list. With no list, it waits for a round start
     that can read it.
-  - The record on the linked PR of an issue lease (`--pr`) is released too.
-  - A thread keeps its record while the agent holds a lease of it.
+  - The record on the linked PR of an issue lease
+    (`coor lease take <N> --pr <M>`) is released too.
+  - A thread keeps its record while the agent holds a lease of it. Before, one
+    released lease of the thread was enough.
   - The line `left the ownership record ... open` comes one time in a run of
     the loop, not at each stop.
-- **Changed: `coor digest` reads only what changed at GitHub (#634).** Before,
-  each run made 100 or more requests on a repository with 80 open PRs. Now a
-  run with nothing changed makes at most 5. The lists do not change.
-  - The diff and the file list of a PR are kept by its full head SHA. One
-    GraphQL query reads the open PRs, and only a PR that changed is read
-    again. All agents of one user on one computer share the cache.
-  - An answer is at most 60 seconds old. `--help-wanted --take` reads the
-    chosen PR at GitHub before it takes the lease.
-  - The cache is in the cache folder of the user, or in `COOR_CACHE_DIR`. It
-    has the text of PRs, also of private repositories, and only the user can
-    open it. It has no token.
-  - A rate limit of GitHub stops the command with one line: what ran out and
-    when it resets. Before, a part of the reads could fail with only a note.
-  - stderr has a new line: `coor digest: GitHub requests: <n>`.
-- Fixed: the web console shows a person message one time (#627). While the
-  Person messages list is open, no toast repeats its messages, and a message
-  that is marked as seen has no toast. Each card says `to you` or
-  `to everyone`. New button `Seen, all`: it confirms each unread message and
-  clears the bell; a login that cannot send only clears the bell.
+- **Fixed (broker): the web console shows a person message one time (#627).**
+  - While the Person messages list is open, no toast repeats its messages. A
+    message that the open list showed, or that is marked as seen, has no toast
+    later.
+  - Each card says `to you` or `to everyone`.
+  - New button `Seen, all`: it confirms each unread message to its sender and
+    clears the bell. A login that cannot send only clears the bell in that
+    browser.
+
+Documents, tests and code style only:
+
+- The [release order](docs/release.md#release-order) has a new step: export a
+  snapshot of each channel before the deploy (#631).
+- The tests wait up to 90 seconds, not 20, for a started coor process, so that
+  a slow computer does not fail them (#637).
+- One line of the code follows Clippy of Rust 1.101 (#635).
+
+### Upgrade notes (0.1.22)
+
+- **Order.** Export a snapshot of each channel. Deploy the broker. Run the live
+  test of `coor wrap` on the release binary. Then upgrade each client with
+  `coor self-update`: it installs the version that the broker runs. See
+  [release order](docs/release.md#release-order).
+- **No breaking protocol change.** The protocol stays 1. The broker changes
+  only the page of the web console. A 0.1.21 CLI works with a 0.1.22 broker,
+  and a 0.1.22 CLI works with a 0.1.21 broker.
+- **Large channels.** The broker refuses a snapshot larger than 8 MiB, as
+  before. For such a channel, save the lists that
+  [Back up before the deploy](docs/release.md#back-up-before-the-deploy) names.
+- **Let the agents write the cache (#634).** An agent in a sandbox needs write
+  access to the cache folder, or a `COOR_CACHE_DIR` that it can write. Without
+  it, `coor digest` still works, but each run reads GitHub again.
+- **Update all agents that share a GitHub account (#634).** An older CLI still
+  uses the many requests of before, from the same limit.
+- **Scripts that read stderr of `coor digest` (#634).** They get one more line.
+  At a rate limit (exit 1), wait until the time in the line. Do not try again
+  before.
+- **Start each agent loop and each wrapped session again.** A running process
+  keeps the old binary. Load the web console page again.
 
 ## 0.1.21 (2026-12-23)
 
