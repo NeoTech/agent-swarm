@@ -26,11 +26,15 @@ use crate::digest_help_render::{
 };
 use crate::digest_help_vendor as vendor;
 use crate::digest_help_writer::{drop_commit_writers, has_writer_record};
+use crate::digest_live::unchanged;
 use crate::digest_riders_red::read_red_main;
 use crate::digest_rules::DigestRules;
 use crate::error::{one_line, CoorError};
 use crate::http::Client;
 use crate::settings;
+
+/// How often `--take` reads the PRs when the chosen one changed (#634).
+const TAKE_READS: usize = 3;
 
 fn is_lease_held(err: &CoorError) -> bool {
     matches!(err, CoorError::Refused { status: 409, code, .. } if code == "lease_held")
@@ -226,20 +230,29 @@ fn run_take(
         || with_retries(|| client.get_json("identity")),
     )?;
     let (rules, _) = load_rules(&effective, gh)?;
-    let (entries, mut notes) = collect(&effective.repo, &rules, &caller, filter, gh, now)?;
-    // #622: skip a PR whose review by the caller would not count.
-    let entries = vendor::for_caller(entries, parsed.vendor, &rules, now, &mut notes);
-    notes_to_stderr(&notes);
-    let candidates: Vec<WantedEntry> = entries
-        .into_iter()
-        .filter(|entry| !claims.blocks(entry))
-        .collect();
-    if candidates.is_empty() {
-        return Err(CoorError::NoWork(
-            "no PR needs help: each eligible PR is leased, held or handled".into(),
-        ));
+    let start = start_within(&settings.endpoint);
+    let live = |entry: &WantedEntry| unchanged(&effective.repo, &entry.pr, gh);
+    for _ in 0..TAKE_READS {
+        let (entries, mut notes) = collect(&effective.repo, &rules, &caller, filter, gh, now)?;
+        // #622: skip a PR whose review by the caller would not count.
+        let entries = vendor::for_caller(entries, parsed.vendor, &rules, now, &mut notes);
+        notes_to_stderr(&notes);
+        let candidates: Vec<WantedEntry> = entries
+            .into_iter()
+            .filter(|entry| !claims.blocks(entry))
+            .collect();
+        if candidates.is_empty() {
+            return Err(CoorError::NoWork(
+                "no PR needs help: each eligible PR is leased, held or handled".into(),
+            ));
+        }
+        if let Some(taken) = take_live(&client, &candidates, start, &live)? {
+            return Ok(taken);
+        }
     }
-    take_first(&client, &candidates, start_within(&settings.endpoint))
+    Err(CoorError::NoWork(format!(
+        "the chosen PR changed during each of {TAKE_READS} reads; run the command again"
+    )))
 }
 
 /// The repository that `--take` reads: the channel of the leases. An
@@ -261,6 +274,17 @@ pub(crate) fn take_repo(parsed: &DigestArgs, channel: &str) -> Result<String, Co
     )))
 }
 
+/// [`take_live`] without the check at GitHub.
+#[cfg(test)]
+pub(crate) fn take_first(
+    broker: &dyn LeaseBroker,
+    candidates: &[WantedEntry],
+    start_within: Option<u64>,
+) -> Result<String, CoorError> {
+    take_live(broker, candidates, start_within, &|_| Ok(true))?
+        .ok_or_else(|| CoorError::NoWork("a candidate changed".into()))
+}
+
 /// Lease `file:pr/<N>` on the first free candidate. The broker does not check
 /// a queue entry or a linked issue, and an older broker checks only the new
 /// key, so for each kind the leases are read again after the take:
@@ -271,12 +295,19 @@ pub(crate) fn take_repo(parsed: &DigestArgs, channel: &str) -> Result<String, Co
 ///
 /// `start_within`: the start limit in seconds (#589), or None for a broker
 /// without `take-start`. The take then ends unless `--started` confirms it.
-pub(crate) fn take_first(
+///
+/// `live` checks each candidate at GitHub before its take (#634): the list
+/// can be a minute old. `None`: that PR changed; read the list again.
+pub(crate) fn take_live(
     broker: &dyn LeaseBroker,
     candidates: &[WantedEntry],
     start_within: Option<u64>,
-) -> Result<String, CoorError> {
+    live: &dyn Fn(&WantedEntry) -> Result<bool, CoorError>,
+) -> Result<Option<String>, CoorError> {
     for entry in candidates {
+        if !live(entry)? {
+            return Ok(None);
+        }
         let key = format!("file:pr/{}", entry.pr.number);
         let mut payload = json!({
             "key": key,
@@ -306,7 +337,7 @@ pub(crate) fn take_first(
                 return Err(err);
             }
         }
-        return Ok(format!("{}\n", merge_lease_json(answer, entry)));
+        return Ok(Some(format!("{}\n", merge_lease_json(answer, entry))));
     }
     Err(CoorError::NoWork(format!(
         "no PR is free: each of the {} candidate(s) got a lease in this moment",

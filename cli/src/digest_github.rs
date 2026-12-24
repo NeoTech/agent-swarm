@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::digest::{bad, words, Gh};
 use crate::digest_eval::{self, Ci, DiffCheck, Entry, Note, Pr};
+use crate::digest_graph::{COMMIT_TIMES_JQ, NOTES_JQ};
 pub(crate) use crate::digest_issue_labels::{
     read_issue_labels, read_issue_labels_open, read_issue_labels_unread,
 };
@@ -208,8 +209,6 @@ pub(crate) fn diff_check(pr: &Pr, rules: &DigestRules, repo: &str, gh: Gh<'_>) -
 }
 
 pub(crate) fn read_notes(repo: &str, number: u64, gh: Gh<'_>) -> Result<Vec<Note>, CoorError> {
-    let jq =
-        ".[] | {a: (.user.login // \"\"), b: (.body // \"\"), u: .html_url, s: (.state // \"\"), t: (.submitted_at // .created_at // \"\")}";
     let mut notes = Vec::new();
     for kind in ["issues", "pulls"] {
         let tail = if kind == "issues" {
@@ -223,7 +222,7 @@ pub(crate) fn read_notes(repo: &str, number: u64, gh: Gh<'_>) -> Result<Vec<Note
             "--paginate",
             &path,
             "--jq",
-            jq,
+            NOTES_JQ,
         ]))?)?);
     }
     notes.sort_by_key(|note| note.at);
@@ -275,8 +274,14 @@ pub(crate) fn list_open_prs(
 /// PR list does not have it (#592). `None`: not read.
 pub(crate) fn read_last_commit(repo: &str, number: u64, gh: Gh<'_>) -> Option<i64> {
     let path = format!("repos/{repo}/pulls/{number}/commits");
-    let jq = ".[] | (.commit.committer.date // .commit.author.date // \"\")";
-    let text = gh(&words(&["api", "--paginate", &path, "--jq", jq])).ok()?;
+    let text = gh(&words(&[
+        "api",
+        "--paginate",
+        &path,
+        "--jq",
+        COMMIT_TIMES_JQ,
+    ]))
+    .ok()?;
     text.lines()
         .filter_map(|line| parse_time(line.trim()))
         .max()

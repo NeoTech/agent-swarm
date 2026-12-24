@@ -5,6 +5,8 @@ export const bellButton = `<button id="bell" title="Person messages" aria-expand
 export const webConsoleInboxPanel = `
 <section id="inbox" hidden aria-label="Person messages"><h2>Person messages</h2>
 <p>Seen ✓ confirms that you saw a message. Opening a message does not send a confirmation.</p>
+<p>Seen, all clears each unread message. If you can send messages, it also confirms each one.</p>
+<button id="seen-all" disabled>Seen, all</button>
 <button id="notifications">Enable browser notifications</button>
 <label><input type="checkbox" id="stalled-bell" checked> Ring when an agent becomes stalled</label><div id="inbox-messages"></div></section>
 <div id="toasts" aria-live="polite"></div>`;
@@ -13,7 +15,8 @@ export const webConsoleInbox = String.raw`
 let viewer = '';
 let inboxScope = '', readMessages = new Set(), announced = new Set(), dismissed = new Set();
 const receiptRequests = new Map(), replyDrafts = new Map();
-let notificationsEnabled = false;
+// Issue #627: the open list shows each message, so a toast with the same text does not stand below it.
+let notificationsEnabled = false, inboxOpen = false;
 // The bell counts only marks that a client cannot forge (#232): a console sender (the broker sets operator for a
 // GitHub session; tokens cannot use the web-console prefix) or notify, which only worker and up can set (#228).
 // Each role can set human: true, so the flag alone does not ring the bell.
@@ -61,21 +64,55 @@ function receiptText(message) {
   if (acks.length) return acks.map(item => 'seen by ' + display(item.from) + ' · ' + new Date(item.ts).toLocaleString()).join('\n');
   return isViewer(message.from) && personMessage(message) && Date.now() - Date.parse(message.ts) >= 30 * 60000 ? 'not seen yet' : '';
 }
-async function inboxSend(message, kind, body, button) {
-  if (busy) return;
+// One request for each message and kind: a retry keeps its nonce, so the broker stores it one time.
+function inboxRequest(message, kind, body) {
   const key = base + ':' + message.seq + ':' + kind;
   let request = receiptRequests.get(key);
-  if (request?.busy) return;
   if (!request) {
     request = {payload: {kind, body, to: message.from, reply_to: message.seq, nonce: crypto.randomUUID()}, busy: false, done: false};
     receiptRequests.set(key, request);
   }
-  if (request.done) return;
+  return request;
+}
+function postRequest(request) {
+  return call('/messages', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(request.payload)});
+}
+function markRead(message) { readMessages.add(message.seq); dismissed.add(message.seq); saveRead(); }
+function ackDone(message) {
+  return messages.some(item => item.kind === 'ack' && item.reply_to === message.seq && isViewer(item.from)) || receiptRequests.get(base + ':' + message.seq + ':ack')?.done === true;
+}
+function inboxMessages() {
+  return messages.filter(message => personMessage(message) && !isViewer(message.from) && (message.to === 'all' || isViewer(message.to))).slice().reverse();
+}
+// Issue #627: the same as Seen ✓ on each unread card, oldest first. A refusal (for example the send rate) stops it:
+// the messages before it stay seen, and the next press continues. A login that cannot send only clears the bell.
+async function seenAll() {
+  if (busy) { setStatus('The page is busy. Press Seen, all again.'); return; }
+  const unread = inboxMessages().filter(message => !readMessages.has(message.seq)).reverse();
+  if (!unread.length) return;
+  if (!inboxWritable) { for (const message of unread) markRead(message); renderInbox(); return; }
+  busy = true; el('seen-all').disabled = true;
+  let done = 0;
+  try {
+    for (const message of unread) {
+      if (!ackDone(message)) { const request = inboxRequest(message, 'ack', ''); await postRequest(request); request.done = true; }
+      markRead(message); done++;
+    }
+  } catch (error) { setStatus(error.message + '. ' + done + ' of ' + unread.length + ' messages are seen. Press Seen, all to continue.'); }
+  finally { busy = false; }
+  if (done === unread.length) await refresh();
+  renderInbox();
+}
+async function inboxSend(message, kind, body, button) {
+  if (busy) return;
+  const key = base + ':' + message.seq + ':' + kind;
+  const request = inboxRequest(message, kind, body);
+  if (request.busy || request.done) return;
   request.busy = true; busy = true; button.disabled = true;
   try {
-    await call('/messages', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(request.payload)});
+    await postRequest(request);
     request.done = true;
-    if (kind === 'ack') { readMessages.add(message.seq); dismissed.add(message.seq); saveRead(); }
+    if (kind === 'ack') markRead(message);
     // Issue #296: a sent reply changes no part of the inbox key, so force the redraw that empties the field.
     // Else a second Reply press sends the same text again as a new message. A failed send keeps the text.
     else { receiptRequests.delete(key); replyDrafts.delete(key); drawn.delete('inbox'); }
@@ -93,8 +130,10 @@ function renderInbox() {
       if (Array.isArray(saved)) readMessages = new Set(saved.filter(Number.isSafeInteger));
     } catch { /* Invalid storage leaves all messages unread. */ }
   }
-  const inbox = messages.filter(message => personMessage(message) && !isViewer(message.from) && (message.to === 'all' || isViewer(message.to))).slice().reverse();
+  const inbox = inboxMessages();
   const unread = inbox.filter(message => !readMessages.has(message.seq));
+  if (inboxOpen) for (const message of unread) dismissed.add(message.seq);
+  el('seen-all').disabled = unread.length === 0;
   noteStalled();
   const count = unread.length + stallAlerts.size;
   el('bell').textContent = '🔔 ' + count;
@@ -113,7 +152,8 @@ function renderInbox() {
     }
   }
   for (const message of unread) {
-    if (!dismissed.has(message.seq)) {
+    // A message that this person marked as seen in a different tab or browser gets no toast here.
+    if (!dismissed.has(message.seq) && !ackDone(message)) {
       const toast = text('button', display(message.from) + ': ' + message.body);
       toast.onclick = () => showMessage(message); el('toasts').append(toast);
     }
@@ -127,14 +167,14 @@ function renderInbox() {
   }
   // Issue #296: the reply fields are drawn again only when the inbox changes. A new field would lose the focus,
   // close the phone keyboard and cut an IME input. A redraw gives the focus back after the card is in the page.
-  const ackDone = message => messages.some(item => item.kind === 'ack' && item.reply_to === message.seq && isViewer(item.from)) || receiptRequests.get(base + ':' + message.seq + ':ack')?.done === true;
   const pendingReply = message => receiptRequests.get(base + ':' + message.seq + ':msg')?.payload.body ?? null;
   if (!sectionChanged('inbox', [scope, inboxWritable, inbox.map(message => [message.seq, display(message.from), message.ts, message.body, receiptText(message), ackDone(message), pendingReply(message)])])) return;
   const active = document.activeElement, typing = active?.tagName === 'INPUT' && /^Reply to message /.test(active.getAttribute?.('aria-label') || '') ? {label: active.getAttribute('aria-label'), start: active.selectionStart, end: active.selectionEnd} : null;
   let restore = null;
   el('inbox-messages').replaceChildren();
   for (const message of inbox) {
-    const card = text('article', display(message.from) + ' · ' + new Date(message.ts).toLocaleString()); card.className = 'card';
+    // Issue #627: the list has the messages to this person and to all, so each card says which one it is.
+    const card = text('article', display(message.from) + ' · ' + (message.to === 'all' ? 'to everyone' : 'to you') + ' · ' + new Date(message.ts).toLocaleString()); card.className = 'card';
     const jump = text('button', String(message.body)); jump.onclick = () => showMessage(message); card.append(jump);
     const receipts = text('p', receiptText(message)); receipts.className = 'muted'; card.append(receipts);
     if (inboxWritable) {
@@ -162,7 +202,9 @@ function setupInbox() {
     const panel = el('inbox'); panel.hidden = !panel.hidden; el('bell').setAttribute('aria-expanded', String(!panel.hidden));
     // Issue #438: the bell is in the sticky bar, so a person can press it while the panel is above the screen.
     if (!panel.hidden) panel.scrollIntoView?.({block: 'nearest'});
+    inboxOpen = !panel.hidden; renderInbox();
   };
+  el('seen-all').onclick = () => { void seenAll(); };
   try { stalledBell = localStorage.getItem(stallSwitchKey()) !== 'off'; } catch { /* The default is on. */ }
   el('stalled-bell').checked = stalledBell;
   el('stalled-bell').onchange = () => {

@@ -994,6 +994,20 @@ needs the role `worker` or higher (`docs/permissions.md`, row 15). A
 not ring the bell (`docs/decisions/232-human-bell.md`). See
 `docs/protocol.md`, section 23.
 
+Select the bell to open the Person messages list (#627). Each card shows the
+sender, then `to you` or `to everyone`, then the time. While the list is
+closed, each new message also shows as a toast. While the list is open, no
+person message has a toast, and a message that the list showed gets no toast
+after you close it. A message that you marked as seen, also in a different
+browser, has no toast. An open list does not mark a message as read: the bell
+still counts it.
+
+`Seen, all` does the same as `Seen ✓` on each unread message: it sends one
+confirmation for each, the oldest first, and clears the bell. If the broker
+refuses one (for example at the send rate), it stops. The messages before it
+stay seen, and the next press continues. A login that cannot send only clears
+the bell in this browser.
+
 The browser saves the channel, search text, agent filter, fleet role,
 Show services, Outdated, Retired and Gone choices, sort column and sort direction in localStorage. The
 theme stays in its own `theme` key. A reload or a new tab on the same origin

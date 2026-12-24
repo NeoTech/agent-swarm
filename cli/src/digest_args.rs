@@ -61,10 +61,12 @@ it writes nothing on GitHub or the broker.
 
   --riders             the riders among the PRs of the author
   --all-authors        with --riders: the open PRs of each author in one run
-                       (about 6 GitHub calls for each PR)
 
 The data comes from the GitHub CLI (`gh`, or the program in COOR_GH) with its
-own login.
+own login. What did not change comes from a cache on this computer (at most 60
+seconds old, COOR_CACHE_DIR or the cache folder of the user); --take reads the
+chosen PR at GitHub first. stderr has the number of GitHub requests. A rate
+limit stops the command with one line that says when it resets.
 
 --help-wanted lists open, non-draft PRs of other agents that need help, by
 priority and age: an audit of a counted review, a first counted review, or a
