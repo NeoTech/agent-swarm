@@ -5,6 +5,7 @@
 mod common;
 
 use common::run::{coor, coor_command, finish};
+use common::tied::Started;
 use common::{wait_for, write_credentials, Broker};
 
 const CURSOR: &str = "cursor-neotech.camcraft";
@@ -15,7 +16,7 @@ fn once_prints_the_first_new_message_then_exits_and_writes_the_cursor() {
     broker.push("old-agent", "all", "old news 1");
     broker.push("old-agent", "all", "old news 2");
     let home = broker.home("m5-worker-2");
-    let child = coor_command(&home, &["monitor", "--once"]).spawn().unwrap();
+    let child = Started::from(coor_command(&home, &["monitor", "--once"]).spawn().unwrap());
     // A first run starts at the newest message: it subscribes after 2.
     wait_for("subscribe", || broker.subscribes() == vec![2]);
     broker.push("m5-coordinator", "all", "main is green");
@@ -107,7 +108,7 @@ fn a_second_monitor_exits_2_and_a_killed_monitor_leaves_no_lock() {
     let broker = Broker::start();
     broker.push("old-agent", "all", "old news");
     let home = broker.home("m5-worker-2");
-    let mut first = coor_command(&home, &["monitor"]).spawn().unwrap();
+    let mut first = Started::from(coor_command(&home, &["monitor"]).spawn().unwrap());
     wait_for("subscribe", || broker.subscribes() == vec![1]);
     let second = coor(&home, &["monitor", "--once"]);
     assert_eq!(second.code, Some(2));

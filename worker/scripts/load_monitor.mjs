@@ -1,10 +1,10 @@
 // Starts coor monitor with isolated credentials and reads its JSON lines using the Node.js child process and readline APIs.
 
-import { spawn } from "node:child_process";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
+import { spawnTied } from "./tied.mjs";
 
 export async function monitorHome(root, url, channel, agent, token) {
   const folder = await mkdtemp(join(root, "monitor-"));
@@ -17,7 +17,7 @@ export async function monitorHome(root, url, channel, agent, token) {
 }
 
 export function startMonitor(binary, home, args = []) {
-  const child = spawn(binary, ["monitor", ...args], {
+  const child = spawnTied(binary, ["monitor", ...args], {
     env: { COOR_HOME: home.folder, PATH: process.env.PATH ?? "", SystemRoot: process.env.SystemRoot ?? "" },
     stdio: ["ignore", "pipe", "pipe"],
   });

@@ -8,12 +8,13 @@ mod common;
 mod unix {
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
-    use std::process::{Child, Command, Stdio};
+    use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
     use serde_json::json;
 
     use super::common::agent_run::{read, term, term_session_pid, Agent};
+    use super::common::tied::{tie, Started};
     use super::common::wait_for;
 
     /// An update order as the broker stores it, with the stamp of an admin.
@@ -40,19 +41,9 @@ mod unix {
         agent.root().join("update-order.seq")
     }
 
-    /// A failed test must not leave its loop: it holds the output of the test run.
-    struct Running(Child);
-
-    impl Drop for Running {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-
-    fn end_loop(mut child: Running) {
-        term(&child.0);
-        assert!(child.0.wait().unwrap().success());
+    fn end_loop(mut child: Started) {
+        term(&child);
+        assert!(child.wait().unwrap().success());
     }
 
     /// The broker has an older version, so the order installs nothing: the
@@ -62,7 +53,7 @@ mod unix {
         let agent = Agent::new("claude", &[]);
         *agent.f.broker.state.health_version.lock().unwrap() = "0.0.1";
         std::fs::write(agent.root().join("STOP"), "by hand\n").unwrap();
-        let child = Running(agent.spawn(&[], "ok"));
+        let child = agent.spawn(&[], "ok");
         wait_for("the subscribe", || !agent.f.broker.subscribes().is_empty());
         let other = push_order(&agent, "a-different-agent");
         let seq = push_order(&agent, "all");
@@ -85,7 +76,7 @@ mod unix {
     fn an_order_during_a_session_waits_for_the_end_of_the_session() {
         let agent = Agent::new("claude", &[]);
         *agent.f.broker.state.health_version.lock().unwrap() = "0.0.1";
-        let child = Running(agent.spawn(&[], "hang"));
+        let child = agent.spawn(&[], "hang");
         let (tool, sleeper) = agent.session_pids();
         let seq = push_order(&agent, "all");
         wait_for("the kept order", || pending(&agent).exists());
@@ -131,7 +122,7 @@ esac
     }
 
     /// Start the loop from its own file, so a test can put a new build there.
-    fn spawn_own(agent: &Agent, args: &[&str], mode: &str) -> (Running, PathBuf) {
+    fn spawn_own(agent: &Agent, args: &[&str], mode: &str) -> (Started, PathBuf) {
         let exe = agent.bin.join("coor-under-test");
         cp(Path::new(env!("CARGO_BIN_EXE_coor")), &exe);
         let base = agent.command(args, mode);
@@ -144,7 +135,8 @@ esac
             };
         }
         command.stdout(Stdio::null()).stderr(Stdio::null());
-        let child = Running(command.spawn().unwrap());
+        tie(&mut command);
+        let child = Started::from(command.spawn().unwrap());
         wait_for("the subscribe", || !agent.f.broker.subscribes().is_empty());
         (child, exe)
     }
@@ -179,9 +171,9 @@ esac
         term_session_pid(&sleeper);
         let restarted = agent.fake.join("restarted");
         wait_for("the new build", || !read(&restarted).is_empty());
-        assert!(child.0.wait().unwrap().success());
+        assert!(child.wait().unwrap().success());
         // The same process id: a service manager sees no end of the loop.
-        let words = format!("{} agent run bot --rounds 3\n", child.0.id());
+        let words = format!("{} agent run bot --rounds 3\n", child.id());
         assert_eq!(read(&restarted), words);
         let order = read(&agent.fake.join("order"));
         assert!(
@@ -199,7 +191,7 @@ esac
         put(&exe, &build("99.0.0", "exit 0"));
         let restarted = agent.fake.join("restarted");
         wait_for("the new build", || !read(&restarted).is_empty());
-        assert!(child.0.wait().unwrap().success());
+        assert!(child.wait().unwrap().success());
         assert_eq!(read(&agent.fake.join("order")), "");
     }
 
@@ -252,7 +244,7 @@ esac
             );
             preflight_config(&agent, min_disk_gb);
             *agent.f.broker.state.health_version.lock().unwrap() = "0.0.1";
-            let child = Running(agent.spawn(&[], "ok"));
+            let child = agent.spawn(&[], "ok");
             agent.wait_log(text, 30);
             let seq = push_order(&agent, "all");
             wait_for("the answer", || !answers(&agent, seq).is_empty());
@@ -266,7 +258,7 @@ esac
         stop_file(&agent);
         // No message of the channel log has this seq.
         std::fs::write(pending(&agent), "999\n").unwrap();
-        let child = Running(agent.spawn(&[], "ok"));
+        let child = agent.spawn(&[], "ok");
         agent.wait_log("update order (seq 999): exit Some(2); a new try cannot", 20);
         wait_for("the end of the order", || !pending(&agent).exists());
         end_loop(child);
@@ -280,7 +272,7 @@ esac
         let name = "coor/update-order-neotech.camcraft-sender-from-token.lock";
         let lock = std::fs::File::create(agent.root().join(name)).unwrap();
         lock.lock().unwrap();
-        let child = Running(agent.spawn(&[], "ok"));
+        let child = agent.spawn(&[], "ok");
         wait_for("the subscribe", || !agent.f.broker.subscribes().is_empty());
         let seq = push_order(&agent, "all");
         agent.wait_log("update order: exit Some(6); next try in 60 s", 20);

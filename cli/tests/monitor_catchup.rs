@@ -9,6 +9,7 @@ use std::io::Read as _;
 use std::sync::atomic::Ordering;
 
 use common::run::{coor, coor_command, seqs_of};
+use common::tied::Started;
 use common::{wait_for, Broker};
 
 const CURSOR: &str = "cursor-neotech.camcraft";
@@ -46,7 +47,7 @@ fn run_until_live(
     args: &[&str],
     head: u64,
 ) -> (String, String) {
-    let mut child = coor_command(home, args).spawn().unwrap();
+    let mut child = Started::from(coor_command(home, args).spawn().unwrap());
     // Read the pipes while the monitor runs: a full pipe blocks its writes.
     let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
         std::thread::spawn(move || {
