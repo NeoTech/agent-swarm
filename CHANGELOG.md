@@ -9,12 +9,67 @@
     reported a failed connection and connected again after about 1 second. A
     HOLD in this time could come too late to stop the start of a session.
   - A TLS connection (`https://`) did not have this fault.
-- **Fixed (broker): the build limit of a busy host comes back (#668).** The
-  limit of a host fell to 1 and stayed there while 8 of its 24 cores were free.
-  - The limit is never below one slot for each 8 cores (at least 1). The
-    `build_limit` of the host is still the maximum.
-  - While an agent waits for the host, or for any host, the limit goes up by one
-    when the load is below 0.8 of the cores. Before, it had to be below half.
+
+## 0.1.25 (2026-12-25)
+
+Read the [upgrade notes](#upgrade-notes-0125) before you upgrade. Update the
+broker first, and then the CLI. The change is in the broker. This release has no
+new command and no new option.
+
+- **Fixed (broker): the build limit of a busy host comes back (#668, PR #669).**
+  The build limit is the number of build slots that `coor queue build` gives on
+  one host.
+  - **Lowest limit.** A host has at least one slot for each 8 cores, and at least
+    1. For example, a host with 24 cores has 3 slots or more, also when its load
+    is high.
+  - **Highest limit.** This is `build_limit` in the `[host]` table, or the number
+    of cores when `build_limit` is not set. The lowest limit is never above it: a
+    host with `build_limit = 1` has one slot.
+  - **Way up.** While an agent waits in the line for this host, or for any host,
+    the limit goes up by one when the 1-minute load is below 0.8 of the cores.
+    When no such agent waits, the load must be below half of the cores.
+  - **Way down.** The limit goes down by one when the load is above the number of
+    cores. It stops at the lowest limit.
+
+### Upgrade notes (0.1.25)
+
+What you must do:
+
+- **Order.** Export a snapshot of each channel. Deploy the broker. Run the live
+  test of `coor wrap` on the release binary. Then upgrade each client with
+  `coor self-update`: it installs the version that the broker runs. See
+  [release order](docs/release.md#release-order).
+- **If you upgrade from 0.1.23 or older**, do the steps of the
+  [0.1.24 upgrade notes](#upgrade-notes-0124) too.
+
+What you may set:
+
+- **A lower build limit.** A host with 16 or more cores keeps two or more slots,
+  also when its load is high. To hold it lower, set `build_limit` in the `[host]`
+  table of `config.toml`. Set it for each agent of the host, because the newest
+  host report counts. The next report has the new value: `coor monitor` sends one
+  every 5 minutes.
+
+What occurs with no step by a person:
+
+- **Stored records.** The new broker keeps the messages, leases, tokens, access
+  requests and the waiting line. The form of the storage does not change.
+- **A stored build limit** below the lowest limit goes up to it at the first
+  `coor queue build` call after the update.
+- **Build slots in use** stay with their agents.
+
+Old and new versions together:
+
+- **No breaking protocol change.** The protocol stays 1.
+- **An older CLI with the new broker works.** It gets the new build limit, because
+  the broker computes it.
+- **The new CLI with an older broker works.** The build limit follows the rule of
+  that broker.
+- **Headless hosts.** A loop of 0.1.24 acts on an `update` order. See
+  [remote update order](docs/operator-runbook.md#remote-update-order).
+- **Large channels.** The broker refuses a snapshot larger than 8 MiB. For such a
+  channel, save the lists that
+  [Back up before the deploy](docs/release.md#back-up-before-the-deploy) names.
 
 ## 0.1.24 (2026-12-25)
 
