@@ -82,10 +82,12 @@ fn pending_sends_are_scoped_to_endpoint_channel_and_credential() {
     // Use a second endpoint with the same generated credential. It must
     // not receive a message queued for the first endpoint.
     let other = Broker::start_at("127.0.0.1:0".parse().unwrap(), broker.token().to_owned());
+    common::run::credentials_for(&home, &other.url());
     let endpoint = coor(&home, &["send", "--flush", "--worker-url", &other.url()]);
     assert_eq!(endpoint.code, Some(0), "{}", endpoint.stderr);
     assert!(other.state.request_lines.lock().unwrap().is_empty());
 
+    common::run::credentials_for(&home, &broker.url());
     let channel = coor(&home, &["send", "--flush", "--channel", "example/other"]);
     assert_eq!(channel.code, Some(0), "{}", channel.stderr);
     assert_eq!(broker.state.posts.lock().unwrap().len(), 3);
