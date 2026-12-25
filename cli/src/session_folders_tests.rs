@@ -46,15 +46,33 @@ impl Host {
         writable(&self.clone, &self.root, &self.env()).unwrap()
     }
 
-    fn check(&self, change: impl Fn(&mut Outside)) -> Result<(), String> {
-        let mut outside = Outside {
+    fn outside(&self) -> Outside {
+        Outside {
             login: self.home.join(".codex"),
             tool_env: None,
             paths: Vec::new(),
             program: None,
-        };
+            temporary: vec![self.home.join("tmp")],
+        }
+    }
+
+    fn check(&self, change: impl Fn(&mut Outside)) -> Result<(), String> {
+        let mut outside = self.outside();
         change(&mut outside);
         check(&self.clone, &self.root, &outside, &self.env()).map_err(|err| err.to_string())
+    }
+
+    /// The check with one more variable in the environment of the loop.
+    fn check_with(&self, key: &str, value: &Path) -> Result<(), String> {
+        let (home, value) = (self.env(), value.display().to_string());
+        let env = |name: &str| {
+            if name == key {
+                Some(value.clone())
+            } else {
+                home(name)
+            }
+        };
+        check(&self.clone, &self.root, &self.outside(), &env).map_err(|err| err.to_string())
     }
 }
 
@@ -66,6 +84,8 @@ fn a_session_writes_only_the_folders_that_it_needs() {
     for needed in [
         host.home.join(".cargo/registry/cache"),
         host.home.join(".cargo/git/db"),
+        host.home.join(".cargo/.package-cache"),
+        host.home.join(".cargo/.package-cache-mutate"),
         host.clone.join(".git/index.lock"),
         coor.join("outbox/1.json"),
         coor.join("state/digest-mine.json"),
@@ -164,4 +184,123 @@ fn the_files_and_programs_of_the_loop_are_outside_the_session_folders() {
     std::fs::remove_file(&inside).unwrap();
     symlink(host.home.join(".codex"), &inside).unwrap();
     assert!(host.check(|o| o.login = inside.clone()).is_err());
+}
+
+#[test]
+fn the_temporary_folders_of_a_session_are_tmp_and_its_tmpdir() {
+    let clone = Path::new("/a/clone");
+    let tmp = PathBuf::from("/tmp");
+    assert_eq!(temporary(clone, None), std::slice::from_ref(&tmp));
+    assert_eq!(temporary(clone, Some("")), std::slice::from_ref(&tmp));
+    assert_eq!(temporary(clone, Some("/t")), [tmp.clone(), "/t".into()]);
+    assert_eq!(temporary(clone, Some("t")), [tmp, "/a/clone/t".into()]);
+}
+
+#[test]
+fn the_places_of_the_loop_are_outside_the_temporary_folder() {
+    let host = Host::new();
+    let inside = host.home.join("tmp/x");
+    std::fs::create_dir_all(&inside).unwrap();
+    let path = inside.display().to_string();
+    let login = host.check(|o| o.login = inside.clone());
+    let tool_env = host.check(|o| o.tool_env = Some(inside.clone()));
+    let program = host.check(|o| o.program = Some(inside.clone()));
+    let folder = host.check(|o| o.paths = vec![path.clone()]);
+    // The clone is in the agent folder, and both are in the home folder.
+    let clone = host.check(|o| o.temporary = vec![host.home.clone()]);
+    for (what, result) in [
+        ("the login folder", login),
+        ("TOOL_ENV_FILE", tool_env),
+        ("the coor program", program),
+        ("the PATH folder", folder),
+        ("the clone", clone),
+        ("the cargo folder", host.check_with("CARGO_HOME", &inside)),
+        (
+            "the sccache folder",
+            host.check_with("SCCACHE_DIR", &inside),
+        ),
+    ] {
+        let why = result.unwrap_err();
+        assert!(why.contains(what), "{what}: {why}");
+    }
+}
+
+/// A place in a folder of the session counts also when it is a link to a
+/// folder outside.
+#[test]
+fn a_cache_folder_is_outside_the_other_folders_of_the_session() {
+    let host = Host::new();
+    let far = host.home.join("far");
+    std::fs::create_dir_all(&far).unwrap();
+    let (link, hop) = (host.clone.join("link"), host.home.join("hop"));
+    for key in ["CARGO_HOME", "SCCACHE_DIR"] {
+        assert_eq!(host.check_with(key, &far), Ok(()));
+        symlink(&far, &link).unwrap();
+        // A link outside the clone that goes through the clone.
+        symlink(&link, &hop).unwrap();
+        for place in [
+            Path::new("cache"),
+            &host.clone.join("cache"),
+            &link,
+            &link.join("deep/cache"),
+            &hop,
+        ] {
+            assert!(host.check_with(key, place).is_err(), "{key} {place:?}");
+        }
+        std::fs::remove_file(&hop).unwrap();
+        std::fs::remove_file(&link).unwrap();
+        // A link outside to a folder outside is a normal setup.
+        symlink(&far, &hop).unwrap();
+        assert_eq!(host.check_with(key, &hop), Ok(()));
+        std::fs::remove_file(&hop).unwrap();
+    }
+    let cargo = host.home.join(".cargo/registry/x");
+    assert!(host.check_with("SCCACHE_DIR", &cargo).is_err());
+    // A circle of links has an end.
+    symlink(&hop, &hop).unwrap();
+    assert_eq!(host.check(|o| o.login = hop.clone()), Ok(()));
+}
+
+/// With only the places of the session open for a write, cargo waits while a
+/// different process holds the lock of the package cache.
+#[test]
+fn cargo_waits_for_the_package_cache_lock_in_a_session() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let host = Host::new();
+    prepare(&host.root, &host.env()).unwrap();
+    let cargo = host.home.join(".cargo");
+    let manifest =
+        "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n";
+    std::fs::write(host.clone.join("Cargo.toml"), manifest).unwrap();
+    std::fs::create_dir(host.clone.join("src")).unwrap();
+    std::fs::write(host.clone.join("src/lib.rs"), "").unwrap();
+    let held = std::fs::File::open(cargo.join(".package-cache")).unwrap();
+    assert!(cargo.join(".package-cache-mutate").is_file());
+    held.lock().unwrap();
+    let mode = |bits| {
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(bits)).unwrap();
+    };
+    mode(0o500);
+    let mut child = Command::new(env!("CARGO"))
+        .args(["fetch", "--offline"])
+        .current_dir(&host.clone)
+        .env("CARGO_HOME", &cargo)
+        .env_remove("CARGO_TERM_QUIET")
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The line of the wait, or the end of the output when cargo does not wait.
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let waited = lines.any(|line| {
+        line.unwrap()
+            .contains("waiting for file lock on package cache")
+    });
+    held.unlock().unwrap();
+    let rest: Vec<String> = lines.map(|line| line.unwrap()).collect();
+    let status = child.wait().unwrap();
+    mode(0o700);
+    assert!(waited, "cargo used no lock: {rest:?}");
+    assert!(status.success(), "{rest:?}");
 }

@@ -727,16 +727,20 @@ Bash(coor repo:*)
 `-s workspace-write` and `approval_policy="never"` (no question to a person),
 and with `sandbox_workspace_write.network_access=true`. The sandbox writes
 only the clone and the folders of `sandbox_workspace_write.writable_roots`:
-`registry` and `git` of the cargo folder (`CARGO_HOME` or `~/.cargo`), the
+`registry`, `git` and the lock files `.package-cache` and
+`.package-cache-mutate` of the cargo folder (`CARGO_HOME` or `~/.cargo`), the
 sccache folder (`SCCACHE_DIR` or the default of sccache), the `.git` folder of
 the clone, and `coor/outbox` and `coor/state` of the agent folder (#641). The
-loop makes these two folders. The other files of the agent folder are not open
-for a write: a session makes a worktree in the clone or in the temporary
-folder, and it cannot run `cargo install` into the cargo folder.
+loop makes these two folders and the lock files. The other files of the agent
+folder are not open for a write: a session makes a worktree in the clone or in
+the temporary folder, and it cannot run `cargo install` into the cargo folder.
 
 Before each round, the loop checks that `agent.env`, `coor/config.toml`, the
 login folder, `TOOL_ENV_FILE`, the coor program and each folder of `PATH` are
-outside the folders that the session writes. If one is inside, `coor agent run`
+outside the folders that the session writes. The temporary folders `/tmp` and
+`TMPDIR` count too. The clone, `CARGO_HOME` and `SCCACHE_DIR` must be outside
+the other folders of the session, for example not in `/tmp`, and the two cache
+folders not in the clone. If one is inside, `coor agent run`
 does not start (exit 2), or a running loop logs `preflight WAIT` with the
 reason and starts no session. `.git`, `coor/outbox` and `coor/state` must be
 folders, not links.

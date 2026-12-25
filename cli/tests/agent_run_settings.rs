@@ -339,4 +339,19 @@ mod unix {
         assert!(ran.stderr.contains("the login folder"), "{}", ran.stderr);
         assert!(agent.calls().is_empty(), "a session started");
     }
+
+    /// The session gets TMPDIR of TOOL_ENV_FILE and writes there, so a folder
+    /// that holds the agent is refused at the start.
+    #[test]
+    fn a_temporary_folder_that_holds_the_agent_is_refused_for_codex() {
+        let agent = Agent::new("codex", &[("TOOL_ENV_FILE", "tool.env")]);
+        let root = agent.root();
+        let file = root.join("tool.env");
+        std::fs::write(&file, format!("TMPDIR={}\n", root.display())).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let ran = agent.run(&["--rounds", "1"], "ok");
+        assert_eq!(ran.code, Some(2), "{}", ran.stderr);
+        assert!(ran.stderr.contains("the clone "), "{}", ran.stderr);
+        assert!(agent.calls().is_empty(), "a session started");
+    }
 }

@@ -1,6 +1,6 @@
 //! The folders that a headless codex session of `coor agent run` may write, and the files of the loop that stay outside them; `sandbox_workspace_write.writable_roots` of the public Codex configuration reference, cargo home layout of the Cargo book.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::agent::layout::{real_path, user_home, COOR_DIR, ENV_FILE};
 use crate::cursor::create_private_dir;
@@ -14,6 +14,11 @@ pub const STATE_DIR: &str = "state";
 const OUTBOX_DIR: &str = "outbox";
 /// The parts of the cargo home that a build writes.
 const CARGO_PARTS: [&str; 2] = ["registry", "git"];
+/// The lock files of the package cache, in the cargo home itself. A cargo that
+/// cannot write them uses no lock, so sessions with one cargo home need them.
+const CARGO_LOCKS: [&str; 2] = [".package-cache", ".package-cache-mutate"];
+/// The most links on the way to one place (the limit of Linux).
+const MAX_LINKS: usize = 40;
 
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
@@ -39,6 +44,23 @@ fn cargo_home(env: Env) -> Result<PathBuf, CoorError> {
     }
 }
 
+/// The places in the cargo home that a session writes: the downloads and the
+/// lock files. A relative CARGO_HOME starts in the clone, as for the session.
+fn cargo_places(clone: &Path, env: Env) -> Result<Vec<PathBuf>, CoorError> {
+    let cargo = clone.join(cargo_home(env)?);
+    let names = CARGO_PARTS.iter().chain(&CARGO_LOCKS);
+    Ok(names.map(|name| cargo.join(name)).collect())
+}
+
+/// The sccache folder. A relative SCCACHE_DIR starts in the clone.
+fn sccache_folder(clone: &Path, env: Env) -> Result<PathBuf, CoorError> {
+    Ok(match variable(env, "SCCACHE_DIR") {
+        Some(dir) => clone.join(dir),
+        None if cfg!(target_os = "macos") => user_home(env)?.join("Library/Caches/Mozilla.sccache"),
+        None => user_home(env)?.join(".cache/sccache"),
+    })
+}
+
 /// `<parent>/<name>` with the real path of the parent. A link is refused:
 /// the session would write at the place that it names.
 fn own_folder(parent: &Path, name: &str) -> Result<PathBuf, CoorError> {
@@ -52,26 +74,39 @@ fn own_folder(parent: &Path, name: &str) -> Result<PathBuf, CoorError> {
     Ok(folder)
 }
 
-/// The folders besides the clone that a codex session writes, as real paths:
-/// the downloads of cargo, the sccache folder, the `.git` of the clone, and
-/// the outbox and the state files of coor. The agent folder is not one of them.
-pub fn writable(clone: &Path, root: &Path, env: Env) -> Result<Vec<PathBuf>, CoorError> {
-    let cargo = cargo_home(env)?;
-    let mut folders = Vec::new();
-    for part in CARGO_PARTS {
-        folders.push(real_path(&cargo.join(part))?);
-    }
-    let sccache = match variable(env, "SCCACHE_DIR") {
-        Some(dir) => dir,
-        None if cfg!(target_os = "macos") => user_home(env)?.join("Library/Caches/Mozilla.sccache"),
-        None => user_home(env)?.join(".cache/sccache"),
-    };
-    folders.push(real_path(&sccache)?);
-    folders.push(own_folder(clone, ".git")?);
+/// The `.git` of the clone, and the outbox and the state files of coor.
+fn own_folders(clone: &Path, root: &Path) -> Result<Vec<PathBuf>, CoorError> {
     let home = root.join(COOR_DIR);
-    folders.push(own_folder(&home, OUTBOX_DIR)?);
-    folders.push(own_folder(&home, STATE_DIR)?);
+    Ok(vec![
+        own_folder(clone, ".git")?,
+        own_folder(&home, OUTBOX_DIR)?,
+        own_folder(&home, STATE_DIR)?,
+    ])
+}
+
+fn real_paths(places: &[PathBuf]) -> Result<Vec<PathBuf>, CoorError> {
+    places.iter().map(|place| real_path(place)).collect()
+}
+
+/// The folders, and the lock files of cargo, that a codex session writes
+/// besides the clone and the temporary folders, as real paths. The agent
+/// folder is not one of them.
+pub fn writable(clone: &Path, root: &Path, env: Env) -> Result<Vec<PathBuf>, CoorError> {
+    let mut folders = real_paths(&cargo_places(clone, env)?)?;
+    folders.push(real_path(&sccache_folder(clone, env)?)?);
+    folders.extend(own_folders(clone, root)?);
     Ok(folders)
+}
+
+/// The temporary folders that a codex session writes: `/tmp`, and TMPDIR of
+/// its environment. A relative TMPDIR starts in the clone.
+pub fn temporary(clone: &Path, tmpdir: Option<&str>) -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    if cfg!(unix) {
+        folders.push(PathBuf::from("/tmp"));
+    }
+    folders.extend(tmpdir.filter(|d| !d.is_empty()).map(|d| clone.join(d)));
+    folders
 }
 
 /// True for a file that belongs in `state/`.
@@ -81,8 +116,8 @@ fn is_state(name: &str) -> bool {
 }
 
 /// Make the folders that a session writes and that must exist before it
-/// starts. State files of an older coor move from the settings folder to
-/// `state/`; a file that is already there stays.
+/// starts, and the lock files of cargo. State files of an older coor move
+/// from the settings folder to `state/`; a file that is already there stays.
 pub fn prepare(root: &Path, env: Env) -> Result<(), CoorError> {
     let home = root.join(COOR_DIR);
     for name in [OUTBOX_DIR, STATE_DIR] {
@@ -105,6 +140,14 @@ pub fn prepare(root: &Path, env: Env) -> Result<(), CoorError> {
             let dir = cargo.join(part);
             std::fs::create_dir_all(&dir).map_err(|err| failed("make", &dir, err))?;
         }
+        for name in CARGO_LOCKS {
+            let file = cargo.join(name);
+            std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(&file)
+                .map_err(|err| failed("make", &file, err))?;
+        }
     }
     Ok(())
 }
@@ -119,14 +162,90 @@ pub struct Outside {
     pub paths: Vec<String>,
     /// The coor program of the loop.
     pub program: Option<PathBuf>,
+    /// The temporary folders of the session ([`temporary`]).
+    pub temporary: Vec<PathBuf>,
+}
+
+/// The parts of a path, the last one first.
+fn parts(path: &Path) -> Vec<PathBuf> {
+    path.components()
+        .rev()
+        .map(|part| PathBuf::from(part.as_os_str()))
+        .collect()
+}
+
+/// Each place on the way to `path`, with the real path of its parent, and the
+/// real path of the end. A link gives its own place and then the way to its
+/// target. A part that does not exist counts as it is written.
+fn way(path: &Path) -> (Vec<PathBuf>, PathBuf) {
+    let mut todo = parts(path);
+    let (mut steps, mut at, mut links) = (Vec::new(), PathBuf::new(), 0);
+    while let Some(part) = todo.pop() {
+        match part.components().next() {
+            Some(Component::ParentDir) => {
+                at.pop();
+            }
+            Some(Component::Normal(name)) => {
+                at.push(name);
+                match std::fs::read_link(&at) {
+                    Ok(target) if links < MAX_LINKS => {
+                        links += 1;
+                        steps.push(at.clone());
+                        at.pop();
+                        todo.extend(parts(&target));
+                    }
+                    _ => {
+                        // The name as the file system writes it.
+                        at = std::fs::canonicalize(&at).unwrap_or(at);
+                        steps.push(at.clone());
+                    }
+                }
+            }
+            Some(Component::CurDir) | None => {}
+            Some(_) => at.push(part),
+        }
+    }
+    (steps, at)
+}
+
+/// Refuse a place that is in one of `folders`, or that a link or a folder in
+/// one of them leads to.
+fn refuse_inside(what: &str, place: &Path, folders: &[PathBuf]) -> Result<(), CoorError> {
+    let (steps, end) = way(place);
+    let inside = folders
+        .iter()
+        .find(|dir| end.starts_with(dir) || steps.iter().any(|s| s != *dir && s.starts_with(dir)));
+    match inside {
+        None => Ok(()),
+        Some(dir) => Err(CoorError::Config(format!(
+            "{what} {} is in {}, a folder that a codex session writes: use a place outside it",
+            place.display(),
+            dir.display()
+        ))),
+    }
 }
 
 /// Check that each file, folder and program of `outside`, and the settings of
-/// the agent, are outside the folders that the session writes. The error
-/// names the first one that is not.
+/// the agent, are outside the folders that the session writes. The clone, the
+/// cargo home and the sccache folder must be outside the other folders of the
+/// session. The error names the first one that is not outside.
 pub fn check(clone: &Path, root: &Path, outside: &Outside, env: Env) -> Result<(), CoorError> {
-    let mut folders = writable(clone, root, env)?;
-    folders.push(real_path(clone)?);
+    let own = own_folders(clone, root)?;
+    let temporary: Vec<PathBuf> = outside.temporary.iter().map(|dir| way(dir).1).collect();
+    let real_clone = [real_path(clone)?];
+    let cargo = cargo_places(clone, env)?;
+    let sccache = [sccache_folder(clone, env)?];
+    let (real_cargo, real_sccache) = (real_paths(&cargo)?, real_paths(&sccache)?);
+
+    let others = [&own[..], &temporary, &real_cargo, &real_sccache].concat();
+    refuse_inside("the clone", clone, &others)?;
+    let others = [&own[..], &temporary, &real_clone, &real_sccache].concat();
+    for place in &cargo {
+        refuse_inside("the cargo folder", place, &others)?;
+    }
+    let others = [&own[..], &temporary, &real_clone, &real_cargo].concat();
+    refuse_inside("the sccache folder", &sccache[0], &others)?;
+
     let mut places = vec![
         ("the settings file", root.join(ENV_FILE)),
         ("the coor settings", root.join(COOR_DIR).join(CONFIG_FILE)),
@@ -138,25 +257,9 @@ pub fn check(clone: &Path, root: &Path, outside: &Outside, env: Env) -> Result<(
         // The session runs in the clone, so a relative folder starts there.
         places.extend(std::env::split_paths(path).map(|dir| ("the PATH folder", clone.join(dir))));
     }
+    let all = [others, real_sccache].concat();
     for (what, place) in places {
-        // The place itself, and the place that a link names. A place that
-        // cannot be resolved counts as it is written.
-        let resolved = |path: &Path| real_path(path).unwrap_or_else(|_| path.to_path_buf());
-        let named = match (place.parent(), place.file_name()) {
-            (Some(parent), Some(name)) => resolved(parent).join(name),
-            _ => place.clone(),
-        };
-        let real = resolved(&place);
-        let inside = folders
-            .iter()
-            .find(|dir| named.starts_with(dir) || real.starts_with(dir));
-        if let Some(dir) = inside {
-            return Err(CoorError::Config(format!(
-                "{what} {} is in {}, a folder that a codex session writes: use a place outside it",
-                place.display(),
-                dir.display()
-            )));
-        }
+        refuse_inside(what, &place, &all)?;
     }
     Ok(())
 }

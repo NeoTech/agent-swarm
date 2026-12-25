@@ -37,24 +37,35 @@ pub fn check_upgrade(current: &str, tag: &str, force: bool) -> Result<(), CoorEr
     }
 }
 
-/// A unique staging directory that only the user can open. It never reads the settings folder.
+/// A unique staging directory that only the user can open. It is next to the
+/// destination, not in the temporary folder.
 pub struct TempDir {
     pub path: PathBuf,
 }
 
 impl TempDir {
+    /// A directory in the temporary folder, for the tests.
+    #[cfg(test)]
     pub fn new() -> Result<Self, CoorError> {
+        Self::in_folder(&std::env::temp_dir())
+    }
+
+    /// A directory in `parent`, which must exist.
+    pub fn in_folder(parent: &Path) -> Result<Self, CoorError> {
         let mut random = [0_u8; 16];
         getrandom::fill(&mut random)
             .map_err(|_| CoorError::Io("cannot make a staging directory name".into()))?;
         let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
-        let path = std::env::temp_dir().join(format!("coor-release-{suffix}"));
+        let path = parent.join(format!(".coor-release-{suffix}"));
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder
-            .create(&path)
-            .map_err(|_| CoorError::Io("cannot create a staging directory".into()))?;
+        builder.create(&path).map_err(|err| {
+            CoorError::Io(format!(
+                "cannot create a staging directory in {}: {err}",
+                parent.display()
+            ))
+        })?;
         Ok(Self { path })
     }
 }
@@ -94,7 +105,11 @@ pub fn updated_line(current: &str, tag: &str) -> String {
 /// Run the same checked installer as a first installation. Never execute the asset.
 pub fn install_asset(tag: &str, destination: &Path, asset: Asset) -> Result<(), CoorError> {
     check_tag(tag)?;
-    let stage = TempDir::new()?;
+    let parent = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let stage = TempDir::in_folder(parent)?;
     let windows = std::env::consts::OS == "windows";
     let script = stage
         .path

@@ -74,6 +74,9 @@ Invoke-WebRequest https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scr
 ./install.ps1 -Tag v0.1.0
 ```
 
+On Linux and macOS, the installer keeps the download in a new private folder
+next to the destination until the checks pass, then renames it.
+
 The default destination is `~/.local/bin/coor` on Linux and macOS, or
 `%USERPROFILE%\bin\coor.exe` on Windows. Add its folder to PATH.
 Linux builds use glibc. Alpine Linux needs a source build.

@@ -84,8 +84,8 @@ pub fn load(env: &AgentEnv, root: &Path, tool: Tool) -> Result<Extras, String> {
     })
 }
 
-/// [`load`], and for codex the folders of the session: they exist, and each
-/// file and program that the loop uses is outside them.
+/// [`load`], and for codex the folders of the session: each file and program
+/// that the loop uses is outside them, and they exist.
 pub fn ready(
     env: &AgentEnv,
     layout: &Layout,
@@ -96,21 +96,22 @@ pub fn ready(
     if tool != Tool::Codex {
         return Ok(extras);
     }
-    session_folders::prepare(&layout.root, vars).map_err(|err| err.to_string())?;
     let clone = PathBuf::from(value(env, keys::CLONE).unwrap_or(""));
     let login = tool_session::login_folder(&clone, value(env, keys::TOOL_CONFIG_DIR).unwrap_or(""));
-    let own = extras.tool_env.iter().filter(|(key, _)| key == "PATH");
-    let paths: Vec<String> = vars("PATH")
-        .into_iter()
-        .chain(own.map(|(_, path)| path.clone()))
-        .collect();
+    let own = |name: &str| {
+        let mut set = extras.tool_env.iter().rev();
+        set.find(|(key, _)| key == name).map(|(_, v)| v.clone())
+    };
+    let tmpdir = own("TMPDIR").or_else(|| vars("TMPDIR"));
     let outside = Outside {
         login: PathBuf::from(login),
         tool_env: extras.tool_env_file.clone(),
-        paths,
+        paths: vars("PATH").into_iter().chain(own("PATH")).collect(),
         program: std::env::current_exe().ok(),
+        temporary: session_folders::temporary(&clone, tmpdir.as_deref()),
     };
     session_folders::check(&clone, &layout.root, &outside, vars).map_err(|err| err.to_string())?;
+    session_folders::prepare(&layout.root, vars).map_err(|err| err.to_string())?;
     Ok(extras)
 }
 
