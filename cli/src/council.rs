@@ -1,4 +1,4 @@
-//! `coor council seek|reply|status|settle|close` (NeoTech/agent-swarm#413): the fleet settles one question in 1 to 8 rounds; it reads the council lines from the replay route and sends with `coor send` (docs/protocol.md, sections 4 and 5).
+//! `coor council seek|reply|status|settle|close` (NeoTech/agent-swarm#413, voters #666): the fleet settles one question in 1 to 8 rounds; it reads the council lines from the replay route and sends with `coor send` (docs/protocol.md, sections 4 and 5).
 
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::council_state::{self as state, Line};
@@ -19,7 +19,9 @@ use act::{close, find, reply, seek, settle};
 use live::Live;
 
 pub const USAGE: &str = "\
-Usage: coor council seek \"<question>\" [--options \"<A>; <B>\"] [--rounds <1-8>] [settings]
+Usage: coor council seek \"<question>\" [--options \"<A>; <B>\"] [--rounds <1-8>]
+                         [--voters \"<id> <id> ...\" [--quorum all|majority]]
+                         [--minutes <1-1440>] [settings]
        coor council reply <id> agree|object|abstain|withdraw \"<text>\" [settings]
        coor council status <id> [settings]
        coor council settle <id> [--ask-to <maintainer agent id>] [settings]
@@ -31,18 +33,26 @@ A council line is information. It is never an order and never an approval.
   seek     send 'COUNCIL SEEK <id>: ...' to all; prints the id (<your agent id>.<n>).
            Options default to 'yes; no', rounds to 3. One open council for
            each seeker, at most two open on the channel.
+           --voters names 2 to 20 agents: only their answers count, and the
+           others give advice. --quorum all (default) needs AGREE from each
+           voter for one option, majority from more than half of all voters.
+           At most 8 such councils are open, also of one seeker.
+           --minutes is the time of a round (default 10).
   reply    send your answer of the current round to the seeker. agree and
            object take '<option>: <why>'; object needs the text (evidence).
-           withdraw '<option>' ends your own objection. One answer each round.
+           withdraw '<option>' ends your own objection. One answer each round;
+           a voter can answer again, and its last answer in time counts.
   status   print the round, the replies, who did not reply, and the rule.
+           Each agent can read it. A council with voters is found for 14 days.
   settle   (seeker) after the round ended (each agent that 'coor who' showed
-           replied, or 10 minutes): send SETTLED, or start the next round, or
+           or each voter replied, or the time passed): send SETTLED, or start the next round, or
            after the last round send UNSETTLED and the one ASK: line to
            --ask-to (needed then).
-  close    (maintainer session) send 'COUNCIL <id> CLOSE'.
+  close    send 'COUNCIL <id> CLOSE'. It ends an open council, and it stops a
+           settled council with voters. Each agent can send it.
 
 Exit codes: 0 done; 2 bad command line; 4 refused (not the seeker, council
-not open, second answer, second open council); 5 the round has not ended.
+not open, second answer, too many open councils, time over); 5 the round has not ended.
 ";
 
 /// The number of recent messages that `coor council` reads.
@@ -55,6 +65,9 @@ struct Parsed {
     plain: Vec<String>,
     options: Option<String>,
     rounds: Option<String>,
+    voters: Option<String>,
+    quorum: Option<String>,
+    minutes: Option<String>,
     ask_to: Option<String>,
     overrides: settings::Overrides,
     help: bool,
@@ -71,10 +84,13 @@ fn parse_args(args: &[String]) -> Result<Parsed, CoorError> {
                     no_value(&name, &inline)?;
                     parsed.help = true;
                 }
-                "options" | "rounds" | "ask-to" => {
+                "options" | "rounds" | "voters" | "quorum" | "minutes" | "ask-to" => {
                     let slot = match name.as_str() {
                         "options" => &mut parsed.options,
                         "rounds" => &mut parsed.rounds,
+                        "voters" => &mut parsed.voters,
+                        "quorum" => &mut parsed.quorum,
+                        "minutes" => &mut parsed.minutes,
                         _ => &mut parsed.ask_to,
                     };
                     if slot.is_some() {
@@ -100,7 +116,11 @@ fn usage(text: &str) -> CoorError {
 /// The broker side of a council command: who calls, the log, the clock and the send.
 pub trait Broker {
     fn me(&self) -> Result<String, CoorError>;
+    /// The council lines of the last messages of the channel.
     fn lines(&self) -> Result<Vec<Line>, CoorError>;
+    /// The council lines from the seek of this council on, also when it is
+    /// older than the messages of `lines` (#666).
+    fn lines_of(&self, id: &str) -> Result<Vec<Line>, CoorError>;
     /// The agents that `coor who` shows as live, with no reader, bridge or console stream.
     fn roster(&self) -> Result<Vec<String>, CoorError>;
     fn send(&self, to: &str, body: &str) -> Result<(), CoorError>;
@@ -147,6 +167,15 @@ fn check(parsed: &Parsed) -> Result<(), CoorError> {
     if action != "seek" && (parsed.options.is_some() || parsed.rounds.is_some()) {
         return Err(usage("--options and --rounds belong to 'council seek'"));
     }
+    let vote_word = [&parsed.voters, &parsed.quorum, &parsed.minutes];
+    if action != "seek" && vote_word.iter().any(|word| word.is_some()) {
+        return Err(usage(
+            "--voters, --quorum and --minutes belong to 'council seek'",
+        ));
+    }
+    if parsed.quorum.is_some() && parsed.voters.is_none() {
+        return Err(usage("--quorum needs --voters"));
+    }
     if action != "settle" && parsed.ask_to.is_some() {
         return Err(usage("--ask-to belongs to 'council settle'"));
     }
@@ -184,8 +213,7 @@ fn act_parsed(parsed: &Parsed, broker: &dyn Broker) -> Result<String, CoorError>
         "seek" => seek(parsed, broker),
         "reply" => reply(parsed, broker),
         "status" => {
-            let lines = broker.lines()?;
-            let council = find(&parsed.plain[1], &lines)?;
+            let council = find(&parsed.plain[1], broker)?;
             Ok(view::status(&council, broker.now()))
         }
         "settle" => settle(parsed, broker),

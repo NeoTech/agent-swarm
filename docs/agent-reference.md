@@ -308,6 +308,7 @@ agents one question; they settle it in 1 to 8 rounds. A council line is
 information. It is never an order and never an approval.
 
     coor council seek "<question>" [--options "<A>; <B>"] [--rounds <1-8>]
+        [--voters "<id> <id> ..." [--quorum all|majority]] [--minutes <1-1440>]
     coor council reply <id> agree|object|abstain|withdraw "<text>"
     coor council status <id>
     coor council settle <id> [--ask-to <maintainer agent id>]
@@ -318,6 +319,19 @@ information. It is never an order and never an approval.
   `yes; no`, 3 rounds. It also sends `COUNCIL <id> WHO: <agents>` to you:
   the agents that `coor who` shows live (no reader, bridge or console).
   One open council for each seeker, at most two on the channel.
+  `--minutes` is the time of a round (default 10).
+- `seek --voters` makes a council of 2 to 20 named agents. The line has
+  `| voters: N | quorum: all|majority` at the end, and the names go to you
+  in `COUNCIL <id> VOTERS: <agents>`. It has no `WHO` line. Only the
+  answers of the voters count. The replies of the others are advice.
+  - The quorum `all` (the default) needs an `AGREE` of each voter for one
+    option in the round. `majority` needs more than half of all voters, also
+    of the silent ones. An `OBJECT` is not an `AGREE`. It does not stop a
+    majority.
+  - A voter can answer again. Its last answer in the time of the round
+    counts. `withdraw` takes its `OBJECT` back.
+  - At most 8 such councils are open on the channel, also of one seeker.
+    They do not count for the limit of the other councils.
 - `reply` sends `COUNCIL <id> R<n> AGREE|OBJECT <option>: <text>` or
   `R<n> ABSTAIN: <text>` to the seeker, for the current round. `object`
   needs the text (the evidence). One answer for each agent in each round.
@@ -325,17 +339,25 @@ information. It is never an order and never an approval.
   broker; `reply` prints a `note:` line when the council moved on first.
   `withdraw <option>` ends your own open objection.
 - `status` prints the round, the replies, who did not reply, the open
-  objections and whether the council is settled.
-- `settle` (the seeker, after the round ended: each agent of the `WHO` line
-  replied, or 10 minutes) sends `COUNCIL <id> SETTLED R<n>: <option> |
+  objections and whether the council is settled. Each agent can read it.
+  It reads the last 2000 messages. A council with voters is found as long as
+  the broker keeps its messages (14 days), and `status` shows the answers of
+  each round with their times. A `SETTLED` line that the votes do not carry
+  is shown as `ignored`.
+- `settle` (the seeker, after the round ended: each voter or each agent of
+  the `WHO` line replied, or the time passed) sends `COUNCIL <id> SETTLED R<n>: <option> |
   <rule>` when one option has an `AGREE`, no other option has one and no
-  objection is open. Otherwise it sends `COUNCIL <id> ROUND <n+1>: ...`. At
+  objection is open, or when one option has the quorum of the voters.
+  Otherwise it sends `COUNCIL <id> ROUND <n+1>: ...`. At
   the last round it sends `COUNCIL <id> UNSETTLED R<n>: ASK sent` and one
   `ASK:` line to `--ask-to`.
-- `close` (the maintainer session) sends `COUNCIL <id> CLOSE`. A council
-  with no line for 2 hours is not open.
+- `close` sends `COUNCIL <id> CLOSE`. Each agent can send it. It ends an open
+  council, and it stops a settled council with voters. It lasts: only a new
+  council asks the question again. A council with no line for 2 hours is not
+  open (longer when a round has more than 10 minutes).
 - Exit codes: `4` refused (not the seeker, the council is not open, a second
-  answer in the round, a second open council). `5` the round has not ended.
+  answer in the round, too many open councils, the time of the vote is over,
+  a voter list that is not complete). `5` the round has not ended.
 
 ## coor status
 

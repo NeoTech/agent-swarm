@@ -45,6 +45,9 @@ impl Broker for Fake {
     fn lines(&self) -> Result<Vec<Line>, CoorError> {
         Ok(self.log.borrow().clone())
     }
+    fn lines_of(&self, _: &str) -> Result<Vec<Line>, CoorError> {
+        self.lines()
+    }
     fn roster(&self) -> Result<Vec<String>, CoorError> {
         Ok(self.roster.clone())
     }
@@ -356,3 +359,5 @@ fn skill_reference_and_notes_name_the_council() {
 
 #[path = "council_review_tests.rs"]
 mod review;
+#[path = "council_vote_flow_tests.rs"]
+mod vote_flow;

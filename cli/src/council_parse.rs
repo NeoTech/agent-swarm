@@ -1,6 +1,9 @@
 //! The parser of the Council lines of NeoTech/agent-swarm#413: `COUNCIL SEEK`, `WHO`, the replies, `ROUND`, `SETTLED`, `UNSETTLED` and `CLOSE`, in the forms of the issue and of "The Council" in NeoTech/Camcraft docs/process/roles.md.
 
-use super::{DEFAULT_OPTIONS, DEFAULT_ROUNDS, MAX_ROUNDS, MIN_ROUNDS};
+use super::{
+    Quorum, VoteRule, DEFAULT_OPTIONS, DEFAULT_ROUNDS, MAX_MINUTES, MAX_ROUNDS, MAX_VOTERS,
+    MIN_MINUTES, MIN_ROUNDS, MIN_VOTERS, ROUND_SECS,
+};
 use crate::message;
 
 /// One message of the channel log that starts with `COUNCIL `.
@@ -39,8 +42,13 @@ pub enum Kind {
         question: String,
         options: Vec<String>,
         rounds: u8,
+        /// The vote rule of a council with voters (#666).
+        vote: Option<VoteRule>,
+        round_secs: i64,
     },
     Who(Vec<String>),
+    /// Names of voters (#666).
+    Voters(Vec<String>),
     Reply {
         round: u8,
         vote: Vote,
@@ -118,6 +126,7 @@ pub fn parse(body: &str) -> Option<(String, Kind)> {
         let mut parts = tail.split(" | ");
         let question = parts.next()?.trim().to_string();
         let (mut options, mut rounds) = (Vec::new(), DEFAULT_ROUNDS);
+        let (mut voters, mut quorum, mut round_secs) = (None, None, ROUND_SECS);
         for part in parts {
             if let Some(list) = part.strip_prefix("options:") {
                 options = split_options(list);
@@ -127,8 +136,23 @@ pub fn parse(body: &str) -> Option<(String, Kind)> {
                     .parse()
                     .ok()
                     .filter(|n| (MIN_ROUNDS..=MAX_ROUNDS).contains(n))?;
+            } else if let Some(n) = part.strip_prefix("voters:") {
+                let count = n.trim().parse::<usize>().ok();
+                voters = Some(count.filter(|n| (MIN_VOTERS..=MAX_VOTERS).contains(n))?);
+            } else if let Some(word) = part.strip_prefix("quorum:") {
+                quorum = Some(Quorum::read(word)?);
+            } else if let Some(n) = part.strip_prefix("minutes:") {
+                let minutes = n.trim().parse::<i64>().ok();
+                round_secs = 60 * minutes.filter(|n| (MIN_MINUTES..=MAX_MINUTES).contains(n))?;
             }
         }
+        // A vote rule that this version cannot read must not look like a
+        // council where one AGREE settles.
+        let vote = match (voters, quorum) {
+            (Some(count), Some(quorum)) => Some(VoteRule { count, quorum }),
+            (None, None) => None,
+            _ => return None,
+        };
         if question.is_empty() {
             return None;
         }
@@ -141,6 +165,8 @@ pub fn parse(body: &str) -> Option<(String, Kind)> {
                 question,
                 options,
                 rounds,
+                vote,
+                round_secs,
             },
         ));
     }
@@ -151,12 +177,8 @@ pub fn parse(body: &str) -> Option<(String, Kind)> {
     let (word, tail) = rest.split_once(' ').unwrap_or((rest, ""));
     let kind = match word {
         "CLOSE" => Kind::Close,
-        "WHO:" => Kind::Who(
-            tail.split_whitespace()
-                .filter(|name| message::is_agent_id(name))
-                .map(str::to_string)
-                .collect(),
-        ),
+        "WHO:" => Kind::Who(names(tail)),
+        "VOTERS:" => Kind::Voters(names(tail)),
         "ROUND" => {
             let (n, _) = tail.split_once(':').unwrap_or((tail, ""));
             Kind::Round(round_tag(&format!("R{}", n.trim()))?)
@@ -206,6 +228,14 @@ pub fn parse(body: &str) -> Option<(String, Kind)> {
         }
     };
     Some((id.to_string(), kind))
+}
+
+/// The agent ids of a WHO or VOTERS line.
+fn names(list: &str) -> Vec<String> {
+    list.split_whitespace()
+        .filter(|name| message::is_agent_id(name))
+        .map(str::to_string)
+        .collect()
 }
 
 /// `A; B` as a list. Empty parts are dropped.

@@ -1,16 +1,18 @@
 //! The lines that `coor council` sends (NeoTech/agent-swarm#413): each one under 200 characters, in the forms of the issue and of "The Council" in NeoTech/Camcraft docs/process/roles.md.
 
-use super::{fit, Council, Vote, MAX_LINE};
+use super::{fit, Council, Vote, VoteRule, MAX_LINE};
 
-/// `COUNCIL SEEK <id>: <question> | options: A; B | rounds: N`, or an error text.
+/// `COUNCIL SEEK <id>: <question> | options: A; B | rounds: N` with the text of
+/// `seek_parts` after it, or an error text.
 pub fn seek_line(
     id: &str,
     question: &str,
     options: &[String],
     rounds: u8,
+    parts: &str,
 ) -> Result<String, String> {
     let line = format!(
-        "COUNCIL SEEK {id}: {question} | options: {} | rounds: {rounds}",
+        "COUNCIL SEEK {id}: {question} | options: {} | rounds: {rounds}{parts}",
         options.join("; ")
     );
     if line.chars().count() > MAX_LINE {
@@ -25,7 +27,16 @@ pub fn seek_line(
 /// `COUNCIL <id> WHO: a b c` lines, each under 200 characters. One line with
 /// no name when the roster is empty.
 pub fn who_lines(id: &str, names: &[String]) -> Vec<String> {
-    let head = format!("COUNCIL {id} WHO:");
+    name_lines(id, "WHO", names)
+}
+
+/// `COUNCIL <id> VOTERS: a b c` lines, each under 200 characters.
+pub fn voter_lines(id: &str, names: &[String]) -> Vec<String> {
+    name_lines(id, "VOTERS", names)
+}
+
+fn name_lines(id: &str, word: &str, names: &[String]) -> Vec<String> {
+    let head = format!("COUNCIL {id} {word}:");
     let mut lines = Vec::new();
     let mut line = head.clone();
     for name in names {
@@ -94,8 +105,10 @@ pub fn round_line(council: &Council, reason: &str) -> String {
 /// tally comes last and is left out when the line is too long for it.
 pub fn settled_line(council: &Council, option: &str) -> String {
     let line = format!(
-        "COUNCIL {} SETTLED R{}: {option}{SETTLED_RULE}",
-        council.id, council.round
+        "COUNCIL {} SETTLED R{}: {option}{}",
+        council.id,
+        council.round,
+        settled_rule(council.vote.as_ref())
     );
     let tally = format!(" ({})", council.tally());
     if line.chars().count() + tally.chars().count() <= MAX_LINE {
@@ -108,9 +121,21 @@ pub fn settled_line(council: &Council, option: &str) -> String {
 /// The rule text of a SETTLED line.
 const SETTLED_RULE: &str = " | one AGREE option, no open objection";
 
+fn settled_rule(vote: Option<&VoteRule>) -> String {
+    match vote {
+        None => SETTLED_RULE.into(),
+        Some(rule) => format!(
+            " | quorum {}, {} of {} voters",
+            rule.quorum.word(),
+            rule.need(),
+            rule.count
+        ),
+    }
+}
+
 /// True when the SETTLED line of council `id` can hold this option whole.
-pub fn settled_fits(id: &str, option: &str) -> bool {
-    format!("COUNCIL {id} SETTLED R8: {option}{SETTLED_RULE}")
+pub fn settled_fits(id: &str, option: &str, vote: Option<&VoteRule>) -> bool {
+    format!("COUNCIL {id} SETTLED R8: {option}{}", settled_rule(vote))
         .chars()
         .count()
         <= MAX_LINE
