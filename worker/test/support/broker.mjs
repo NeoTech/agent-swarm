@@ -1,5 +1,6 @@
 // Test support: starts the built Worker in workerd through Miniflare and gives small HTTP and WebSocket helpers. No Cloudflare account is used.
 
+import { readFileSync, readdirSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { bufferAnswers } from "./connections.mjs";
 
@@ -15,11 +16,32 @@ function bearer(agent, token) {
   return token === undefined ? auth(agent) : { Authorization: `Bearer ${token}` };
 }
 
+/**
+ * The built modules with a different build version. The version of the build
+ * comes from the git tags of the checkout, so a test that needs a dev or a
+ * release version sets it (#652).
+ */
+function modulesOf(version) {
+  const dist = new URL("../../dist/", import.meta.url);
+  const names = readdirSync(dist).filter((name) => name.endsWith(".js") && name !== "index.js");
+  const fake = `export const BUILD_VERSION = ${JSON.stringify(version)};\nexport const BUILD_COMMIT = "0000000";\n`;
+  return ["index.js", ...names].map((name) => ({
+    type: "ESModule",
+    path: new URL(name, dist).pathname,
+    contents: name === "version.js" ? fake : readFileSync(new URL(name, dist), "utf8"),
+  }));
+}
+
+/** `options.version`: the build version of this broker. The default is the version of the build. */
 export async function startBroker(options = {}) {
   const mf = new Miniflare({
-    modules: true,
-    modulesRules: [{ type: "ESModule", include: ["**/*.js"] }],
-    scriptPath: new URL("../../dist/index.js", import.meta.url).pathname,
+    ...(options.version === undefined
+      ? {
+          modules: true,
+          modulesRules: [{ type: "ESModule", include: ["**/*.js"] }],
+          scriptPath: new URL("../../dist/index.js", import.meta.url).pathname,
+        }
+      : { modulesRoot: new URL("../../dist/", import.meta.url).pathname, modules: modulesOf(options.version) }),
     compatibilityDate: "2026-07-01",
     durableObjects: { CHANNEL: { className: "Channel", useSQLite: true } },
     bindings: {

@@ -99,3 +99,26 @@ fn the_launchd_plist_keeps_the_process_group_and_escapes_xml() {
     assert!(service_unit::render(Kind::Launchd, &spec).is_err());
     std::fs::remove_dir_all(&f.dir).unwrap();
 }
+
+/// Issue #652: `--` is not valid in an XML comment (XML 1.0, section 2.5), and it is valid in an agent name and in a path.
+#[test]
+fn a_name_with_two_hyphens_keeps_the_plist_comment_valid() {
+    let spec = |name: &str| Spec {
+        name: name.into(),
+        coor: PathBuf::from("/x/coor"),
+        agents: PathBuf::from("/x--y"),
+        root: PathBuf::from("/x--y").join(name),
+        path: "/usr/bin".into(),
+    };
+    for name in ["a--b", "a---b", "a-"] {
+        assert!(super::super::super::layout::check_name(name).is_ok());
+        let text = service_unit::render(Kind::Launchd, &spec(name)).unwrap();
+        let (_, rest) = text.split_once("<!--").unwrap();
+        let (comment, body) = rest.split_once("-->").unwrap();
+        assert!(!comment.contains("--"), "{comment}");
+        assert!(body.trim_start().starts_with("<plist"), "{text}");
+        // The values that launchd reads keep the real name.
+        assert!(body.contains(&format!("<string>{name}</string>")));
+        assert!(body.contains(&format!("/x--y/{name}</string>")));
+    }
+}

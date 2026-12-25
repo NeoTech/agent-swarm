@@ -85,12 +85,14 @@ pub fn load(env: &AgentEnv, root: &Path, tool: Tool) -> Result<Extras, String> {
 }
 
 /// [`load`], and for codex the folders of the session: each file and program
-/// that the loop uses is outside them, and they exist.
+/// that the loop uses is outside them, and they exist. `program` is the coor
+/// executable of the loop.
 pub fn ready(
     env: &AgentEnv,
     layout: &Layout,
     tool: Tool,
     vars: &dyn Fn(&str) -> Option<String>,
+    program: Option<&Path>,
 ) -> Result<Extras, String> {
     let extras = load(env, &layout.root, tool)?;
     if tool != Tool::Codex {
@@ -107,7 +109,7 @@ pub fn ready(
         login: PathBuf::from(login),
         tool_env: extras.tool_env_file.clone(),
         paths: vars("PATH").into_iter().chain(own("PATH")).collect(),
-        program: std::env::current_exe().ok(),
+        program: program.map(Path::to_path_buf),
         temporary: session_folders::temporary(&clone, tmpdir.as_deref()),
     };
     session_folders::check(&clone, &layout.root, &outside, vars).map_err(|err| err.to_string())?;
@@ -294,7 +296,9 @@ impl super::run::Loop<'_> {
     /// reason in the log, not a skip.
     /// `Err(seconds)` to wait, as [`Self::preflight`].
     pub fn files_ready(&mut self) -> Result<Extras, u64> {
-        ready(&self.agent_env, &self.layout, self.tool, self.env).map_err(|why| {
+        // The path of the start: after an install `current_exe` can name a deleted file.
+        let program = self.update.exe.as_deref();
+        ready(&self.agent_env, &self.layout, self.tool, self.env, program).map_err(|why| {
             let wait = self.limit(keys::IDLE_SLEEP_S);
             self.log
                 .line(&format!("preflight WAIT {why}: next try in {wait} s"));

@@ -18,11 +18,11 @@ Use the existing console snapshot and message routes. Forward a validated
 internal credential, never the Basic header or password, to the channel
 object. The object checks console scope again. Use the existing message
 log, retry key, fleet broadcast limit and audit transaction. Set the sender
-to `web-console.<user>` and the audit actor to `web-console:<user>`.
+to `web-console-<user>` and the audit actor to `web-console:<user>`.
 A browser retry keeps its nonce until storage succeeds. A page close loses
 a pending draft. This version does not add a browser outbox.
 
-Serve one HTML document with plain JavaScript. Poll each 30 seconds.
+Serve one HTML document with plain JavaScript. Poll each 5 seconds.
 Render channel data as text. Keep no credential in JavaScript or URLs.
 HTTPS is mandatory. Store password hashes only in Worker secrets.
 The threat model records password reuse and forged requests as accepted
@@ -33,8 +33,8 @@ registry or new database table. These add setup and maintenance beyond
 the requested scope. The existing GitHub console login stays available.
 No dependencies are added. Tests use generated credentials and Miniflare.
 
-Reserve the `web-console.` agent namespace. Refuse existing agent tokens
-in that namespace. An admin must revoke them and issue tokens with new
+Reserve the `web-console.` and `web-console-` agent namespaces. Refuse
+existing agent tokens in these namespaces. An admin must revoke them and issue tokens with new
 agent names. This prevents an agent from using a web sender identity.
 When web access is disabled, existing channel routes keep their normal
 401 response to Basic credentials. Only `/console` returns 404.

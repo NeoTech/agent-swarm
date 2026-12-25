@@ -22,6 +22,21 @@
   - **Access requests.** A request and its decision stay with the GitHub account
     id, also after a rename. `coor admin access approve id--<GitHub id>` names
     the account by its id. If two accounts used one login, `approve` needs it.
+- **Changed (CLI): `coor agent run` acts on an `update` order (#652).** The
+  loop runs `coor update-order <seq>` when no session is in progress, and then
+  starts the new build with the same options, also when a different agent of
+  the host installed it. Before, a headless host did nothing. `coor
+  update-order` exits with code 6 for an error that can pass. Set `remote_update = false` in the `config.toml` of an agent that
+  must not update. See [the agent guide](docs/agent.md).
+- **Fixed (CLI): a pending send that is too old does not stop the others
+  (#652).** `coor doctor` counts the pending sends that no flush sends.
+- **Fixed (CLI), small (#652):** `coor queue merge audit --since` refuses a
+  value such as `5é` and does not panic. The launchd plist of an agent with
+  `--` in its name is valid XML. `coor install` writes `config.toml` as a whole
+  file with mode 0600.
+- **Fixed (broker), small (#652):** a snapshot lease of the console has
+  `modules` as a list and no `pick`. A web console password hash can have
+  upper-case hex digits.
 - **Changed: a headless codex session writes only the folders that it needs
   (#641).** The folders of `coor agent run` for codex are the clone and its
   `.git`, `registry`, `git` and the lock files of the cargo folder, the sccache

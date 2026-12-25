@@ -13,11 +13,13 @@ Three rules of this file wait for the maintainer. Section 7 lists them.
 A token has one role. The roles are in one line, from the least permission
 to the most: `reader`, `sender`, `worker`, `coordinator`, `admin`. Each role
 has the permissions of the roles before it. The separate role
-`channel-admin` can manage tokens and runner hosts, read the audit history
-and read its role and channel presence. The separate role `bridge` holds leases for
-GitHub-only contributors (section 1b) and does nothing else. The separate
+`channel-admin` can manage tokens and runner hosts, set the sign-in and the
+notes of the channel, read the access requests, the console allow-list and
+the audit history, and read its role and channel presence. The separate role
+`bridge` holds leases for GitHub-only contributors (section 1b). The separate
 role `ci-reporter` reports the post-merge result of a base branch
-(section 1c) and does nothing else.
+(section 1c). Each token, also of these roles, can read its own role, the
+channel notes and the process version, and can revoke itself.
 
 | Operation | reader | sender | worker | coordinator | admin | channel-admin |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -170,6 +172,7 @@ is in [decision record for #202](decisions/202-github-bridge.md).
 | Take, renew or release an `issue:<N>` lease for a `github:<login>` holder (the bridge route) | yes |
 | List the leases (row 1, the lease list only) | yes |
 | Read its own role (`GET .../identity`) or revoke its own token (`POST .../identity/revoke`) | yes |
+| Read the channel notes (`GET .../notes`) and the process version (`GET .../process`) | yes |
 | Each other operation: send, replay, stream, presence, its own lease, `coor next`, the review lock, queues, forced release, audit, metrics, tokens, preflight | no (HTTP 403, `forbidden`) |
 
 - Only the role `bridge` can use the bridge route. Each other role gets
@@ -201,6 +204,7 @@ the role `ci-reporter`. The wire rules are in `docs/protocol.md`, section
 | --- | --- |
 | Report the result of a base: `main_result` on the queue route (row 16) | yes |
 | Read its own role (`GET .../identity`) or revoke its own token (`POST .../identity/revoke`) | yes |
+| Read the channel notes (`GET .../notes`) and the process version (`GET .../process`) | yes |
 | Each other operation: replay, stream, send, presence, leases, `coor next`, the queue list and entries, the merge hold, the clear of a red-main hold, audit, metrics, tokens, preflight | no (HTTP 403, `forbidden`) |
 
 - A red result holds the merges of its base. A later green result of a

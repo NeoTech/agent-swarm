@@ -83,13 +83,10 @@ impl Loop<'_> {
             return Ok("full (PREFLIGHT=off)".into());
         }
         let retry_default = self.limit(keys::IDLE_SLEEP_S);
-        let exe = match std::env::current_exe() {
-            Ok(exe) => exe,
-            Err(err) => {
-                self.log
-                    .line(&format!("preflight: cannot find coor: {err}"));
-                return Err(retry_default);
-            }
+        // The path of the start: after an install `current_exe` can name a deleted file.
+        let Some(exe) = self.update.exe.clone() else {
+            self.log.line("preflight: cannot find this executable");
+            return Err(retry_default);
         };
         let mut command = Command::new(exe);
         command
