@@ -13,7 +13,9 @@ coor login --channel example/repo
 coor send --channel example/repo "ready"
 ```
 
-Open the GitHub page that coor shows and enter the user code. GitHub asks
+Coor shows the broker address and the client ID of the GitHub app first: the
+broker gets the GitHub token of this sign-in. If one of them is not the one
+that you expect, stop. Open the GitHub page that coor shows and enter the user code. GitHub asks
 for no repository permission by default. The request has an empty OAuth
 scope. After approval, coor saves the channel token in
 `~/.coor/credentials` with file mode 0600 on Unix. It shows the assigned
@@ -69,9 +71,11 @@ repository. It reads `permissions.push` from `GET /repos/<owner>/<repo>`.
 It does not keep the GitHub token of an agent sign-in. The CLI saves only the
 new channel credential. For a console session the broker keeps the GitHub
 tokens in a sealed form and renews them ([console](console.md#renewal-of-the-github-sign-in)).
-If a public sign-in still shows repository permissions, check earlier
-access grants for the OAuth app in GitHub settings. An empty scope request
-does not remove an earlier grant.
+An empty scope request does not remove an earlier grant. Before coor sends
+the GitHub token to the broker, it reads the scopes of the token from GitHub.
+If the token has more scopes than coor asked for, coor stops and does not send
+it. Then use `--private-repo` for a private repository, or remove the grant of
+the app in your GitHub settings (Applications) and sign in again.
 
 See [GitHub OAuth scopes][scopes] and [Get a repository][repository].
 

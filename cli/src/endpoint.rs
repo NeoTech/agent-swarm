@@ -108,6 +108,13 @@ impl Endpoint {
         self.port
     }
 
+    /// True when both addresses are the same broker: a default port and the
+    /// case of the host name make no difference.
+    pub fn same_broker(&self, other: &Endpoint) -> bool {
+        (self.tls, self.port, &self.prefix) == (other.tls, other.port, &other.prefix)
+            && self.host.eq_ignore_ascii_case(&other.host)
+    }
+
     /// The address in the form that [`Endpoint::parse`] reads.
     pub fn base_url(&self) -> Result<String, CoorError> {
         let scheme = if self.tls { "https" } else { "http" };

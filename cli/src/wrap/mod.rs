@@ -99,7 +99,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     if channel {
         channel::session::check_tool(profile.as_ref(), &tool)?;
     }
-    let token = crate::credentials::load_channel(&settings.home, &settings.channel)?;
+    let token =
+        crate::credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let home: PathBuf = std::path::absolute(&settings.home).map_err(|err| {
         CoorError::Io(format!("cannot resolve {}: {err}", settings.home.display()))
     })?;

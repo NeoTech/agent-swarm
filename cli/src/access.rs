@@ -243,7 +243,7 @@ pub fn run(
         return write(out, &format!("{USAGE}\n{SETTINGS_USAGE}"));
     };
     let settings = settings::load(&overrides, env)?;
-    let token = credentials::load_admin(&settings.home, &settings.channel)?;
+    let token = credentials::load_admin(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
     let body = match &action {
         Action::List => {

@@ -208,7 +208,9 @@ fn onboarding_writes_assigned_identity_and_project_skill_then_checks() {
             let loaded = settings::load(&flags, env).unwrap();
             assert_eq!(loaded.agent_id.as_deref(), Some("gh-123-worker-1"));
             assert_eq!(loaded.channel.as_str(), "example/repo");
-            assert!(crate::credentials::load_channel(&home, &loaded.channel).is_ok());
+            assert!(
+                crate::credentials::load_channel(&home, &loaded.channel, &loaded.endpoint).is_ok()
+            );
             assert_eq!(
                 std::fs::read_to_string(project.join(skill::DEFAULT_FOLDER).join(skill::FILE_NAME))
                     .unwrap(),

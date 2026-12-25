@@ -22,7 +22,7 @@ const ROLES: [&str; 8] = [
 
 /// The broker identity of the stored token: its agent id and role.
 fn identity(settings: &settings::Settings) -> Result<(Option<String>, String), CoorError> {
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let answer =
         http::Client::new(&settings.endpoint, &settings.channel, &token).get_json("identity")?;
     let role = answer["role"]

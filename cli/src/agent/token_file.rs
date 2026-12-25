@@ -3,7 +3,6 @@
 use std::io::Read;
 use std::path::Path;
 
-use crate::channel::Channel;
 use crate::credentials::{self, Token};
 use crate::error::CoorError;
 use crate::settings::Settings;
@@ -16,17 +15,13 @@ const MAX_BYTES: u64 = 16 * 1024;
 /// Read the token of a credentials file for the channel of the settings and
 /// check it with the broker, as `stdin_token` does.
 pub(crate) fn file_token(settings: &Settings, path: &Path) -> Result<NewToken, CoorError> {
-    checked_token(
-        settings,
-        read(path, &settings.channel)?,
-        "in the token file",
-    )
+    checked_token(settings, read(path, settings)?, "in the token file")
 }
 
-/// Read the token for `channel`: its entry in `[tokens]`, else the `token`
+/// Read the token for the channel and the broker of `settings`: its entry in `[tokens]`, else the `token`
 /// line. The file must be a regular file that other users cannot read. No
 /// error text holds a part of the file.
-pub(crate) fn read(path: &Path, channel: &Channel) -> Result<Token, CoorError> {
+pub(crate) fn read(path: &Path, settings: &Settings) -> Result<Token, CoorError> {
     let bad = |why: &str| CoorError::Usage(format!("--token-file {}: {why}", path.display()));
     let cannot = |err: std::io::Error| bad(&format!("cannot read it: {}", err.kind()));
     let file = std::fs::File::open(path).map_err(cannot)?;
@@ -42,7 +37,7 @@ pub(crate) fn read(path: &Path, channel: &Channel) -> Result<Token, CoorError> {
     if text.len() as u64 > MAX_BYTES {
         return Err(bad("it is too large"));
     }
-    credentials::token_in(path, &text, channel).map_err(|err| {
+    credentials::token_in(path, &text, &settings.channel, &settings.endpoint).map_err(|err| {
         CoorError::Usage(format!(
             "--token-file: {err}; give a file of coor token issue --out (the line token) or of coor login for this channel (an entry in [tokens])"
         ))
@@ -53,6 +48,7 @@ pub(crate) fn read(path: &Path, channel: &Channel) -> Result<Token, CoorError> {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use crate::channel::Channel;
     use std::os::unix::fs::PermissionsExt;
 
     /// A new folder that its drop removes.
@@ -81,8 +77,18 @@ mod tests {
         }
     }
 
-    fn channel() -> Channel {
-        Channel::parse("Test/Repo").unwrap()
+    fn endpoint(url: &str) -> crate::endpoint::Endpoint {
+        crate::endpoint::Endpoint::parse(url).unwrap()
+    }
+
+    fn settings(channel: &str) -> Settings {
+        Settings {
+            home: "unused".into(),
+            endpoint: endpoint("https://broker.example"),
+            channel: Channel::parse(channel).unwrap(),
+            agent_id: None,
+            groups: vec![],
+        }
     }
 
     #[test]
@@ -90,7 +96,7 @@ mod tests {
         let dir = Dir::new("line");
         let ok = dir.write("ok", "token = \"coor1.abc.def\"\n", 0o600);
         assert_eq!(
-            read(&ok, &channel()).unwrap(),
+            read(&ok, &settings("Test/Repo")).unwrap(),
             Token::new("coor1.abc.def").unwrap()
         );
         for (name, text, mode) in [
@@ -117,12 +123,12 @@ mod tests {
             ),
         ] {
             let path = dir.write(name, text, mode);
-            let err = read(&path, &channel()).unwrap_err();
+            let err = read(&path, &settings("Test/Repo")).unwrap_err();
             assert_eq!(err.exit_code(), 2, "{name}: {err}");
             assert!(!err.to_string().contains("secretvalue"), "{name}: {err}");
         }
-        assert!(read(&dir.0.join("missing"), &channel()).is_err());
-        assert!(read(&dir.0, &channel()).is_err());
+        assert!(read(&dir.0.join("missing"), &settings("Test/Repo")).is_err());
+        assert!(read(&dir.0, &settings("Test/Repo")).is_err());
     }
 
     /// The file that `coor login` writes (#434): the entry of the channel.
@@ -134,20 +140,32 @@ mod tests {
             credentials::store_channel(
                 &home,
                 &Channel::parse(name).unwrap(),
+                &endpoint("https://broker.example"),
                 &Token::new(value).unwrap(),
             )
             .unwrap();
         }
         let file = home.join(credentials::CREDENTIALS_FILE);
         let mine = Token::new("coor1.mine").unwrap();
-        assert_eq!(read(&file, &channel()).unwrap(), mine);
+        assert_eq!(read(&file, &settings("Test/Repo")).unwrap(), mine);
+
+        // The token of the file is for the broker that made it (#649).
+        let other = Settings {
+            endpoint: endpoint("https://other.example"),
+            ..settings("Test/Repo")
+        };
+        let err = read(&file, &other).unwrap_err().to_string();
+        assert!(
+            err.contains("is for the broker https://broker.example"),
+            "{err}"
+        );
 
         // The entry of the channel wins over the token line.
         let both = "token = \"coor1.line\"\n[tokens]\n\"TEST/repo\" = \"coor1.mine\"\n";
         let both = dir.write("both", both, 0o600);
-        assert_eq!(read(&both, &channel()).unwrap(), mine);
+        assert_eq!(read(&both, &settings("Test/Repo")).unwrap(), mine);
         // With no entry of the channel, the token line is the token.
-        let third = Channel::parse("test/third").unwrap();
+        let third = settings("test/third");
         let line = Token::new("coor1.line").unwrap();
         assert_eq!(read(&both, &third).unwrap(), line);
 

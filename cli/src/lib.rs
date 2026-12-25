@@ -99,6 +99,7 @@ mod login_config;
 mod login_device;
 mod login_options;
 mod login_renew;
+mod login_scope;
 pub mod merge_audit;
 mod merge_audit_run;
 pub mod message;

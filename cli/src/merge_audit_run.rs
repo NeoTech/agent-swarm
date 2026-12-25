@@ -80,7 +80,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
     }
     let settings = settings::load(&parsed.overrides, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let repo = parsed
         .repo
         .as_ref()

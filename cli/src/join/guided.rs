@@ -64,7 +64,8 @@ pub(super) fn run(
         out,
         &format!("broker: {worker}, channel {}", target.as_str()),
     )?;
-    let health = crate::endpoint::Endpoint::parse(&worker).and_then(|e| (live.probe.health)(&e));
+    let endpoint = crate::endpoint::Endpoint::parse(&worker)?;
+    let health = (live.probe.health)(&endpoint);
     say(out, &checks::version_line(crate::VERSION, health))?;
 
     if options.home.is_none() {
@@ -103,8 +104,8 @@ pub(super) fn run(
             ),
         },
     )?;
-    let stored =
-        matches!(state, Found::Same(_)) && crate::credentials::load_channel(&home, &target).is_ok();
+    let stored = matches!(state, Found::Same(_))
+        && crate::credentials::load_channel(&home, &target, &endpoint).is_ok();
     if stored && !options.keep_token && options.agent.is_none() && options.role.is_none() {
         say(
             out,

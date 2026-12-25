@@ -17,7 +17,7 @@ fn recognized_secrets_never_create_an_outbox_entry() {
         ..settings::Overrides::default()
     };
     let config = settings::load(&flags, &|_| None).unwrap();
-    let token = credentials::load_channel(&home, &config.channel).unwrap();
+    let token = credentials::load_channel(&home, &config.channel, &config.endpoint).unwrap();
     let mut secrets = vec![format!("coor1.{}.{}", &suffix[..16], &suffix[..43])];
     for prefix in ["gho_", "ghu_", "ghp_", "ghs_", "ghr_", "github_pat_"] {
         secrets.push(format!("{prefix}{suffix}"));

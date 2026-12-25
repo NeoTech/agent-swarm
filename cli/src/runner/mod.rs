@@ -59,13 +59,21 @@ struct Context<'a> {
 impl Context<'_> {
     /// The client with the token of this agent.
     fn agent(&self) -> Result<Client, CoorError> {
-        let token = credentials::load_channel(&self.settings.home, &self.settings.channel)?;
+        let token = credentials::load_channel(
+            &self.settings.home,
+            &self.settings.channel,
+            &self.settings.endpoint,
+        )?;
         Ok(self.client(&token))
     }
 
     /// The client with the admin credential of this settings folder.
     fn admin(&self) -> Result<Client, CoorError> {
-        let token = credentials::load_admin(&self.settings.home, &self.settings.channel)?;
+        let token = credentials::load_admin(
+            &self.settings.home,
+            &self.settings.channel,
+            &self.settings.endpoint,
+        )?;
         Ok(self.client(&token))
     }
 

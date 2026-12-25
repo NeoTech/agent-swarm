@@ -147,8 +147,9 @@ fn kept_identity(
     config::check(Some(&previous), worker, settings.channel.as_str(), false)
         .map_err(|_| refuse())?;
     let agent = config::old_agent(Some(&previous)).ok_or_else(refuse)?;
-    let token = crate::credentials::load_channel(&settings.home, &settings.channel)
-        .map_err(|_| refuse())?;
+    let token =
+        crate::credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)
+            .map_err(|_| refuse())?;
     Ok(login::Identity {
         agent,
         role: "stored token".into(),
