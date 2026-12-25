@@ -27,6 +27,7 @@ import {
 } from "./queue_invariants.js";
 import { awaitsRefresh, enqueueRefreshed, nextFallback, refreshCommand, sendOrders } from "./queue_refresh.js";
 import { queueGauges } from "./queue_gauges.js";
+import { repairSerials } from "./queue_serials.js";
 import { recordReview, reviewFields, reviewRefusal, withReviews } from "./review_record.js";
 import { type Entry, type Event, type State, emptyState as empty } from "./workflow_state.js";
 
@@ -45,7 +46,7 @@ export class WorkflowDesk {
   }
   private read(): State {
     const row = this.storage.sql.exec("SELECT body FROM workflow_state WHERE id = 1").toArray()[0];
-    const state = row === undefined ? empty() : (JSON.parse(String(row["body"])) as State);
+    const state = row === undefined ? empty() : repairSerials(JSON.parse(String(row["body"])) as State);
     // Normalize old automatic priorities. Only an explicit admin override sets priority.
     for (const entry of state.entries) entry.priority = entry.override ?? "normal";
     if (state.manual?.hold === false) state.manual = null;

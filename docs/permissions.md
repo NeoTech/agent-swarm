@@ -27,7 +27,7 @@ role `ci-reporter` reports the post-merge result of a base branch
 | 4. `coor next` (take the next item) | no | no | yes | yes | yes | no |
 | 5. Take, renew or release its own review lock | no | no | yes | yes | yes | no |
 | 6. Release the lease or the review lock of a different agent (forced release) | no | no | no | yes, with a reason, logged | yes, logged | no |
-| 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes, it issues agent roles only: not `admin`, `channel-admin`, `bridge` or `ci-reporter` |
+| 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes, it issues agent roles only: not `admin`, `channel-admin`, `bridge` or `ci-reporter`. Its kill switch also turns the sign-in off and ends the approvals of outside accounts |
 | 8. Read the channel audit history | no | no | no | yes | yes | yes |
 | 9. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
 | 10. Read the broker metrics of the channel | no | no | no | no | yes | no |
@@ -376,7 +376,8 @@ The broker writes one audit line to its log for each of these operations:
 | Token revoke (one token, or each token of an agent) | `token_revoke` | `token <token id>: <n> revoked`, or `each token of <agent>: <n> revoked` |
 | Token revoke by the leak check (#154) | `token_revoke`, `who` is `broker (leak check)`, `why` is `token seen in <place>` | `token <token id> (<role>)` |
 | GitHub login token issue | `token_login` | `token <token id> (<role>) for <agent>` |
-| Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
+| Kill switch | `kill_switch` | `each token of the channel: <n> revoked, sign-in off, <n> approvals ended`. Each ended approval of an outside account also has an `access_revoke` line, `why` is `kill switch of the channel` |
+| Kill switch of an older broker, completed at the first start after the update (#642) | `kill_switch`, `who` is `broker (update)`, `why` is `completes the kill switch of <time>` | `each token of an ended approval: <n> revoked, sign-in off, <n> approvals ended` |
 | Console allow-list add or remove (#121) | `console_allow` or `console_deny` | `console access for github:<login>` |
 | Console session suspend or resume by the permission check (#303) | `console_suspend` or `console_resume`, `who` is `broker (GitHub permission check)`, `why` is the reason | `token <token id> (console)` |
 | Renewal of the GitHub sign-in of a console session (#381) | `console_renew`, `who` is `broker (GitHub permission check)` | `token <token id> (console)` |

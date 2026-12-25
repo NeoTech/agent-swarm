@@ -187,6 +187,13 @@ export interface AccessResult {
   closeTokens: string[];
 }
 
+/** The approvals that the kill switch ended: the logins, the revoked tokens and the audit lines. */
+export interface EndedAccess {
+  logins: string[];
+  tokens: string[];
+  lines: string[];
+}
+
 const BAD =
   'send {"action": "approve", "login": "<github-login>", "role": "worker|sender|reader", "agents": 1-16, "days": 1-365} or {"action": "deny"|"revoke", "login": "<github-login>"}';
 
@@ -215,6 +222,41 @@ export class AccessRequests {
         agents: typeof row["agents"] === "number" ? row["agents"] : null,
         expires_at: time(row["expires_ms"]),
       }));
+  }
+
+  /** End one approval. Each live login token of the account ends with it. Returns the ids of these tokens. */
+  private end(account: number, actor: string, now: number): string[] {
+    const sql = this.storage.sql;
+    sql.exec(
+      "UPDATE access_requests SET state = 'revoked', decided_ms = ?, decided_by = ? WHERE account = ?",
+      now,
+      actor,
+      account,
+    );
+    const ids = liveTokens(sql, account, now).map((r) => r.id);
+    for (const id of ids) sql.exec("UPDATE tokens SET revoked_ms = ?, revoked_by = ? WHERE id = ?", now, actor, id);
+    return ids;
+  }
+
+  /**
+   * End each live approval with a decision time up to `through` (#642). A
+   * pending request stays: it gives no access. Call it in the transaction of
+   * the kill switch.
+   */
+  endAll(actor: string, why: string, channel: string, now: number, through: number): EndedAccess {
+    const ended: EndedAccess = { logins: [], tokens: [], lines: [] };
+    const rows = this.storage.sql
+      .exec("SELECT * FROM access_requests WHERE state = 'approved' AND decided_ms <= ? ORDER BY account", through)
+      .toArray();
+    for (const row of rows.filter((r) => live(r, now))) {
+      const login = String(row["login"]);
+      const ids = this.end(Number(row["account"]), actor, now);
+      ended.logins.push(login);
+      ended.tokens.push(...ids);
+      const target = `access for github:${login}`;
+      ended.lines.push(this.audit.record(actor, "access_revoke", target, why, now, { channel, token_ids: ids }));
+    }
+    return ended;
   }
 
   /**
@@ -306,16 +348,7 @@ export class AccessRequests {
       }
       if (state !== "approved")
         return answer(errorResponse(409, "access_state", `the access of this login is ${state}, not approved`));
-      sql.exec(
-        "UPDATE access_requests SET state = 'revoked', decided_ms = ?, decided_by = ? WHERE account = ?",
-        now,
-        caller.actor,
-        account,
-      );
-      // Each live login token of the account ends with the approval.
-      const ids = liveTokens(sql, account, now).map((r) => r.id);
-      for (const id of ids)
-        sql.exec("UPDATE tokens SET revoked_ms = ?, revoked_by = ? WHERE id = ?", now, caller.actor, id);
+      const ids = this.end(account, caller.actor, now);
       const auditLine = this.audit.record(caller.actor, "access_revoke", target, `${ids.length} tokens revoked`, now, {
         channel,
         token_ids: ids,

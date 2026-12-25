@@ -10,6 +10,7 @@ import {
 } from "./protocol.js";
 import { isAgentId } from "./validate.js";
 import { kindVersion } from "./kinds.js";
+import { repairSequence, repairTimes } from "./log_limits.js";
 import { Metrics } from "./metrics.js";
 import { holdsToken } from "./token_rules.js";
 
@@ -95,6 +96,7 @@ export class MessageLog {
     sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS messages_nonce ON messages (sender, nonce) WHERE nonce IS NOT NULL");
     sql.exec("CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts_ms)");
     sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, num INTEGER NOT NULL DEFAULT 0, txt TEXT)");
+    repairSequence(storage);
   }
 
   private metaNum(key: string): number {
@@ -159,6 +161,7 @@ export class MessageLog {
 
   /** Delete each message older than the retention time. Returns the count of deleted messages. */
   purge(now: number): number {
+    repairTimes(this.storage, now);
     const cutoff = now - RETENTION_MS;
     const oldest = this.oldestTs();
     if (oldest === null || oldest >= cutoff) return 0;

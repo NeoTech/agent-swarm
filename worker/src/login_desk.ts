@@ -11,6 +11,7 @@ import { CONSOLE_IDLE_DAYS, type ConsoleSessions } from "./console_sessions.js";
 import { isSeal } from "./console_seal.js";
 import { consolePermits, ensureConsoleAllow } from "./console_allow.js";
 import { ensureNotes, patternRefusal } from "./channel_notes.js";
+import { ensureLoginPolicy } from "./kill_switch.js";
 import { type Grant, lowerRole, otherAgents, outsideAccess } from "./access_requests.js";
 
 /** The reason of the revoke of a console session that a new sign-in of the same account replaces (#303). */
@@ -24,9 +25,7 @@ export class LoginDesk {
     private readonly profiles?: Profiles,
     private readonly sessions?: ConsoleSessions,
   ) {
-    sql.exec(
-      "CREATE TABLE IF NOT EXISTS login_policy (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, minute INTEGER NOT NULL, attempts INTEGER NOT NULL)",
-    );
+    ensureLoginPolicy(sql);
     sql.exec(
       "CREATE TABLE IF NOT EXISTS console_sessions (token_id TEXT PRIMARY KEY, account INTEGER NOT NULL, login TEXT NOT NULL)",
     );

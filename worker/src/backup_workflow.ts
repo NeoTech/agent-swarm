@@ -2,6 +2,9 @@
 
 import { isBranch } from "./lease_rules.js";
 import type { LogStorage } from "./log.js";
+import { MAX_COUNTER } from "./log_limits.js";
+import { repairSerials } from "./queue_serials.js";
+import type { State } from "./workflow_state.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { isAgentId, isWellFormed } from "./validate.js";
 import { MAX_AFTER } from "./workflow_rules.js";
@@ -89,7 +92,7 @@ function prs(value: unknown, min: number): number[] {
 
 /** Copy only the known fields of the stored state, with the normalization of WorkflowDesk.read. */
 function canonical(stored: Json): Json {
-  const state = { ...emptyWorkflow(), ...stored };
+  const state = repairSerials({ ...emptyWorkflow(), ...stored } as unknown as State) as unknown as Json;
   const manual = state["manual"] as Json | null;
   const main = Array.isArray(state["main"]) ? (state["main"] as Json[]) : [];
   const entries = Array.isArray(state["entries"]) ? (state["entries"] as Json[]) : [];
@@ -249,7 +252,7 @@ export function parseWorkflowState(value: unknown, exported: number): Json {
   }
   const serial = whole(state["serial"]);
   // Each enqueue adds 1 to the serial: keep room so that the next ids stay exact integers.
-  if (serial >= Number.MAX_SAFE_INTEGER - MAX_ENTRIES) return bad();
+  if (serial > MAX_COUNTER) return bad();
   const rules = object(state["rules"]);
   exact(rules, RULES, RULE_OPTIONAL);
   for (const key of RULES) {
