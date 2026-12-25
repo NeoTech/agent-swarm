@@ -40,8 +40,9 @@ Usage: coor join [<owner/repo>] [--worker-url <https-url>] [--agent <name>]
                  [--keep-token] [--force] [--interactive]
 
 Connect your settings folder to the channel of a repository: find the broker
-in .coor.toml, sign in with GitHub, save the settings and the token, install
-the coor skill in the current folder and run coor doctor. Then, on stderr,
+in .coor.toml of its default branch on GitHub (coor does not read a .coor.toml
+of the current folder), sign in with GitHub, save the settings and the token,
+install the coor skill in the current folder and run coor doctor. Then, on stderr,
 one line each: the tools on PATH, the version of coor against the broker,
 the host label, the host part of coor preflight (disk, load, memory, swap)
 and the next step. These checks start no agent tool and never change the exit

@@ -950,9 +950,12 @@ role has the permissions of the roles before it.
 | `worker` | and take, release and heartbeat of leases (sections 7 and 8). `reader` can list the leases |
 | `coordinator` | and read the audit history or release a lease that a different agent holds, with a reason |
 | `admin` | and the token routes of the channel |
-| `channel-admin` | token routes only, in its channel |
-| `bridge` | the bridge route (section 24), the lease list and the identity route only |
-| `ci-reporter` | the post-merge result of a base (`main_result`, section 20) and the identity route only |
+| `channel-admin` | the token routes, the runner hosts, the sign-in and the notes of its channel; and to read its audit history, access requests, console allow-list and presence |
+| `bridge` | the bridge route (section 24) and the lease list |
+| `ci-reporter` | the post-merge result of a base (`main_result` and the train results, section 20) |
+
+Each token can also use the identity route and read the channel notes and the
+process version.
 
 A request that the role does not permit gets HTTP 403, `forbidden`. The
 full table of operations and roles, the channel scope and the audit lines

@@ -273,6 +273,10 @@ impl Loop<'_> {
             self.log.line("monitor: a line that is not JSON is ignored");
             return true;
         };
+        // The loop acts on an update order (#652); it is not for a session.
+        if let Some(seq) = super::update::order_for(&value, &self.me) {
+            return self.keep_update(seq);
+        }
         let Some(msg) = holds::parse(&value, &self.me, now()) else {
             return true;
         };

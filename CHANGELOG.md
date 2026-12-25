@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Changed (CLI): `coor agent run` acts on an `update` order (#652).** The
+  loop runs `coor update-order <seq>` when no session is in progress, and then
+  starts the new build with the same options. Before, a headless host did
+  nothing. Set `remote_update = false` in the `config.toml` of an agent that
+  must not update. See [the agent guide](docs/agent.md).
+- **Fixed (CLI): a pending send that is too old does not stop the others
+  (#652).** `coor doctor` counts the pending sends that no flush sends.
+- **Fixed (CLI), small (#652):** `coor queue merge audit --since` refuses a
+  value such as `5é` and does not panic. The launchd plist of an agent with
+  `--` in its name is valid XML. `coor install` writes `config.toml` as a whole
+  file with mode 0600.
+- **Fixed (broker), small (#652):** a snapshot lease of the console has
+  `modules` as a list and no `pick`. A web console password hash can have
+  upper-case hex digits.
+
 ## 0.1.23 (2026-12-24)
 
 Read the [upgrade notes](#upgrade-notes-0123) before you upgrade: the first

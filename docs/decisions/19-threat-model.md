@@ -193,9 +193,12 @@ to leases, queues, tokens and settings.
 
 Accepted risk of the simple option: Basic auth sends the password on each
 request. The browser keeps it. There are no sessions, lockouts, cookies or
-CSRF tokens. An attacker can attempt passwords. Browser credential reuse
-can permit a forged send request. The page asks for fleet confirmation,
-but that prompt is not a server authorization check. Use a unique password
+CSRF tokens. An attacker can attempt passwords. The broker accepts a send
+only with the content type `application/json`. A browser asks the broker
+before a different site can send that type, and the broker does not permit
+it. This rule is the control against a forged send request: do not remove
+it. The page asks for fleet confirmation, but that prompt is not a server
+authorization check. Use a unique password
 and HTTPS. Remove a secret to end access. The page uses text DOM nodes for
 channel data, has no external assets, and refuses framing. Audit each new
 message as `web-console:<user>`. This mark grants no action authority.

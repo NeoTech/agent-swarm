@@ -71,6 +71,10 @@ fn options_have_defaults_and_refuse_bad_values() {
     }
     assert_eq!(parse_since("90m"), Some(5400));
     assert_eq!(parse_since("14d"), Some(MAX_SINCE_SECS));
+    // The last character has two bytes: a clean refusal, not a panic (#652).
+    for bad in ["5é", "é", "5日", ""] {
+        assert_eq!(parse_since(bad), None, "{bad:?}");
+    }
 }
 
 #[test]

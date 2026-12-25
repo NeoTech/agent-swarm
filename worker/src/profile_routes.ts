@@ -29,7 +29,8 @@ export async function profileRoute(
     return errorResponse(400, "bad_request", "invalid profile query");
   if (request.method === "GET" && !self)
     return stub.fetch(`${OBJECT_ORIGIN}${path}${url.search}`, { headers: authHeader(credential) });
-  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "profiles needs GET or POST");
+  if (request.method !== "POST")
+    return errorResponse(405, "method_not_allowed", self ? "profile needs POST" : "profiles needs GET or POST");
   const text = await readJsonText(request, 4096);
   if (!text.ok) return refusalResponse(text.refusal);
   let input: unknown;

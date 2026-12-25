@@ -534,6 +534,16 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   `DAILY_MAX` sessions in one UTC day pause until the next day. After 5
   sessions in a row that end in less than 90 s with no `RESULT:` line, the
   loop writes the reason to `STOP`.
+- **Update order.** The loop keeps the `seq` of an `update` order for `all`
+  or for this agent in `update-order.seq`. When no session is in progress,
+  also in a pause, it runs `coor update-order <seq>`
+  ([protocol section 4](protocol.md#the-update-order)). The lines of the
+  command go to `loop.log`. After an error (for example no broker) the loop
+  tries again in 60 s, and the rounds go on. When `coor` has a different
+  version after the command, the loop releases its leases and starts the new
+  build in the same process with the same options. `--rounds` then counts
+  from 0. `remote_update = false` in `coor/config.toml` of the agent folder
+  turns the update off.
 - **Stop.** SIGTERM, SIGHUP or Ctrl-C ends the session and each process of
   it (its own process group), releases the leases, and ends the loop with
   exit 0. When the loop ends without that step (SIGKILL, a crash), a

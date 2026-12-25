@@ -36,9 +36,8 @@ export type Action =
   | "report_main"
   | "preflight"
   | "churn_clear";
-const NEEDS: Record<Exclude<Action, "bridge">, (typeof AGENT_ROLES)[number]> = {
+const NEEDS: Record<Exclude<Action, "bridge" | "console">, (typeof AGENT_ROLES)[number]> = {
   stream: "reader",
-  console: "admin",
   identify: "reader",
   profile: "reader",
   presence: "reader",
