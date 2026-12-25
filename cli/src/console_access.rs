@@ -99,7 +99,7 @@ pub fn run(
         return write(out, &format!("{USAGE}\n{SETTINGS_USAGE}"));
     };
     let settings = settings::load(&options.settings, env)?;
-    let token = credentials::load_admin(&settings.home, &settings.channel)?;
+    let token = credentials::load_admin(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
     let (login, allow) = match options.action {
         Action::List => {

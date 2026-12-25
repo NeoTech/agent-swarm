@@ -2,8 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{agent_token, invalid, read, CredentialsFile, Token, CREDENTIALS_FILE};
+use super::{agent_token, broker, invalid, read, select, CredentialsFile, Token, CREDENTIALS_FILE};
 use crate::channel::Channel;
+use crate::endpoint::Endpoint;
 use crate::error::CoorError;
 use crate::install::admin::ADMIN_FILE;
 
@@ -11,7 +12,7 @@ use crate::install::admin::ADMIN_FILE;
 const MAX_FOLDERS: usize = 3;
 
 /// Read the broker admin secret or the token for the selected channel.
-pub fn load_admin(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
+pub fn load_admin(home: &Path, channel: &Channel, endpoint: &Endpoint) -> Result<Token, CoorError> {
     let no_file = std::fs::metadata(home.join(CREDENTIALS_FILE))
         .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound);
     if no_file {
@@ -19,8 +20,12 @@ pub fn load_admin(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
     }
     let (path, parsed) = read(home)?;
     match parsed.admin_secret.as_deref() {
-        Some(secret) => Token::new(secret).ok_or_else(|| invalid(&path, "admin_secret")),
-        None if has_token(&parsed, channel) => agent_token(&path, &parsed, channel),
+        Some(secret) => {
+            let secret = Token::new(secret).ok_or_else(|| invalid(&path, "admin_secret"))?;
+            broker::check(&path, &parsed, broker::ADMIN_SECRET, endpoint)?;
+            Ok(secret)
+        }
+        None if has_token(&parsed, channel) => agent_token(&path, &parsed, channel, endpoint),
         None => Err(no_admin(home, channel)),
     }
 }
@@ -59,7 +64,7 @@ fn admin_folders(home: &Path, channel: &Channel) -> Vec<PathBuf> {
                 .contains("admin");
             let rank = match read(&dir) {
                 Ok((_, file)) if file.admin_secret.as_deref().and_then(Token::new).is_some() => 0,
-                Ok((path, file)) if named && agent_token(&path, &file, channel).is_ok() => 1,
+                Ok((path, file)) if named && select(&path, &file, channel).is_ok() => 1,
                 Err(_) if named => 2,
                 _ => return None,
             };
@@ -114,7 +119,12 @@ mod tests {
 
     fn error(home: &Path) -> String {
         let channel = Channel::parse("example/repo").unwrap();
-        let err = load_admin(home, &channel).unwrap_err();
+        let err = load_admin(
+            home,
+            &channel,
+            &Endpoint::parse("https://broker.example").unwrap(),
+        )
+        .unwrap_err();
         assert_eq!(err.exit_code(), 2);
         let text = err.to_string();
         assert!(!text.contains("FAKE"), "{text}");

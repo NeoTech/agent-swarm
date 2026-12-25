@@ -104,6 +104,7 @@ fn queue_sends_exact_pr_identity_and_generation_to_the_channel() {
         if op == "check" || op == "release" {
             args.extend(["--lease-id", lease]);
         }
+        run::credentials_for(&home, &url);
         let output = run::coor(&home, &args);
         assert_eq!(output.code, Some(0), "{}", output.stderr);
         assert_eq!(
@@ -148,6 +149,7 @@ fn queue_refusals_have_the_documented_exit_codes_and_no_secret() {
             json!({"error": {"code": code, "message": format!("refused {}", broker.token())}}),
             broker.token(),
         );
+        run::credentials_for(&home, &url);
         let output = run::coor(
             &home,
             &[
@@ -183,6 +185,7 @@ fn admin_queue_alias_uses_the_same_authenticated_channel_route() {
         json!({"hold": true, "reason": "release freeze"}),
         broker.token(),
     );
+    run::credentials_for(&home, &url);
     let output = run::coor(
         &home,
         &[
@@ -236,6 +239,7 @@ fn next_and_check_accept_the_token_agent_when_config_agent_id_differs() {
         if op == "check" {
             args.extend(["--lease-id", "abcdefghijklmnop"]);
         }
+        run::credentials_for(&home, &url);
         let output = run::coor(&home, &args);
         request.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(output.code, Some(0), "{op}: {}", output.stderr);
@@ -269,6 +273,7 @@ fn queue_refuses_malformed_success_responses_and_wrong_lease_identity() {
     }
     for (case, body) in bad.into_iter().enumerate() {
         let (url, request) = server(200, body, broker.token());
+        run::credentials_for(&home, &url);
         let output = run::coor(
             &home,
             &[

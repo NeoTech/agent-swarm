@@ -9,6 +9,8 @@ use crate::{login, settings, skill};
 
 #[cfg(test)]
 mod agent_tests;
+#[cfg(test)]
+mod broker_tests;
 pub(crate) mod checks;
 pub(crate) mod config;
 mod discover;
@@ -166,7 +168,9 @@ fn role_name(role: &str) -> bool {
 /// The agent id of the stored channel token, from the identity route of the
 /// broker (docs/protocol.md). `None` when the token or the id is unknown.
 fn stored_agent(settings: &settings::Settings) -> Option<String> {
-    let token = crate::credentials::load_channel(&settings.home, &settings.channel).ok()?;
+    let token =
+        crate::credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)
+            .ok()?;
     let identity = crate::http::Client::new(&settings.endpoint, &settings.channel, &token)
         .get_json("identity")
         .ok()?;
@@ -196,6 +200,13 @@ pub(crate) fn check_args(
     ]
 }
 
+/// True when `COOR_WORKER_URL` has the address of the broker.
+fn env_broker(env: &dyn Fn(&str) -> Option<String>, endpoint: &Endpoint) -> bool {
+    env(settings::ENV_WORKER_URL)
+        .and_then(|url| Endpoint::parse(&url).ok())
+        .is_some_and(|own| own.same_broker(endpoint))
+}
+
 fn onboard(
     options: Options,
     (worker, target): (String, Channel),
@@ -222,6 +233,7 @@ fn onboard(
         },
         env,
     )?;
+    let discovered = options.worker.is_none();
     let settings = settings::Settings {
         home,
         endpoint: Endpoint::parse(&worker)?,
@@ -236,6 +248,17 @@ fn onboard(
         settings.channel.as_str(),
         options.force,
     )?;
+    // A discovered address becomes the broker of this folder. A credential whose
+    // broker is not known must not go there (#649).
+    if discovered
+        && !env_broker(env, &settings.endpoint)
+        && crate::credentials::has_unknown_broker(&settings.home, &settings.channel)?
+    {
+        return Err(CoorError::Config(format!(
+            "the credentials file in {} does not name the broker of each credential. If they are for {worker}, run coor join again with --worker-url {worker}; if not, use another --home",
+            settings.home.display()
+        )));
+    }
     let identity = sign_in(&settings, options.agent, options.role, None, diag)?;
     let old = config::old_agent(previous.as_deref());
     if let Some(old) = old
@@ -248,6 +271,8 @@ fn onboard(
             return Err(config::agent_conflict(old, &identity.agent));
         }
     }
+    // Before config.toml changes: the other credentials keep their broker (#649).
+    crate::credentials::keep_brokers(&settings.home)?;
     config::save(
         &settings.home,
         previous.as_deref(),
@@ -256,7 +281,12 @@ fn onboard(
         &identity.agent,
         options.force,
     )?;
-    crate::credentials::store_channel(&settings.home, &settings.channel, &identity.token)?;
+    crate::credentials::store_channel(
+        &settings.home,
+        &settings.channel,
+        &settings.endpoint,
+        &identity.token,
+    )?;
     if let Some(old) = old.filter(|old| *old != identity.agent) {
         // A failed write to stderr must not stop the join after the files are written.
         let _ = writeln!(

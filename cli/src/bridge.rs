@@ -265,7 +265,7 @@ pub fn run(
         return write!(out, "{USAGE}\n{}", crate::args::SETTINGS_USAGE).map_err(io);
     }
     let settings = settings::load(&parsed.overrides, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let repo = parsed
         .repo
         .as_ref()

@@ -155,7 +155,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     }
     let jq = jq.as_deref().map(crate::jq::Jq::compile).transpose()?;
     let settings = settings::load(&flags, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let answer = http::Client::new(&settings.endpoint, &settings.channel, &token)
         .post_json("queue", &body)
         .map_err(map_error)?;

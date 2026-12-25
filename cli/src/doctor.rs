@@ -71,7 +71,7 @@ pub fn run(
     }
 
     let settings = settings::load(&flags, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let health = http::compatible_health(&settings.endpoint)?;
     match health["version"].as_str() {
         Some(version) if version == VERSION => {}

@@ -161,7 +161,8 @@ pub fn after_join(
         }
     }
     let loaded = settings::load(&overrides, env).and_then(|settings| {
-        credentials::load_channel(&settings.home, &settings.channel).map(|token| (settings, token))
+        credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)
+            .map(|token| (settings, token))
     });
     match loaded {
         Ok((settings, token)) => after_sign_in(&settings, &token, diag),
@@ -202,7 +203,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
     };
     let settings = settings::load(&overrides, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let notes = fetch(&http::Client::new(
         &settings.endpoint,
         &settings.channel,
@@ -326,7 +327,7 @@ pub fn admin_run(
         AdminAction::Show => None,
     };
     let settings = settings::load(&overrides, env)?;
-    let token = credentials::load_admin(&settings.home, &settings.channel)?;
+    let token = credentials::load_admin(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
     let notes = match body {
         Some(body) => parse(&client.put_json("notes", &body)?)?,

@@ -106,9 +106,21 @@ case "$1" in
 esac
 "#;
 
+    /// `cp` makes the file: when this process writes a program, a process that
+    /// a parallel test starts can hold it open, and its start then fails
+    /// (`ETXTBSY`).
+    fn cp(from: &Path, to: &Path) {
+        assert!(Command::new("cp")
+            .args([from, to])
+            .status()
+            .unwrap()
+            .success());
+    }
+
     fn put(path: &Path, text: &str) {
-        let new = path.with_extension("new");
-        std::fs::write(&new, text).unwrap();
+        let (source, new) = (path.with_extension("txt"), path.with_extension("new"));
+        std::fs::write(&source, text).unwrap();
+        cp(&source, &new);
         std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::rename(&new, path).unwrap();
     }
@@ -118,10 +130,7 @@ esac
         let agent = Agent::new("claude", &[]);
         // The loop runs from its own file, so the test can put a new build there.
         let exe = agent.bin.join("coor-under-test");
-        let built = env!("CARGO_BIN_EXE_coor");
-        if std::fs::hard_link(built, &exe).is_err() {
-            std::fs::copy(built, &exe).unwrap();
-        }
+        cp(Path::new(env!("CARGO_BIN_EXE_coor")), &exe);
         std::fs::write(agent.root().join("STOP"), "by hand\n").unwrap();
         let base = agent.command(&["--rounds", "3"], "ok");
         let mut command = Command::new(&exe);

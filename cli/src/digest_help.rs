@@ -218,7 +218,7 @@ fn run_take(
     let settings = settings::load(&parsed.overrides, env)?;
     let mut effective = parsed.clone();
     effective.repo = take_repo(parsed, settings.channel.as_str())?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
     // Query the broker first so a broker failure avoids GitHub reads.
     let leases_answer = LeaseBroker::leases(&client)?;

@@ -174,7 +174,7 @@ fn client(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<http::Client, CoorError> {
     let settings = settings::load(overrides, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     Ok(http::Client::new(
         &settings.endpoint,
         &settings.channel,

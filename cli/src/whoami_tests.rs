@@ -15,7 +15,10 @@ fn folder(config: &str, token: Option<&crate::credentials::Token>) -> PathBuf {
     std::fs::write(home.join(settings::CONFIG_FILE), config).unwrap();
     if let Some(token) = token {
         let channel = crate::channel::Channel::parse("example/repo").unwrap();
-        credentials::store_channel(&home, &channel, token).unwrap();
+        let table: toml::Table = toml::from_str(config).unwrap();
+        let base = table["worker_url"].as_str().unwrap();
+        let endpoint = crate::endpoint::Endpoint::parse(base).unwrap();
+        credentials::store_channel(&home, &channel, &endpoint, token).unwrap();
     }
     home
 }

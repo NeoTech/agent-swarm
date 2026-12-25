@@ -1491,7 +1491,8 @@ the account's access to the exact repository with the user token and
 alone (a public repository with `permissions.pull: true` and
 `permissions.push: false`) needs an approval of an admin (see "Access
 requests"). The CLI requests an empty OAuth scope by default.
-`coor login --private-repo` requests `repo` for a private channel.
+`coor login --private-repo` requests `repo` for a private channel. The CLI
+sends a token to the broker only when it has no other scope.
 The broker keeps no GitHub token of an agent login. A console sign-in
 (`"role":"console"`, or a refresh of a console session) can send the GitHub
 refresh token in the header `X-Coor-GitHub-Refresh: ghr_...` (#381). The

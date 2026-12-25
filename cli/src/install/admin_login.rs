@@ -116,7 +116,7 @@ fn execute(
         say(out, "COOR_GITHUB_CLIENT_SECRET saved")
     } else {
         let settings = settings::load(&options.settings, env)?;
-        let token = credentials::load_admin(&settings.home, &settings.channel)?;
+        let token = credentials::load_admin(&settings.home, &settings.channel, &settings.endpoint)?;
         let client = Client::new(&settings.endpoint, &settings.channel, &token);
         let answer = if options.action == "status" {
             client.get_json("login/config")?
