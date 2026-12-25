@@ -4,8 +4,9 @@
 
 - **Changed (CLI): `coor agent run` acts on an `update` order (#652).** The
   loop runs `coor update-order <seq>` when no session is in progress, and then
-  starts the new build with the same options. Before, a headless host did
-  nothing. Set `remote_update = false` in the `config.toml` of an agent that
+  starts the new build with the same options, also when a different agent of
+  the host installed it. Before, a headless host did nothing. `coor
+  update-order` exits with code 6 for an error that can pass. Set `remote_update = false` in the `config.toml` of an agent that
   must not update. See [the agent guide](docs/agent.md).
 - **Fixed (CLI): a pending send that is too old does not stop the others
   (#652).** `coor doctor` counts the pending sends that no flush sends.

@@ -18,6 +18,18 @@ Status: decided by the worker of #652. The maintainer can change it.
 - The loop starts the new build when `coor --version` is not its own version,
   not only after exit code 0. Agents of one host can share one executable.
   The order of the first agent installs it, and the others get exit code 3.
+- An agent with no order of its own gets the new build too. The loop looks at
+  the file of its executable when no session is in progress, and asks for the
+  version only when the file changed. Each child process of the loop uses the
+  path that the loop read at its start: on Linux the path of a replaced
+  program names a deleted file.
+- The step also runs in the sleep between two rounds and in a preflight wait.
+- `coor update-order` exits with code 6 for an error that can pass, and the
+  loop tries again only then (or when the time limit ended the command). Before,
+  code 1 could be a full disk or a broker with HTTP 500, and code 2 a wrong
+  `seq` or a lock that a different run held.
+- **Dropped**: a limit on the number of tries. A broker can be away for longer
+  than each limit, and then the order is lost.
 - The new build starts with `exec` in the same process. A service manager
   sees no end, and a loop in a terminal goes on too.
 - **Dropped**: an exit with an error code for the service manager. A loop in

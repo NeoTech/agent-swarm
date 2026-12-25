@@ -130,8 +130,10 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         tool_session::login_folder(&clone, agent_env.get(keys::TOOL_CONFIG_DIR).unwrap_or(""));
     tool_session::check_tool(tool, &config_dir, env("PATH").as_deref())
         .map_err(CoorError::Config)?;
+    let update = super::update::Update::default();
     // A missing or bad TOOL_ENV_FILE or FOCUS_FILE is refused at the start too (#468).
-    extras::ready(&agent_env, &layout, tool, env).map_err(CoorError::Config)?;
+    extras::ready(&agent_env, &layout, tool, env, update.exe.as_deref())
+        .map_err(CoorError::Config)?;
     let holds = Holds::read(&layout.root.join(HOLDS_FILE))?;
     signals::install();
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
@@ -157,7 +159,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         fast_failures: 0,
         released_unshown: 0,
         gh_login: None,
-        update: Default::default(),
+        update,
     };
     agent.log.line(&format!(
         "start: agent {} ({}) tool {} pid {}",
@@ -199,15 +201,6 @@ impl Loop<'_> {
                     .and_then(|(_, v)| v.parse().ok())
             })
             .unwrap_or(60)
-    }
-
-    /// Wait, and handle the monitor events. A SIGTERM ends the wait.
-    pub fn wait(&mut self, time: Duration) {
-        let end = std::time::Instant::now() + time;
-        while std::time::Instant::now() < end && !signals::requested() {
-            self.pump();
-            std::thread::sleep(Duration::from_millis(100));
-        }
     }
 
     /// Send a status to the broker. A failure is one log line, once.
@@ -334,12 +327,21 @@ impl Loop<'_> {
             if self.update_step() {
                 return Ok(0);
             }
+            // The update can take minutes: a stop that came in that time
+            // starts no session.
+            if signals::requested() {
+                return Ok(0);
+            }
             if self.paused() || !self.reload() {
-                self.wait(Duration::from_secs(1));
+                if self.idle(Duration::from_secs(1)) {
+                    return Ok(0);
+                }
                 continue;
             }
             if self.daily_cap() {
-                self.wait(Duration::from_secs(30));
+                if self.idle(Duration::from_secs(30)) {
+                    return Ok(0);
+                }
                 continue;
             }
             let ready = self
@@ -348,7 +350,9 @@ impl Loop<'_> {
             let (level, extras) = match ready {
                 Ok(ready) => ready,
                 Err(retry) => {
-                    self.wait(Duration::from_secs(retry));
+                    if self.idle(Duration::from_secs(retry)) {
+                        return Ok(0);
+                    }
                     continue;
                 }
             };
@@ -377,8 +381,8 @@ impl Loop<'_> {
                     Duration::from_secs(sleep)
                 }
             };
-            if !rounds.is_some_and(|n| started >= n) {
-                self.wait(sleep);
+            if !rounds.is_some_and(|n| started >= n) && self.idle(sleep) {
+                return Ok(0);
             }
         }
     }

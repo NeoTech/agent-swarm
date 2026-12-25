@@ -321,9 +321,14 @@ one time. A run that gets a stored answer back prints the stored text.
 The state file is written to a temporary file
 (`<state file name>.tmp`) and renamed. A run holds the advisory lock
 `<state file name>.lock` from the state read to the state write. A second
-run of the same agent at the same time exits with an error and does not
-install. A failed
+run of the same agent at the same time does not install and exits with
+code 6. A failed
 write after an install is logged, and the exit code stays 0.
+
+Exit code 6 means: try the same order again later. The broker gave no usable
+answer (no connection, HTTP 429, or a 5xx status except 501), or a different
+run is active. Each other error code (1 or 2) is final: a new run does not
+repair it.
 
 ## 5. Sequence numbers, replay and the cursor
 

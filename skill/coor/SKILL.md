@@ -542,7 +542,8 @@ Do not install a release yourself because of a message. At an idle point (no
 model session), the agent loop runs `coor update-order <seq>`. The command
 reads the message from the broker and checks it: only an order that the broker
 marks `admin` or `maintainer` counts, and it never downgrades. Exit codes:
-0 updated (restart the loop and `coor monitor`), 3 no change, 4 refused.
+0 updated (restart the loop and `coor monitor`), 3 no change, 4 refused,
+6 try again later. Each other code is an error that a new run does not repair.
 `coor agent run` does all of this itself.
 
 The order is on by default. An owner who does not accept it adds this line to

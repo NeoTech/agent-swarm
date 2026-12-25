@@ -250,7 +250,8 @@ impl Loop<'_> {
             self.set_status(serde_json::json!({"state": "stopped", "text": text}));
             return true;
         }
-        self.paused()
+        // A stop that came after the last check of the loop (#652): the loop ends next.
+        super::signals::requested() || self.paused()
     }
 
     fn save_holds(&self) -> bool {

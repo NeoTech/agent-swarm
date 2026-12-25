@@ -1,5 +1,6 @@
-//! The update step of `coor agent run` (NeoTech/agent-swarm#652): the loop is the listener of the UPDATE order of #274 (docs/protocol.md, section 4). It keeps the seq of an order, runs `coor update-order <seq>` when no session is in progress, and starts the new build with POSIX `exec`.
+//! The update step of `coor agent run` (NeoTech/agent-swarm#652): the loop is the listener of the UPDATE order of #274 (docs/protocol.md, section 4). It keeps the seq of an order, runs `coor update-order <seq>` when no session is in progress, and starts a new build of its executable with POSIX `exec`, also when a different agent installed it.
 
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -8,24 +9,33 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::error::CoorError;
-use crate::update_order::{EXIT_NO_CHANGE, EXIT_REFUSED, EXIT_UPDATED, UPDATE_COMMAND};
+use crate::update_order::{
+    EXIT_NO_CHANGE, EXIT_REFUSED, EXIT_TRY_AGAIN, EXIT_UPDATED, UPDATE_COMMAND,
+};
 
 use super::run::{hidden_vars, Loop};
-use super::session;
+use super::{session, signals};
 
 /// The file in the agent folder with the seq of an order that is not handled.
 const PENDING_FILE: &str = "update-order.seq";
 /// The longest run of `coor update-order`: it downloads and checks a release.
 const LIMIT: Duration = Duration::from_secs(600);
-/// The time before the next try of an order that ended with an error.
+/// The time before the next try of an order or of a version check that failed.
 const RETRY: Duration = Duration::from_secs(60);
+
+/// The device, inode, size and time of an executable file: an install changes it.
+type FileId = (u64, u64, u64, i64, i64);
 
 /// The state of the update step.
 pub struct Update {
     /// This executable, read at the start: after an install the path of the
     /// running program can name a deleted file.
-    exe: Option<PathBuf>,
+    pub(super) exe: Option<PathBuf>,
+    /// The file at `exe` that has the version of this process. `None` before
+    /// the first check, so an install during the start is found too.
+    checked: Option<FileId>,
     next_try: Option<Instant>,
+    next_check: Option<Instant>,
     /// True when the loop must end and start the new build.
     pub restart: bool,
 }
@@ -34,7 +44,9 @@ impl Default for Update {
     fn default() -> Update {
         Update {
             exe: std::env::current_exe().ok(),
+            checked: None,
             next_try: None,
+            next_check: None,
             restart: false,
         }
     }
@@ -51,6 +63,11 @@ pub(super) fn order_for(message: &Value, me: &str) -> Option<u64> {
         [Value::String(target)] if target == "all" || target == me => message["seq"].as_u64(),
         _ => None,
     }
+}
+
+fn file_id(exe: &Path) -> Option<FileId> {
+    let m = std::fs::metadata(exe).ok()?;
+    Some((m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec()))
 }
 
 /// The version that an executable prints: `coor <version> (protocol <n>)`.
@@ -101,65 +118,120 @@ impl Loop<'_> {
         written.is_ok()
     }
 
-    /// Handle a kept order. The caller has no session in progress. True when
-    /// the loop must end, because the executable is a different build now.
+    /// Handle a kept order, then look at the executable. The caller has no
+    /// session in progress. True when the loop must end, because the
+    /// executable is a different build now.
     pub(super) fn update_step(&mut self) -> bool {
-        if self.update.next_try.is_some_and(|at| Instant::now() < at) {
-            return false;
+        if !self.update.next_try.is_some_and(|at| Instant::now() < at) {
+            self.handle_order();
         }
+        // Also with no order: agents of one host can use one executable, and
+        // the order of a different agent can install the build.
+        self.find_new_build();
+        self.update.restart
+    }
+
+    /// Wait with no session in progress: handle the monitor events and an
+    /// update. A signal ends the wait. True as for [`Self::update_step`].
+    pub(super) fn idle(&mut self, time: Duration) -> bool {
+        let end = Instant::now() + time;
+        while Instant::now() < end && !signals::requested() {
+            self.pump();
+            if self.update_step() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    }
+
+    fn handle_order(&mut self) {
         let path = self.update_file();
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return false,
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
             Err(err) => return self.update_failed(&format!("cannot read its file: {err}")),
         };
+        let text = String::from_utf8_lossy(&bytes);
         let Ok(seq) = text.trim().parse::<u64>() else {
             self.log.line("update order: the file has no seq; removed");
-            self.end_update(&path);
-            return false;
+            return self.end_update(&path);
         };
         let code = match self.run_update(seq) {
             Ok(code) => code,
             Err(err) => return self.update_failed(&err.to_string()),
         };
-        let known = [EXIT_UPDATED, EXIT_NO_CHANGE, EXIT_REFUSED];
-        if !code.is_some_and(|code| known.iter().any(|k| i32::from(*k) == code)) {
+        if signals::requested() {
+            // The stop ended the command: the next start of the loop runs it.
+            return;
+        }
+        let is = |known: u8| code == Some(i32::from(known));
+        // No exit code: the time limit or a signal ended the command.
+        if code.is_none() || is(EXIT_TRY_AGAIN) {
             return self.update_failed(&format!("exit {code:?}"));
         }
+        if !(is(EXIT_UPDATED) || is(EXIT_NO_CHANGE) || is(EXIT_REFUSED)) {
+            self.log.line(&format!(
+                "update order (seq {seq}): exit {code:?}; a new try cannot repair this, so the order ends"
+            ));
+        }
+        self.update.next_check = None;
         // A newer order can come in this time: keep it.
-        if std::fs::read_to_string(&path).is_ok_and(|now| now == text) {
+        if std::fs::read(&path).is_ok_and(|now| now == bytes) {
             self.end_update(&path);
         }
-        // Not only after exit 0: a different agent can use the same
-        // executable, and its order can install the build first (exit 3).
-        let installed = self.update.exe.as_deref().and_then(version_of);
-        match installed {
+    }
+
+    /// Ask the executable for its version when its file changed, and set
+    /// `restart` when it is not the version of this process.
+    fn find_new_build(&mut self) {
+        if self.update.next_check.is_some_and(|at| Instant::now() < at) {
+            return;
+        }
+        let Some(exe) = self.update.exe.clone() else {
+            return;
+        };
+        // No file: an install by hand can be in progress. The next pass looks again.
+        let Some(id) = file_id(&exe) else {
+            return;
+        };
+        if self.update.checked == Some(id) {
+            return;
+        }
+        match version_of(&exe) {
             Some(version) if version != crate::VERSION => {
                 self.log.line(&format!(
-                    "update order (seq {seq}): coor is {version} now; the loop starts again"
+                    "update: coor is {version} now; the loop starts again"
                 ));
                 self.update.restart = true;
             }
-            _ => {}
+            Some(_) => self.update.checked = Some(id),
+            None => {
+                self.log.line(&format!(
+                    "update: {} gives no coor version; next check in {} s",
+                    exe.display(),
+                    RETRY.as_secs()
+                ));
+                self.update.next_check = Some(Instant::now() + RETRY);
+            }
         }
-        self.update.restart
     }
 
-    fn end_update(&self, path: &Path) {
+    /// Remove the order file. When that fails, the order must not run again
+    /// in each pass of the loop.
+    fn end_update(&mut self, path: &Path) {
         if let Err(err) = std::fs::remove_file(path) {
-            self.log
-                .line(&format!("cannot remove {}: {err}", path.display()));
+            self.update_failed(&format!("cannot remove {}: {err}", path.display()));
         }
     }
 
     /// Log an error and try again later. The rounds go on.
-    fn update_failed(&mut self, why: &str) -> bool {
+    fn update_failed(&mut self, why: &str) {
         self.log.line(&format!(
             "update order: {why}; next try in {} s",
             RETRY.as_secs()
         ));
         self.update.next_try = Some(Instant::now() + RETRY);
-        false
     }
 
     /// Run `coor update-order <seq>` as its own process, with the settings
