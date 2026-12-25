@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { ChannelBackup, FIRST_PART_BYTES, MAX_BACKUP_BYTES } from "../dist/backup.js";
 import { jsonBytes } from "../dist/backup_parts.js";
 import { insertRows } from "../dist/backup_rows.js";
+import { CLOCK_SKEW_MS, MAX_COUNTER } from "../dist/log_limits.js";
 import { MAX_LEASES, RETENTION_MS } from "../dist/protocol.js";
 import { append, channel, cut, exportParts, largeChannel } from "./support/backup.mjs";
 
@@ -162,6 +163,30 @@ test("a part that is not the next part ends the restore and writes nothing", () 
     // The same target takes a correct restore after the refusal.
     for (const part of parts) target.backup.restore(part, CHANNEL, T0 + 20);
     assert.equal(target.log.lastSeq(), 3, why);
+  }
+});
+
+test("the limits of the last sequence and the last time also hold for a restore in parts", () => {
+  const snapshot = small(2).backup.export(CHANNEL, T0 + 10);
+  // The parts of the snapshot with its last message at the number `last`.
+  const partsAt = (last, last_ts = snapshot.last_ts) => {
+    const by = last - snapshot.last_seq;
+    const messages = snapshot.messages.map((row) => ({ ...row, seq: row.seq + by }));
+    return cut({ ...snapshot, last_seq: last, last_ts, purged_through: snapshot.purged_through + by, messages });
+  };
+  const latest = snapshot.exported_ms + CLOCK_SKEW_MS;
+  const top = channel();
+  const answers = partsAt(MAX_COUNTER, latest).map((part) => top.backup.restore(part, CHANNEL, T0 + 20).restored);
+  assert.deepEqual(answers, [false, true]);
+  assert.equal(top.log.lastSeq(), MAX_COUNTER);
+  for (const [why, [first]] of [
+    ["the sequence", partsAt(MAX_COUNTER + 1)],
+    ["the time", partsAt(2, latest + 1)],
+  ]) {
+    const target = channel();
+    assert.throws(() => target.backup.restore(first, CHANNEL, T0 + 20), /invalid channel backup/, why);
+    assertEmpty(target, why);
+    assert.equal(staged(target), 0, why);
   }
 });
 

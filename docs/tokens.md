@@ -98,12 +98,34 @@ that. `coor token list` shows `expires_at`.
 | The channel is not trusted (the kill switch) | `coor token revoke --all --confirm <owner/repo>` |
 
 The broker refuses a revoked token on the next request and closes its
-streams. After the kill switch, only the admin secret can issue tokens,
-because each admin token of the channel is revoked too.
+streams. A closed stream renews no lease, also when its client does not
+answer the close.
+
+The kill switch does these steps together:
+
+- It revokes each token of the channel, also each admin token.
+- It turns GitHub sign-in off for the channel.
+- It ends each approval of an outside account. A pending request stays: it
+  gives no access.
+- It ends the approval of each runner host.
+
+After the kill switch, only the admin secret can issue tokens or turn the
+sign-in on again. The answer shows `"login": "off"` and the logins of the ended
+approvals in `access_ended`. To open the channel again:
+
+1. Issue new tokens with the admin secret.
+2. If the channel uses GitHub sign-in, run
+   `coor admin login on <owner/repo>`. An account with push access can then
+   sign in.
+3. Approve each outside account again that still needs access:
+   `coor admin access approve <login> --role <role>`.
+
+The kill switch does not change the console allow-list. Before you turn the
+sign-in on, look at it with `coor admin console list`.
 
 If the admin secret leaked: set a new Worker secret `COOR_ADMIN_SECRET`,
 then use the kill switch in each channel and issue new tokens. A person
-with the old secret could have made tokens.
+with the old secret could have made tokens or approvals.
 
 ## Release the lease of a different agent
 

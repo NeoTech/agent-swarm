@@ -289,8 +289,12 @@ coor token revoke --all --confirm example/project --home ~/.coor/broker-admin
 
 Run only the revoke command that applies. For the channel kill switch,
 replace `example/project` with the exact channel. This stops all channel
-tokens and streams, including those of its channel administrator. Use
-the broker admin secret to issue new tokens after this step.
+tokens and streams, including those of its channel administrator. It also
+turns GitHub sign-in off for the channel and ends each approval of an
+outside account and of a runner host. Use the broker admin secret to issue
+new tokens after this step. To let accounts sign in again, turn the sign-in
+on and approve each outside account again. The steps are in
+[Revoke](tokens.md#revoke).
 
 ## Read the audit lines
 
@@ -446,7 +450,8 @@ Run `coor install --account broker --force` to create and deploy a new
 admin secret. Check health and replace the private
 `broker-admin/credentials` copy. Check access with `coor token list`.
 
-If the secret leaked, use the channel kill switch in each channel.
+If the secret leaked, use the channel kill switch in each channel. It also
+turns GitHub sign-in off and ends the approvals of outside accounts.
 Issue new tokens to trusted agents. A rollback to a version with the
 leaked secret makes it valid again. Keep a record of the versions that
 used it.

@@ -39,6 +39,7 @@ import {
 import { parseSlotKey } from "./build_rules.js";
 import { parseChannelName } from "./channel.js";
 import type { LogStorage, MessageLog } from "./log.js";
+import { CLOCK_SKEW_MS, MAX_COUNTER } from "./log_limits.js";
 import { MAX_START_S, filePrNumber, parseTakeBody } from "./lease_rules.js";
 import { BUILD_LIMIT_MS, MAX_LEASES, RETENTION_MS } from "./protocol.js";
 import { legacyReviews } from "./workflow_service.js";
@@ -103,14 +104,14 @@ function validate(value: unknown, channel: string, now: number): { snapshot: Sna
   const target = parseChannelName(channel);
   if (!parsed.ok || !target.ok || parsed.key !== target.key) return bad();
   const exported = whole(input["exported_ms"]);
-  if (exported > now + 5 * 60_000) return bad();
+  if (exported > now + CLOCK_SKEW_MS) return bad();
   // A snapshot can be dated up to 5 minutes after `now` (source clock ahead). Each upper time bound of a row is
   // checked against the export time, so a restore need not wait for the target clock to catch up (#224). The
   // liveness tests in `restore` stay at referenceTime.
   const last = whole(input["last_seq"]);
   const lastTs = whole(input["last_ts"]);
   const purged = whole(input["purged_through"]);
-  if (purged > last || last >= Number.MAX_SAFE_INTEGER - 1 || lastTs > 8.64e15) return bad();
+  if (purged > last || last > MAX_COUNTER || lastTs > exported + CLOCK_SKEW_MS) return bad();
   const run = checkMessages(input["messages"], purged, last, lastTs);
   // Only a snapshot in parts can stop before its last message.
   if (run.seq !== last && format !== PARTS_FORMAT) return bad();

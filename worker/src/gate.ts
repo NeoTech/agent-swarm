@@ -328,8 +328,8 @@ export class Gate {
     return { ...done(Response.json({ revoked: ids }), ids), auditLine };
   }
 
-  /** Serve one token route. The Worker validated the input; the object checks its form again. */
-  desk(path: string, command: unknown, caller: Caller, now: number): DeskResult {
+  /** Serve one token route. The object checks the form of the input again. The kill switch runs `onAll` for its log text. */
+  desk(path: string, command: unknown, caller: Caller, now: number, onAll: () => string = () => ""): DeskResult {
     const done = (response: Response, closeTokens: string[] = [], closeAll = false): DeskResult => ({
       response,
       closeTokens,
@@ -390,7 +390,7 @@ export class Gate {
     const auditLine = this.audit.record(
       caller.actor,
       all ? "kill_switch" : "token_revoke",
-      `${what}: ${ids.length} revoked`,
+      `${what}: ${ids.length} revoked${all ? onAll() : ""}`,
       target.value.reason,
       now,
       { channel: channel.key, token_ids: ids },

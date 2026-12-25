@@ -251,7 +251,7 @@ test("row 7, the tokens and the kill switch: only an admin issues, lists and rev
   for (const [what, target, why] of [
     ["token_issue", `token ${issued.body.token_id} (worker) for new-agent`, "a new session"],
     ["token_revoke", `token ${issued.body.token_id}: 1 revoked`, "the session ended"],
-    ["kill_switch", "each token of the channel: 5 revoked", "a token leaked"],
+    ["kill_switch", "each token of the channel: 5 revoked, sign-in off, 0 approvals ended", "a token leaked"],
   ]) {
     const start = `coor: audit {"who":"${who}","what":"${what}","target":"${target}","why":"${why}","when":"`;
     // Wait for the full line with the time of the broker: a line can arrive in two chunks.
