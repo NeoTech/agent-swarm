@@ -9,6 +9,7 @@ use coor::agent::env_file::AgentEnv;
 
 use super::agent::Fixture;
 use super::run;
+use super::tied::Started;
 
 /// One fake program for the four tools. FAKE_MODE: ok, fail, hang,
 /// background. It records the name of each variable, but the value only of
@@ -181,8 +182,9 @@ impl Agent {
         run::finish(self.command(args, mode).spawn().unwrap())
     }
 
-    pub fn spawn(&self, args: &[&str], mode: &str) -> Child {
-        self.command(args, mode).spawn().unwrap()
+    /// A started loop. It ends with the value: a failed test leaves no loop.
+    pub fn spawn(&self, args: &[&str], mode: &str) -> Started {
+        self.command(args, mode).spawn().unwrap().into()
     }
 
     pub fn log(&self) -> String {

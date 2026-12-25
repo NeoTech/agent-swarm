@@ -2,7 +2,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{ChildStdin, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,11 +10,12 @@ use coor::wrap::channel::handoff::{self, Kind, Record, Writer};
 use serde_json::{json, Value};
 
 use super::common::run::coor_command;
+use super::common::tied::Started;
 use super::wait;
 
 /// One `coor channel` process and the messages that it wrote.
 struct Server {
-    child: Child,
+    child: Started,
     _stdin: ChildStdin,
     out: Arc<Mutex<Vec<Value>>>,
     err: PathBuf,
@@ -57,7 +58,7 @@ impl Server {
             writeln!(stdin, "{message}").unwrap();
         }
         let server = Server {
-            child,
+            child: child.into(),
             _stdin: stdin,
             out,
             err,

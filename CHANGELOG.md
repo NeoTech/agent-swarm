@@ -24,6 +24,13 @@
   - `settle` gives exit 4 when a `CLOSE` reached the broker before its line,
     or stopped the vote at once. Before, it printed the line with exit 0.
   - A `seek` that stops after its first line names the id of the open council.
+- **Fixed (CLI): a signal no longer ends the stream of a plain `http://` broker
+  (#648).** Update the CLI. No broker update is necessary.
+  - A signal that interrupts a read counts as "nothing came", and a signal that
+    interrupts the WebSocket handshake does not stop it. Before, the monitor
+    reported a failed connection and connected again after about 1 second. A
+    HOLD in this time could come too late to stop the start of a session.
+  - A TLS connection (`https://`) did not have this fault.
 
 ## 0.1.25 (2026-12-25)
 

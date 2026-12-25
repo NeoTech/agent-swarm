@@ -1,9 +1,9 @@
 //! The WebSocket stream of a channel over TCP or TLS; RFC 6455 through the tungstenite crate, TLS through rustls, route from docs/protocol.md (section 5).
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
@@ -30,10 +30,30 @@ pub enum Conn {
     Tls(Box<StreamOwned<ClientConnection, TcpStream>>),
 }
 
+impl Conn {
+    /// The longest wait of one read, at least 1 ms. It is set on the socket
+    /// that the WebSocket reads: a clone of the socket does not share its
+    /// timeout on Windows (#29).
+    fn set_wait(&mut self, wait: Duration) -> Result<(), CoorError> {
+        let socket = match self {
+            Conn::Plain(tcp) => tcp,
+            Conn::Tls(tls) => tls.get_mut(),
+        };
+        socket
+            .set_read_timeout(Some(wait.max(Duration::from_millis(1))))
+            .map_err(|err| transport("socket setup", err))
+    }
+}
+
 impl Read for Conn {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
-            Conn::Plain(s) => s.read(buf),
+            // A signal ended the wait early (EINTR): nothing came yet, and the
+            // connection is good (#648). rustls itself reads again.
+            Conn::Plain(s) => s.read(buf).map_err(|err| match err.kind() {
+                ErrorKind::Interrupted => ErrorKind::WouldBlock.into(),
+                _ => err,
+            }),
             Conn::Tls(s) => s.read(buf),
         }
     }
@@ -164,11 +184,23 @@ impl Stream {
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_FRAME_BYTES))
             .max_frame_size(Some(MAX_FRAME_BYTES));
-        match tungstenite::client::client_with_config(request, conn, Some(config)) {
+        let start = Instant::now();
+        let mut shaken = tungstenite::client::client_with_config(request, conn, Some(config));
+        // A wait that a signal ended early goes on, until the limit (#648).
+        while let Err(HandshakeError::Interrupted(mut mid)) = shaken {
+            let left = limit.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return Err(CoorError::BrokerUnreachable(
+                    "the broker did not answer the stream request in time".into(),
+                ));
+            }
+            mid.get_mut().get_mut().set_wait(left)?;
+            shaken = mid.handshake();
+        }
+        match shaken {
             Ok((ws, _answer)) => Ok(Stream { ws }),
-            Err(HandshakeError::Interrupted(_)) => Err(CoorError::BrokerUnreachable(
-                "the broker did not answer the stream request in time".into(),
-            )),
+            // The loop above takes each of these.
+            Err(err @ HandshakeError::Interrupted(_)) => Err(transport("stream handshake", err)),
             Err(HandshakeError::Failure(tungstenite::Error::Http(answer))) => {
                 let status = answer.status().as_u16();
                 let body = answer
@@ -199,18 +231,10 @@ impl Stream {
             .map_err(|err| transport("stream write", err))
     }
 
-    /// Wait at most `wait` for one frame.
+    /// Wait at most `wait` for one frame. A signal can end the wait early
+    /// (EINTR): that is `Idle` too, and the connection stays open (#648).
     pub fn read(&mut self, wait: Duration) -> Result<Incoming, CoorError> {
-        let wait = wait.max(Duration::from_millis(1));
-        // Set the wait on the socket that the WebSocket reads. A clone of
-        // the socket does not share its timeout on Windows (#29).
-        let socket = match self.ws.get_mut() {
-            Conn::Plain(tcp) => tcp,
-            Conn::Tls(tls) => tls.get_mut(),
-        };
-        socket
-            .set_read_timeout(Some(wait))
-            .map_err(|err| transport("socket setup", err))?;
+        self.ws.get_mut().set_wait(wait)?;
         match self.ws.read() {
             Ok(Message::Text(text)) => Ok(Incoming::Text(text.as_str().to_string())),
             Ok(Message::Close(_)) => Ok(Incoming::Closed),
@@ -222,10 +246,7 @@ impl Stream {
                 }
             }
             Err(tungstenite::Error::Io(err))
-                if matches!(
-                    err.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
+                if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
             {
                 Ok(Incoming::Idle)
             }

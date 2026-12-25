@@ -56,11 +56,13 @@ pub fn coor_command(home: &std::path::Path, args: &[&str]) -> std::process::Comm
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    super::tied::tie(&mut command);
     command
 }
 
 /// Wait for a started coor process. It is killed after 90 seconds: this only ends a hang (ten rounds of `agent run` take over 20 seconds on a busy macOS runner).
-pub fn finish(mut child: std::process::Child) -> Run {
+pub fn finish(child: impl Into<super::tied::Started>) -> Run {
+    let mut child = child.into();
     let start = Instant::now();
     loop {
         match child.try_wait().unwrap() {
