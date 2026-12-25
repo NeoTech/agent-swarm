@@ -57,9 +57,13 @@ impl TempDir {
             .map_err(|_| CoorError::Io("cannot make a staging directory name".into()))?;
         let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
         let path = parent.join(format!(".coor-release-{suffix}"));
-        let mut builder = std::fs::DirBuilder::new();
+        let builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let builder = {
+            let mut private = builder;
+            std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+            private
+        };
         builder.create(&path).map_err(|err| {
             CoorError::Io(format!(
                 "cannot create a staging directory in {}: {err}",
