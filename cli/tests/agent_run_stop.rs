@@ -10,6 +10,7 @@ mod unix {
     use std::time::{Duration, Instant};
 
     use super::common::agent_run::{alive, read, signal, term, Agent};
+    use super::common::tied::Started;
     use super::common::wait_for;
 
     const ME: &str = "sender-from-token";
@@ -312,7 +313,7 @@ mod unix {
 
     /// Start a session that hangs; answer the loop, the tool pid and the
     /// pid of the process that the tool started.
-    fn hanging(agent: &Agent) -> (std::process::Child, String, String) {
+    fn hanging(agent: &Agent) -> (Started, String, String) {
         let child = agent.spawn(&[], "hang");
         let (tool, sleeper) = agent.session_pids();
         (child, tool, sleeper)
