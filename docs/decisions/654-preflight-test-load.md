@@ -14,7 +14,7 @@ Issue: NeoTech/agent-swarm#654.
 ## The tests that start the loop with `PREFLIGHT=on`
 
 | Test | Before | Now |
-|---|---|---|
+| --- | --- | --- |
 | `the_preflight_uses_the_login_folder_of_tool_config_dir` | default limits: fails at a high load | no host limits |
 | `a_pause_file_that_comes_during_the_preflight_starts_no_session` | default limits: fails at a high load | no host limits |
 | `a_new_codex_folder_gets_its_first_session` | no host limits | no change in behaviour |
