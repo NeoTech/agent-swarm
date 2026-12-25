@@ -44,6 +44,16 @@ jobs:
         if: github.event_name == 'push'
         shell: bash
         run: '[[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]'
+      # This check finds mistakes only: a tag runs the workflow file of its own commit.
+      # The lock is .github/rulesets/release-tags.json (#524).
+      - name: Check that the tag commit is on main
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::The commit of $TAG is not on main. No release is made."
+            exit 1
+          fi
       - name: Build CLI
         shell: bash
         run: |

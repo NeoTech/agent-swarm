@@ -46,6 +46,30 @@ test("the ruleset protects only main and has no bypass actors", () => {
   }
 });
 
+// The format is "Create a repository ruleset" at https://docs.github.com/en/rest/repos/rules.
+test("only the two release accounts can create, move or delete a release tag", () => {
+  const ruleset = JSON.parse(
+    readRepositoryFile(".github/rulesets/release-tags.json"),
+  );
+  assert.deepEqual(ruleset, {
+    name: "Protect release tags",
+    target: "tag",
+    enforcement: "active",
+    // The accounts NeoTech (168627) and mkinney (2219838), from GET /users/{username}.
+    bypass_actors: [
+      { actor_id: 168627, actor_type: "User", bypass_mode: "always" },
+      { actor_id: 2219838, actor_type: "User", bypass_mode: "always" },
+    ],
+    conditions: { ref_name: { include: ["refs/tags/v*"], exclude: [] } },
+    rules: [
+      { type: "creation" },
+      { type: "update", parameters: { update_allows_fetch_and_merge: false } },
+      { type: "deletion" },
+      { type: "non_fast_forward" },
+    ],
+  });
+});
+
 test("the maintainer owns the sensitive paths", () => {
   const entries = readRepositoryFile(".github/CODEOWNERS")
     .split(/\r?\n/)

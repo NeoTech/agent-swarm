@@ -8,7 +8,8 @@ import { type Caller, parseIssueBody } from "./token_rules.js";
 import { record } from "./github_login.js";
 import { errorResponse } from "./protocol.js";
 import { ConsoleAllowList } from "./console_allow.js";
-import { AccessRequests } from "./access_requests.js";
+import { AccessRequests, type EndedAccess } from "./access_requests.js";
+import { endSignIn, endedText, ensureLoginPolicy, finishOldKillSwitch } from "./kill_switch.js";
 import type { ConsoleSessions } from "./console_sessions.js";
 import { ChannelNotes } from "./channel_notes.js";
 import type { RunnerService } from "./runner_service.js";
@@ -30,6 +31,8 @@ export class ChannelAdmin {
     this.notes = new ChannelNotes(storage);
     this.allowList = new ConsoleAllowList(storage, audit, (login) => sessions?.checkSoon(login));
     this.access = new AccessRequests(storage, audit);
+    ensureLoginPolicy(storage.sql);
+    finishOldKillSwitch(storage, audit, this.access, Date.now());
   }
   /** The leak report of the Worker (#154): each revoke and its audit entry change in one transaction, or nothing changes. */
   seen(report: unknown, now: number): DeskResult {
@@ -80,11 +83,21 @@ export class ChannelAdmin {
             closeAll: false,
           };
       }
-      const result = this.gate.desk(path, value, caller, now);
+      const channel = String(record(value)["channel"]);
+      let ended: EndedAccess | undefined;
+      const result = this.gate.desk(path, value, caller, now, () => {
+        // The kill switch also turns the sign-in off and ends the approvals of outside accounts (#642).
+        ended = endSignIn(this.storage.sql, this.access, caller.actor, channel, now);
+        return endedText(ended);
+      });
       if (result.closeAll) {
         // The kill switch also takes the approval of each runner host (#304).
-        const lines = this.runners?.revokeAll(String(record(value)["channel"]), caller, now) ?? [];
-        result.auditLine = [result.auditLine, ...lines].filter((line) => line !== undefined).join("\n");
+        const lines = this.runners?.revokeAll(channel, caller, now) ?? [];
+        result.auditLine = [result.auditLine, ...(ended?.lines ?? []), ...lines]
+          .filter((line) => line !== undefined)
+          .join("\n");
+        const answer = { revoked: result.closeTokens, login: "off", access_ended: ended?.logins ?? [] };
+        result.response = Response.json(answer);
       }
       if (path === "/tokens/issue" && result.response.status === 201) {
         const input = (value as { input: { agent: string; owner?: string } }).input;

@@ -21,6 +21,32 @@
   `scripts/install.sh` and `coor self-update` use a new folder with mode 700
   there, not the temporary folder. `coor install --release` uses one in the
   settings folder.
+- **Changed: the kill switch also turns GitHub sign-in off (#642).** Update the
+  broker. No CLI update is necessary.
+  - `coor token revoke --all` revokes each token as before. Now it also turns
+    the sign-in off for the channel and ends each approval of an outside
+    account. The answer has `"login": "off"` and `access_ended`, and the log
+    line says so. A pending request and the console allow-list stay.
+  - To open the channel again, issue new tokens with the admin secret, run
+    `coor admin login on <owner/repo>`, and approve the outside accounts again.
+    The steps are in [Revoke](docs/tokens.md#revoke).
+  - **Look at this before you update.** If the kept history of a channel (30 days)
+    has a kill switch from an older broker, the first start of
+    the new broker completes it one time: the sign-in goes off, and each
+    approval that is older than the kill switch ends with its tokens. Other
+    tokens stay. If the channel must have the sign-in, turn it on again with
+    `coor admin login on <owner/repo>`.
+- **Fixed (broker): a revoke ends an open stream for good (#642).** After the
+  close code `4401` the stream gets no frame and renews no lease, also when the
+  client does not answer the close.
+- **Fixed (broker): a restore has limits for its numbers and times (#642).**
+  - The last sequence and the serials of the queue leave room for 10^12 more
+    messages or entries. The last message time is at most 5 minutes after the
+    export time. The times of a merge train are within the train rules. A
+    snapshot past a limit gets `operation_refused`.
+  - A channel that an older broker restored past these limits works again
+    after the update. Its messages can get new numbers from 1000000000001. A
+    monitor that then stops with `400` needs one start with `--from 0`.
 - **Fixed: names that agents choose are checked in the form in which the
   broker stores them (#639).** Update the broker. No CLI update is necessary.
   - A lease key is checked in the text of the messages that end the lease, and

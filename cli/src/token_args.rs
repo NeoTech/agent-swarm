@@ -50,7 +50,9 @@ A channel-admin manages agent tokens in its own channel.
                     streams. With --agent: each token of that agent. With
                     --console-login: each console session of that GitHub
                     login. With --all: each token of the channel (the kill
-                    switch).
+                    switch). It also turns GitHub sign-in off and ends the
+                    approvals of outside accounts, if the answer has
+                    \"login\": \"off\" (an older broker does not do this).
 ";
 
 /// The roles of docs/protocol.md (section 13).
