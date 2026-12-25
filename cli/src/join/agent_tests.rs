@@ -30,7 +30,13 @@ fn a_different_issued_id_refuses_after_sign_in_and_writes_nothing() {
     let target = channel(repo).unwrap();
     config::save(&home, None, worker, repo, "gh-1.worker-a", false).unwrap();
     let old_token = crate::credentials::Token::new("fake-token-old-243").unwrap();
-    crate::credentials::store_channel(&home, &target, &old_token).unwrap();
+    crate::credentials::store_channel(
+        &home,
+        &target,
+        &Endpoint::parse(worker).unwrap(),
+        &old_token,
+    )
+    .unwrap();
     let config_before = std::fs::read(home.join(settings::CONFIG_FILE)).unwrap();
     let credentials_path = home.join(crate::credentials::CREDENTIALS_FILE);
     let credentials_before = std::fs::read(&credentials_path).unwrap();
@@ -94,7 +100,13 @@ fn a_short_alias_keeps_the_account_of_the_stored_token() {
     let target = channel(repo).unwrap();
     config::save(&home, None, worker, repo, "worker-a", false).unwrap();
     let old_token = crate::credentials::Token::new("fake-token-old-243").unwrap();
-    crate::credentials::store_channel(&home, &target, &old_token).unwrap();
+    crate::credentials::store_channel(
+        &home,
+        &target,
+        &Endpoint::parse(worker).unwrap(),
+        &old_token,
+    )
+    .unwrap();
     let config_path = home.join(settings::CONFIG_FILE);
     let credentials_path = home.join(crate::credentials::CREDENTIALS_FILE);
     let before = (

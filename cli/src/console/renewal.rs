@@ -39,7 +39,9 @@ impl Renewal {
         if !self.ended.contains(token) {
             self.ended.push(token.clone());
         }
-        let fresh = crate::credentials::load_console(&settings.home, &settings.channel).ok()?;
+        let fresh =
+            crate::credentials::load_console(&settings.home, &settings.channel, &settings.endpoint)
+                .ok()?;
         (!self.ended.contains(&fresh)).then_some(fresh)
     }
 }
@@ -151,14 +153,32 @@ mod tests {
         );
         let mut renewal = Renewal::default();
         // The file holds the ended token: stop.
-        crate::credentials::store_console(&settings.home, &settings.channel, &token()).unwrap();
+        crate::credentials::store_console(
+            &settings.home,
+            &settings.channel,
+            &settings.endpoint,
+            &token(),
+        )
+        .unwrap();
         assert!(renewal.next(&settings, &token(), &ended).is_none());
         // A new sign-in wrote a different token: continue with it.
-        crate::credentials::store_console(&settings.home, &settings.channel, &token_b()).unwrap();
+        crate::credentials::store_console(
+            &settings.home,
+            &settings.channel,
+            &settings.endpoint,
+            &token_b(),
+        )
+        .unwrap();
         assert!(renewal.next(&settings, &token(), &ended) == Some(token_b()));
         // The new token ends too and the file did not change: stop. No loop back to the first token.
         assert!(renewal.next(&settings, &token_b(), &ended).is_none());
-        crate::credentials::store_console(&settings.home, &settings.channel, &token()).unwrap();
+        crate::credentials::store_console(
+            &settings.home,
+            &settings.channel,
+            &settings.endpoint,
+            &token(),
+        )
+        .unwrap();
         assert!(renewal.next(&settings, &token_b(), &ended).is_none());
         std::fs::remove_dir_all(&settings.home).unwrap();
     }
@@ -168,7 +188,13 @@ mod tests {
         let settings = settings("renew-none");
         let mut renewal = Renewal::default();
         // A different token waits in the file: only the gate keeps these errors from using it.
-        crate::credentials::store_console(&settings.home, &settings.channel, &token_b()).unwrap();
+        crate::credentials::store_console(
+            &settings.home,
+            &settings.channel,
+            &settings.endpoint,
+            &token_b(),
+        )
+        .unwrap();
         assert!(renewal.next(&settings, &token(), &suspension()).is_none());
         assert!(renewal
             .next(&settings, &token(), &CoorError::Transport("down".into()))
@@ -211,7 +237,13 @@ mod tests {
     #[test]
     fn a_retried_send_keeps_one_retry_key_and_leaves_no_refused_entry() {
         let settings = settings("retry");
-        crate::credentials::store_console(&settings.home, &settings.channel, &token_b()).unwrap();
+        crate::credentials::store_console(
+            &settings.home,
+            &settings.channel,
+            &settings.endpoint,
+            &token_b(),
+        )
+        .unwrap();
         let (mut current, shared) = (token(), live(token()));
         let mut nonces = Vec::new();
         let result = send_renewing(
@@ -245,7 +277,13 @@ mod tests {
     #[test]
     fn after_a_renewal_the_kept_draft_uses_the_outbox_of_the_new_token() {
         let settings = settings("kept");
-        crate::credentials::store_console(&settings.home, &settings.channel, &token_b()).unwrap();
+        crate::credentials::store_console(
+            &settings.home,
+            &settings.channel,
+            &settings.endpoint,
+            &token_b(),
+        )
+        .unwrap();
         let (mut current, shared) = (token(), live(token()));
         let mut options = options();
         options.nonce = Some("nonce-0001".into());

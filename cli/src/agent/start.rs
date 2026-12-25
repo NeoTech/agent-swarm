@@ -83,7 +83,7 @@ pub(super) fn ensure(
         report.change(format!("set the message position in {}", path.display()))?;
         return Ok(());
     }
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let page = Client::new(&settings.endpoint, &settings.channel, &token).replay(0, 1)?;
     let head = page.last_seq;
     let (seq, what) = match carried {

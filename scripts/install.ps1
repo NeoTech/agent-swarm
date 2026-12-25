@@ -5,6 +5,9 @@ param(
     # update: the cli asset over a running coor (coor self-update); no install message (issue #416).
     [ValidateSet('cli', 'worker', 'update')][string]$Kind = 'cli'
 )
+# All steps are in this function, and the last line starts it: a script that is
+# not complete does nothing (issue #649).
+function Install-Coor {
 $ErrorActionPreference = 'Stop'
 $repository = 'NeoTech/agent-swarm'
 $tagPattern = '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -91,7 +94,8 @@ try {
     $ghAttest = $false
     if (Get-Command gh -ErrorAction SilentlyContinue) { & gh attestation --help *> $null; $ghAttest = ($LASTEXITCODE -eq 0) }
     if ($ghAttest) {
-        & gh attestation verify $download --repo $repository --signer-workflow "$repository/.github/workflows/release.yml"
+        # The identity has the tag: the build of another release does not pass (issue #649).
+        & gh attestation verify $download --repo $repository --cert-identity "https://github.com/$repository/.github/workflows/release.yml@refs/tags/$Tag"
         if ($LASTEXITCODE -ne 0) { throw 'Attestation check failed' }
     } else {
         [Console]::Error.WriteLine('Note: gh is absent or older than 2.49 (no gh attestation). Only the SHA-256 checksum was checked.')
@@ -131,3 +135,6 @@ try {
     if ($pending -and (Test-Path $pending)) { Remove-Item $pending -Force }
     Remove-Item $stage -Recurse -Force
 }
+}
+
+Install-Coor

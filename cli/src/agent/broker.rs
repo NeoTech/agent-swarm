@@ -178,7 +178,7 @@ fn stored(settings: &Settings) -> Result<Option<Token>, CoorError> {
     if credentials::has_only_admin_secret(&settings.home) {
         return Ok(None);
     }
-    match credentials::load_channel(&settings.home, &settings.channel) {
+    match credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint) {
         Ok(token) => Ok(Some(token)),
         Err(CoorError::Config(why)) if why.contains("no valid token") => Ok(None),
         Err(err) => Err(err),
@@ -316,7 +316,12 @@ pub(crate) fn ensure(
     }
     if let Some(new) = new {
         if report.change("store the agent token in coor/credentials".into())? {
-            credentials::store_channel(&settings.home, &settings.channel, new.token())?;
+            credentials::store_channel(
+                &settings.home,
+                &settings.channel,
+                &settings.endpoint,
+                new.token(),
+            )?;
             if current.is_some() {
                 // A failed diagnostic must not stop init after the write.
                 let _ = writeln!(

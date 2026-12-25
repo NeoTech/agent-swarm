@@ -1,5 +1,8 @@
 #!/bin/sh
 # CLI and Worker installation from GitHub Releases, checksum files, gh attestation verify (docs.github.com), and a source build when no release exists (issues #71, #75).
+# The shell runs a piped script while it reads it. All steps are in main, and the
+# last line starts it: a script that is not complete does nothing (issue #649).
+main() {
 set -eu
 
 tag=${1:-latest}
@@ -106,8 +109,9 @@ else
   # gh 2.49 added `gh attestation`; an older gh (Ubuntu 24.04 ships 2.46) counts as absent (issue: install fails with
   # 'unknown command "attestation" for "gh"').
   if command -v gh >/dev/null 2>&1 && gh attestation --help >/dev/null 2>&1; then
+    # The identity has the tag: the build of another release does not pass (issue #649).
     gh attestation verify "$stage/$asset" --repo "$repository" \
-      --signer-workflow "$repository/.github/workflows/release.yml"
+      --cert-identity "https://github.com/$repository/.github/workflows/release.yml@refs/tags/$tag"
   else
     echo 'Note: gh is absent or older than 2.49 (no gh attestation). Only the SHA-256 checksum was checked.' >&2
   fi
@@ -146,3 +150,7 @@ case ":$PATH:" in
   *":$(dirname "$destination"):"*) ;;
   *) printf 'Add %s to PATH, then run coor join <owner/repo>.\n' "$(dirname "$destination")" ;;
 esac
+}
+
+# In braces, so that a part of this line is not a command.
+{ main "$@"; exit; }

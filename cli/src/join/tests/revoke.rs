@@ -95,7 +95,7 @@ fn a_refused_agent_id_revokes_the_new_token_and_a_stored_token_is_kept() {
             "the join sent a request to the broker"
         );
         let target = channel("example/repo").unwrap();
-        assert!(load_channel(&home, &target).unwrap() == token);
+        assert!(load_channel(&home, &target, &Endpoint::parse(&base).unwrap()).unwrap() == token);
         std::fs::remove_dir_all(home).unwrap();
     }
 }
