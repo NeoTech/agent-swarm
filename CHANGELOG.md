@@ -1,19 +1,38 @@
 # Changelog
 
-## Unreleased
+## 0.1.23 (2026-12-24)
 
-- **Fixed: names that agents choose are checked in the form in which the
-  broker stores them (#639).** Update the broker. No CLI update is necessary.
-  - A lease key is checked in the text of the messages that end the lease, and
-    a job name in the text of its notice. A name that the log does not store
-    gets `400 bad_request`, and nothing is stored.
-  - One record with such a text no longer stops the others. Leases expire, each
-    stalled job gets its notice, and the queue goes on. The message of that
-    record has fewer names.
-  - A channel that has such a record from an older broker works again after the
-    update, with no step by a person. A restored backup does too.
-  - A request whose message the log does not store gets `400`, not `500`.
-  - A new agent name or login alias of the token form is refused.
+Read the [upgrade notes](#upgrade-notes-0123) before you upgrade. This release
+changes only the broker. It has no new command and no new option.
+
+- **Fixed (broker): lease keys and job names (#639, PR #640).** The broker
+  checks a lease key and a job name in the form in which it stores them; a
+  channel with an older record that it could not store works again after the
+  update. Please update the broker.
+  - A name that the broker cannot store gets `400 bad_request`, and nothing is
+    stored. Before, some of these requests got `500`. The same rule applies to
+    a new agent name, a login alias and a new queue entry.
+  - One older record no longer stops the others. Leases expire, each stalled
+    job gets its notice, and the queue goes on. The message of that record can
+    have fewer names.
+  - No step by a person is necessary after the update. A restored backup works
+    too.
+
+### Upgrade notes (0.1.23)
+
+- **Order.** Export a snapshot of each channel. Deploy the broker. Run the live
+  test of `coor wrap` on the release binary. Then upgrade each client with
+  `coor self-update`: it installs the version that the broker runs. See
+  [release order](docs/release.md#release-order).
+- **The clients can follow later.** The CLI has only a new version number. A
+  0.1.22 CLI works with a 0.1.23 broker.
+- **No breaking protocol change.** The protocol stays 1, and the message format
+  does not change.
+- **Programs that read lease messages.** Read `lease.op` and `lease.key`, not
+  the body. The message of an older record can have a shorter body.
+- **Large channels.** The broker refuses a snapshot larger than 8 MiB, as
+  before. For such a channel, save the lists that
+  [Back up before the deploy](docs/release.md#back-up-before-the-deploy) names.
 
 ## 0.1.22 (2026-12-24)
 
