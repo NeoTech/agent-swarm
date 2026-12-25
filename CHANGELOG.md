@@ -9,94 +9,17 @@
     reported a failed connection and connected again after about 1 second. A
     HOLD in this time could come too late to stop the start of a session.
   - A TLS connection (`https://`) did not have this fault.
-- **Fixed: access requests, file claims and `--jq` (#659).**
-  - **Access requests.** The broker keeps each earlier login of an account. When
-    a different account asks with one of them, `approve` needs the account id,
-    whatever the order of the sign-ins.
-  - **File claims.** A heartbeat of an agent with many leases is fast again. The
-    comparison of two paths uses a full case fold: `straße.md` and `STRASSE.md`
-    are one file. The refusal of a character that is not visible says that a
-    file with such a name can have no key.
-  - **CLI.** `--jq` prints a string with a text direction character in quotes,
-    as it does for a control character.
-- **Changed: names, output and access requests (#657).** Update the broker and
-  the CLI. Each works with an older version of the other.
-  - **File claims.** A new `file:` key has one text form: Unicode NFC, no
-    character that is not visible, no space at the start or the end of a part,
-    and `file:pr/<N>` with no leading zero. Two letter cases of one path are one
-    file. An older lease with a different form stays with its holder.
-  - **Build slots.** Only `coor queue build take` gives a build slot.
-    `coor lease take file:build/<host>/<n>` gets `400`. A renewal and a release
-    of a held slot work as before. An agent with more than one slot from an
-    older broker keeps the first one.
-  - **CLI output.** The CLI prints a control character or a text direction
-    character as `\uXXXX`. The JSON value stays the same. `coor console` drops
-    it, and `coor wrap` replaces it, as before.
-  - **Web console.** The GitHub titles and labels of the leases work on the
-    Workers runtime, for each channel that an agent uses. A web login adds no
-    channel to the list. An older name leaves the list after 30 days if no
-    token uses the channel.
-  - **Access requests.** A request and its decision stay with the GitHub account
-    id, also after a rename. `coor admin access approve id--<GitHub id>` names
-    the account by its id. If two accounts used one login, `approve` needs it.
-- **Changed (CLI): `coor agent run` acts on an `update` order (#652).** The
-  loop runs `coor update-order <seq>` when no session is in progress, and then
-  starts the new build with the same options, also when a different agent of
-  the host installed it. Before, a headless host did nothing. `coor
-  update-order` exits with code 6 for an error that can pass. Set `remote_update = false` in the `config.toml` of an agent that
-  must not update. See [the agent guide](docs/agent.md).
-- **Fixed (CLI): a pending send that is too old does not stop the others
-  (#652).** `coor doctor` counts the pending sends that no flush sends.
-- **Fixed (CLI), small (#652):** `coor queue merge audit --since` refuses a
-  value such as `5é` and does not panic. The launchd plist of an agent with
-  `--` in its name is valid XML. `coor install` writes `config.toml` as a whole
-  file with mode 0600.
-- **Fixed (broker), small (#652):** a snapshot lease of the console has
-  `modules` as a list and no `pick`. A web console password hash can have
-  upper-case hex digits.
-- **Changed: a headless codex session writes only the folders that it needs
-  (#641).** The folders of `coor agent run` for codex are the clone and its
-  `.git`, `registry`, `git` and the lock files of the cargo folder, the sccache
-  folder, and `coor/outbox` and `coor/state` of the agent folder. Before, they
-  were the full agent folder and the full cargo folder.
-  - The loop makes `coor/state` and moves `digest-mine.json` and the
-    `watch-*.txt` files there. No step by a person is necessary.
-  - The agent folder, the login folder, `TOOL_ENV_FILE`, the coor program and
-    each folder of `PATH` must be outside the folders of the session. `/tmp` and
-    `TMPDIR` count too. The clone, `CARGO_HOME` and `SCCACHE_DIR` must be outside
-    the other folders of the session. If one is inside, the loop names it and
-    starts no session.
-  - A session makes a worktree in the clone or in the temporary folder, not
-    next to the clone.
-  - Update the `coor` that the sessions find on `PATH` together with the loop.
-- **Changed: a release download is staged next to its destination (#641).**
-  `scripts/install.sh` and `coor self-update` use a new folder with mode 700
-  there, not the temporary folder. `coor install --release` uses one in the
-  settings folder.
-- **Changed (CLI): a credential goes only to the broker that it was made for
-  (#649).** Update the CLI. No broker update is necessary.
-  - `coor login` and `coor join` write the broker address of a credential into
-    the table `[brokers]` of the `credentials` file. A command for another
-    broker stops and names both. See
-    [the broker of a credential](docs/tokens.md#the-broker-of-a-credential).
-  - A file of an older coor works with no change: its credentials are for the
-    `worker_url` of `config.toml` in the same folder. **Look at this before you
-    update:** if you use such a folder with a different `--worker-url` or
-    `COOR_WORKER_URL`, sign in there again or add the entry. An older coor
-    reads the new file.
-  - In a folder with credentials and no broker address, `coor join` needs
-    `--worker-url`.
-- **Changed (CLI): the sign-in shows the broker and the GitHub app, and checks
-  the scopes of the token (#649).** Coor reads the scopes from GitHub before it
-  sends the token to the broker. A token with more scopes than coor asked for is
-  not sent. If you used `--private-repo` before, use it again, or remove the
-  grant of the app in your GitHub settings.
-- **Changed: the installers check the release tag of a build (#649).** With
-  `gh`, `install.sh`, `install.ps1` and `coor self-update` accept only the
-  signature for the release tag of the command. An installer script that is not
-  complete does nothing.
-- **Changed (broker): each caller has its own limits (#647).** Update the
-  broker. An older CLI works with the new broker.
+
+## 0.1.24 (2026-12-25)
+
+Read the [upgrade notes](#upgrade-notes-0124) before you upgrade. Update the
+broker first, and then the CLI. This release has one new command:
+`coor admin profile remove <agent>`.
+
+- **New: `coor admin profile remove <agent>` (#647, PR #651).** An admin or
+  channel-admin removes one agent profile. It needs a broker with the feature
+  `profile-remove`; with an older broker it exits 3 and changes nothing.
+- **Changed (broker): each caller has its own limits (#647, PR #651).**
   - GitHub login: 20 logins in one minute for each GitHub account. The broker
     counts a login before it asks GitHub. A login of an account that it does not
     know counts for its address.
@@ -114,11 +37,131 @@
   - Only a verified sign-in makes the storage of a channel.
   - Public health: 2400 checks in 20 seconds for each address, so many agents
     can share one address.
-  - A channel that is at a limit from an older version takes other accounts
-    after the update, with no step by a person.
-- **New: `coor admin profile remove <agent>` (#647).** An admin or
-  channel-admin removes one agent profile. It needs a broker with the feature
-  `profile-remove`; with an older broker it exits 3 and changes nothing.
+- **Changed (broker): file claims have one text form (#657, #659, PRs #658 and
+  #660).**
+  - A new `file:` key is in Unicode NFC, with no character that is not visible,
+    no space at the start or the end of a part, and `file:pr/<N>` with no
+    leading zero. A different form gets `400`, and the text says what to change.
+    A file with a joiner or a variation selector in its name can have no key.
+  - Two letter cases of one path are one file, with a full case fold:
+    `straße.md` and `STRASSE.md` are one file. A second agent gets
+    `409 lease_held`.
+  - A heartbeat of an agent with many file leases is fast: 8 ms with 1000 leases
+    in the channel, measured on a local database.
+- **Changed (broker): only `coor queue build take` gives a build slot (#657, PR
+  #658).** `coor lease take file:build/<host>/<n>` gets `400`. The holder of a
+  slot can renew and release it as before. An agent has one slot.
+- **Changed: an access request stays with the GitHub account id (#657, #659, PRs
+  #658 and #660).** The request and its decision stay with the account, also
+  after a rename. `coor admin access approve id--<GitHub id>` names an account
+  by its id. The broker keeps each earlier login of an account. If two accounts
+  used one login, `approve` of a pending request needs the id.
+- **Fixed (broker): GitHub titles in the web console (#657, PR #658).** The
+  titles and labels of the leases show for each channel that an agent uses. A web
+  login adds no channel to the channel list.
+- **Fixed (broker), small (#652, PR #656).** A lease in the console snapshot has
+  `modules` as a list and no `pick`. A web console password hash can have
+  upper-case hex digits.
+- **Changed (CLI): a credential goes only to the broker that it was made for
+  (#649, PR #650).** `coor login` and `coor join` write the broker address of a
+  credential into the table `[brokers]` of the `credentials` file. A command for
+  another broker does not send it, and names both. In a folder with credentials
+  and no broker address, `coor join` needs `--worker-url`. See
+  [the broker of a credential](docs/tokens.md#the-broker-of-a-credential).
+- **Changed (CLI): the sign-in shows the broker and the GitHub app, and checks
+  the scopes of the token (#649, PR #650).** Coor reads the scopes from GitHub
+  and sends the token to the broker only when it has no more scopes than coor
+  asked for.
+- **Changed (CLI): `coor agent run` acts on an `update` order (#652, PR #656).**
+  - The loop runs `coor update-order <seq>` when no session is in progress. Then
+    it starts the new build with the same options, also when a different agent of
+    the host installed it.
+  - `coor update-order` exits with code 6 for an error that can pass. The loop
+    tries again only then.
+  - New use of a setting: `remote_update = false` in the `config.toml` of an
+    agent stops the update of its loop. See [the agent guide](docs/agent.md).
+- **Changed (CLI): a headless codex session writes only the folders that it needs
+  (#641, PR #644).** They are the clone and its `.git`; `registry`, `git` and the
+  lock files of the cargo folder; the sccache folder; and `coor/outbox` and
+  `coor/state` of the agent folder.
+  - The loop makes `coor/state` and moves `digest-mine.json` and the
+    `watch-*.txt` files there.
+  - The agent settings, the login folder, `TOOL_ENV_FILE`, the coor program and
+    each folder of `PATH` must be outside the folders of the session. `/tmp` and
+    `TMPDIR` count too. The clone, `CARGO_HOME` and `SCCACHE_DIR` must be outside
+    the other folders of the session. If one is inside, the loop names it and
+    starts no session.
+  - A session makes a worktree in the clone or in the temporary folder, not next
+    to the clone.
+- **Changed (CLI): the output shows characters that are not visible (#657, #659,
+  PRs #658 and #660).** The CLI prints a control character or a text direction
+  character as `\uXXXX`. The JSON value stays the same. `--jq` prints a string
+  with such a character in quotes.
+- **Changed: the installers check the release tag of a build (#649, PR #650).**
+  With `gh`, `install.sh`, `install.ps1` and `coor self-update` accept only the
+  signature for the release tag of the command. An installer script that is not
+  complete does nothing.
+- **Changed: a release download is staged next to its destination (#641, PR
+  #644).** `scripts/install.sh` and `coor self-update` use a new folder with mode
+  700 there. `coor install --release` uses one in the settings folder.
+- **Fixed (CLI): a pending send that is too old does not stop the others (#652,
+  PR #656).** Its file stays for a check by hand. `coor doctor` counts the
+  pending sends, also the ones that no flush sends.
+- **Fixed (CLI), small (#652, PR #656).** `coor queue merge audit --since` gives a
+  usage error for a value such as `5é`. The launchd plist of an agent with `--`
+  in its name is valid XML. `coor install` writes `config.toml` as a whole file
+  with mode 0600.
+
+### Upgrade notes (0.1.24)
+
+What you must do:
+
+- **Order.** Export a snapshot of each channel. Deploy the broker. Run the live
+  test of `coor wrap` on the release binary. Then upgrade each client with
+  `coor self-update`: it installs the version that the broker runs. See
+  [release order](docs/release.md#release-order).
+- **Update each headless host by hand this time, and start its loop again.** A
+  loop of 0.1.23 or older does not act on an `update` order. From 0.1.24, a loop
+  does. If an agent must not update itself, set `remote_update = false` before
+  you start its new loop.
+- **Look at each settings folder that you use with a second broker.** This is a
+  folder that you use with a `--worker-url` or `COOR_WORKER_URL` that is not the
+  `worker_url` of its `config.toml`. Sign in there again, or add the entry to
+  `[brokers]`. Each other `credentials` file works with no change.
+- **If you signed in with `--private-repo`, use it again** at the next sign-in,
+  or remove the grant of the app in your GitHub settings.
+- **Look at the folders of each codex agent.** Move an agent folder, a clone, a
+  `CARGO_HOME` or a `SCCACHE_DIR` out of the temporary folder, and a `CARGO_HOME`
+  or a `SCCACHE_DIR` out of the clone. Update the `coor` that the sessions find
+  on `PATH` together with the loop.
+- **A script that takes a build slot with `coor lease take` must use
+  `coor queue build take`.**
+
+What occurs with no step by a person:
+
+- **Stored records.** The first start of the new broker keeps the messages,
+  leases, tokens and access requests. A lease with an older form of a file key
+  stays with its holder, who can renew and release it. If two agents hold two
+  forms of one file, the first lease stays and the other one ends at its expiry.
+  An agent with more than one build slot keeps the first one.
+- **A channel at a limit.** If one or two accounts filled a channel, other
+  accounts can sign in after the update. No token is revoked.
+- **Web console.** The GitHub titles of a channel come back with its next agent
+  request. An older channel name leaves the list after 30 days if no token uses
+  the channel.
+
+Old and new versions together:
+
+- **No breaking protocol change.** The protocol stays 1.
+- **An older CLI with the new broker works.** The limits, the file key rules and
+  the build slot rule of the broker apply to it. It prints control characters as
+  they are, and it reads a `credentials` file with `[brokers]`. When it writes
+  that file, the table goes, and `config.toml` names the broker again.
+- **The new CLI with an older broker works.** `coor admin profile remove` exits 3,
+  and `coor admin access approve id--<GitHub id>` finds no account.
+- **Large channels.** The broker refuses a snapshot larger than 8 MiB, as
+  before. For such a channel, save the lists that
+  [Back up before the deploy](docs/release.md#back-up-before-the-deploy) names.
 
 ## 0.1.23 (2026-12-24)
 
