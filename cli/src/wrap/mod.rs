@@ -99,7 +99,13 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     if channel {
         channel::session::check_tool(profile.as_ref(), &tool)?;
     }
-    let token = crate::credentials::load_channel(&settings.home, &settings.channel)?;
+    let token =
+        crate::credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
+    // The checks read the credentials again: a later change of config.toml does
+    // not change the broker of this session (#649). A read-only folder goes on.
+    if let Err(err) = crate::credentials::keep_brokers(&settings.home) {
+        eprintln!("coor wrap: the credentials file does not get its broker address: {err}");
+    }
     let home: PathBuf = std::path::absolute(&settings.home).map_err(|err| {
         CoorError::Io(format!("cannot resolve {}: {err}", settings.home.display()))
     })?;

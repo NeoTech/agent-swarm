@@ -92,7 +92,7 @@ pub(crate) fn run_started(
     // The lease of a different repository is not the take to confirm.
     crate::digest_help::take_repo(parsed, settings.channel.as_str())?;
     require_listed(&http::compatible_health(&settings.endpoint)?)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
     confirm_start(&client, pr)
 }

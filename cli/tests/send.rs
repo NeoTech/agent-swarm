@@ -85,6 +85,7 @@ fn broker_down_gives_exit_6_and_one_stderr_line() {
     let broker = Broker::start();
     let home = broker.home("m5-worker-2");
     let url = format!("http://{}", free_addr());
+    common::run::credentials_for(&home, &url);
     let run = coor(&home, &["send", "--worker-url", &url, "hello"]);
     assert_eq!(run.code, Some(6));
     assert_eq!(run.stdout, "");
@@ -231,6 +232,21 @@ fn flags_override_the_file() {
     )
     .unwrap();
     let url = broker.url();
+    // The token is for the broker of the file until an entry names another (#649).
+    let mut command = common::run::coor_command(&home, &["send", "hello"]);
+    command
+        .env("COOR_WORKER_URL", &url)
+        .env("COOR_CHANNEL", "NeoTech/Camcraft");
+    let run = common::run::finish(command.spawn().unwrap());
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("https://wrong.invalid"),
+        "{}",
+        run.stderr
+    );
+    assert!(!run.stderr.contains(broker.token()));
+    assert!(broker.state.log.lock().unwrap().is_empty());
+    common::run::credentials_for(&home, &url);
     let run = coor(
         &home,
         &[

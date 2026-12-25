@@ -273,7 +273,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Str
         return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
     };
     let settings = settings::load(&overrides, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
     let dir = settings
         .agent_id

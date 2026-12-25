@@ -175,7 +175,11 @@ fn join_prints_the_notes_and_a_broker_without_notes_prints_nothing() {
     std::fs::create_dir_all(&home).unwrap();
     let channel = crate::channel::Channel::parse("example/repo").unwrap();
     let token = Token::new("fake-token-338").unwrap();
-    credentials::store_channel(&home, &channel, &token).unwrap();
+    // Each mock broker is another broker, so it gets its own stored token.
+    let store = |base: &str| {
+        let endpoint = crate::endpoint::Endpoint::parse(base).unwrap();
+        credentials::store_channel(&home, &channel, &endpoint, &token).unwrap();
+    };
     let env = |_: &str| None;
     for (status, body, expected) in [
         (
@@ -187,6 +191,7 @@ fn join_prints_the_notes_and_a_broker_without_notes_prints_nothing() {
         (404, r#"{"error":{"code":"not_found","message":"unknown route"}}"#, ""),
     ] {
         let (base, server) = one_answer(status, body);
+        store(&base);
         let args = crate::join::check_args(&home, base, "example/repo", "gh-1.mk-m5-claude");
         let mut diag = Vec::new();
         assert_eq!(after_join(&args, &env, &mut diag), expected);
@@ -195,6 +200,7 @@ fn join_prints_the_notes_and_a_broker_without_notes_prints_nothing() {
     }
     // A failed read prints one line and no notes; it does not fail the join.
     let (base, server) = one_answer(500, r#"{"error":{"code":"internal","message":"x"}}"#);
+    store(&base);
     let mut diag = Vec::new();
     let args = crate::join::check_args(&home, base, "example/repo", "gh-1.a");
     assert_eq!(after_join(&args, &env, &mut diag), "");

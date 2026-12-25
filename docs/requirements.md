@@ -187,7 +187,7 @@ All files are under the settings folder. The folder is, in this order:
 | File | Content | Written by | Size | Mode |
 | --- | --- | --- | --- | --- |
 | `config.toml` | `worker_url`, `channel`, `agent_id`, `groups`. Unknown keys are refused. | The user | Not limited by the code | Not checked |
-| `credentials` | One line: `token = "..."` | The user | At most 16 KiB (16384 bytes) | Unix: no group or other bit (0600). Windows: no read entry for other users. |
+| `credentials` | One line: `token = "..."`. A sign-in adds the tables `[tokens]` and `[brokers]` ([tokens](tokens.md#the-broker-of-a-credential)). | The user, `coor login`, `coor join` | At most 16 KiB (16384 bytes) | Unix: no group or other bit (0600). Windows: no read entry for other users. |
 | `cursor-<owner>.<repo>` | One decimal number: the last processed sequence number. The name is in lower case. | `coor monitor` | A few bytes | The default of the process (the umask on Unix) |
 | `cursor-<owner>.<repo>.lock` | An empty lock file. One monitor for each channel and folder: a second monitor is refused. | `coor monitor` | 0 bytes | The default of the process |
 | `cursor-<owner>.<repo>.tmp<pid>` | A temporary file of the cursor write. It replaces the cursor file by a rename, and is removed after a failed write. | `coor monitor` | A few bytes | The default of the process |

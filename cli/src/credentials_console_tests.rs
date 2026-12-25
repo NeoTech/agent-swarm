@@ -14,30 +14,31 @@ fn setup() -> (PathBuf, String) {
 fn console_store_preserves_agent_and_admin_credentials() {
     let (home, suffix) = setup();
     let channel = Channel::parse("example/repo").unwrap();
+    let broker = Endpoint::parse("https://broker.example").unwrap();
     let agent = Token::new(&format!("agent-{suffix}")).unwrap();
     let console = Token::new(&format!("console-{suffix}")).unwrap();
     let admin = format!("admin-{suffix}");
     let legacy = format!("legacy-{suffix}");
     let text = format!("token = {legacy:?}\nadmin_secret = {admin:?}\n");
     crate::install::secret_file::write_new_private(&home.join(CREDENTIALS_FILE), &text).unwrap();
-    store_channel(&home, &channel, &agent).unwrap();
-    assert!(load_console(&home, &channel).is_err());
-    store_console(&home, &channel, &console).unwrap();
+    store_channel(&home, &channel, &broker, &agent).unwrap();
+    assert!(load_console(&home, &channel, &broker).is_err());
+    store_console(&home, &channel, &broker, &console).unwrap();
     assert_eq!(
-        load_console(&home, &Channel::parse("EXAMPLE/REPO").unwrap()).unwrap(),
+        load_console(&home, &Channel::parse("EXAMPLE/REPO").unwrap(), &broker).unwrap(),
         console
     );
-    assert_eq!(load_channel(&home, &channel).unwrap(), agent);
+    assert_eq!(load_channel(&home, &channel, &broker).unwrap(), agent);
     assert_eq!(
-        load_admin(&home, &channel).unwrap(),
+        load_admin(&home, &channel, &broker).unwrap(),
         Token::new(&admin).unwrap()
     );
     assert_eq!(load(&home).unwrap(), Token::new(&legacy).unwrap());
     let replacement = Token::new(&format!("agent-new-{suffix}")).unwrap();
-    store_channel(&home, &channel, &replacement).unwrap();
-    assert_eq!(load_console(&home, &channel).unwrap(), console);
-    assert_eq!(load_channel(&home, &channel).unwrap(), replacement);
-    assert!(load_console(&home, &Channel::parse("example/other").unwrap()).is_err());
+    store_channel(&home, &channel, &broker, &replacement).unwrap();
+    assert_eq!(load_console(&home, &channel, &broker).unwrap(), console);
+    assert_eq!(load_channel(&home, &channel, &broker).unwrap(), replacement);
+    assert!(load_console(&home, &Channel::parse("example/other").unwrap(), &broker).is_err());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -57,11 +58,12 @@ fn console_store_preserves_agent_and_admin_credentials() {
 fn console_only_credentials_never_supply_an_agent_token() {
     let (home, suffix) = setup();
     let channel = Channel::parse("example/repo").unwrap();
+    let broker = Endpoint::parse("https://broker.example").unwrap();
     let console = Token::new(&format!("console-{suffix}")).unwrap();
-    store_console(&home, &channel, &console).unwrap();
-    assert_eq!(load_console(&home, &channel).unwrap(), console);
-    assert!(load_channel(&home, &channel).is_err());
-    assert!(load_admin(&home, &channel).is_err());
+    store_console(&home, &channel, &broker, &console).unwrap();
+    assert_eq!(load_console(&home, &channel, &broker).unwrap(), console);
+    assert!(load_channel(&home, &channel, &broker).is_err());
+    assert!(load_admin(&home, &channel, &broker).is_err());
     assert!(load(&home).is_err());
     std::fs::remove_dir_all(home).unwrap();
 }

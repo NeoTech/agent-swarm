@@ -105,6 +105,16 @@ pub fn write_credentials(home: &std::path::Path, text: &str, mode: u32) {
     write_secret_fixture(&home.join("credentials"), text, mode);
 }
 
+/// Name `url` as the broker of the token and the admin secret of the folder
+/// (#649). A test that sends `--worker-url` to another mock needs it.
+#[allow(dead_code)]
+pub fn credentials_for(home: &std::path::Path, url: &str) {
+    let text = std::fs::read_to_string(home.join("credentials")).unwrap();
+    let own = text.split("[brokers]").next().unwrap().trim_end();
+    let text = format!("{own}\n[brokers]\ntoken = \"{url}\"\nadmin_secret = \"{url}\"\n");
+    std::fs::write(home.join("credentials"), text).unwrap();
+}
+
 pub fn write_secret_fixture(path: &std::path::Path, text: &str, _mode: u32) {
     #[cfg(windows)]
     if !path.exists() {

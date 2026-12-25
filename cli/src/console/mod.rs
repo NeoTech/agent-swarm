@@ -240,7 +240,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
         return Ok(());
     };
     let settings = settings::load(&flags, env)?;
-    let token = credentials::load_console(&settings.home, &settings.channel)?;
+    let token = credentials::load_console(&settings.home, &settings.channel, &settings.endpoint)?;
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err(CoorError::Usage(
             "console needs an interactive terminal".into(),

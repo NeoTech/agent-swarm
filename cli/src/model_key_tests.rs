@@ -179,6 +179,7 @@ fn storing_a_channel_token_keeps_the_model_key() {
     credentials::store_channel(
         home.path.as_path(),
         &channel,
+        &crate::endpoint::Endpoint::parse("https://broker.example").expect("endpoint"),
         &Token::new("coor-other").expect("token"),
     )
     .expect("store");
