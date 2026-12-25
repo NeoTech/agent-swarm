@@ -26,7 +26,7 @@ pub(crate) fn run(
 ) -> Result<String, CoorError> {
     let settings = settings::load(&parsed.overrides, env)?;
     take_repo(parsed, settings.channel.as_str())?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     if token.scrub(reason) != reason {
         return Err(CoorError::Usage(
             "--reason must not contain the caller credential".into(),

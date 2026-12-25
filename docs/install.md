@@ -45,7 +45,7 @@ coor join example/repo
 The script runs with POSIX `sh` on Linux and macOS. It installs the CLI to
 `~/.local/bin/coor`. Add `~/.local/bin` to `PATH` if necessary.
 It downloads the latest release and checks its SHA-256 checksum. If `gh`
-is present, its attestation check must also pass. An API or download error
+is present, its attestation check for this release tag must also pass. An API or download error
 stops the script. A failed checksum or attestation also stops the script.
 
 If GitHub reports that no release exists, the script builds `main` with
@@ -99,11 +99,15 @@ use the manual setup with `coor login --private-repo` (see
 | `--force` | Replaces different settings and a different installed skill. |
 | `--interactive` | Asks for each value that no flag gives and confirms before a write. See [the --interactive convention](interactive.md). |
 
-Open the GitHub page that the command shows and enter the user code.
+Before the user code, the command shows the broker address and the client ID
+of the GitHub app. If one of them is not the one that you expect, stop. Then
+open the GitHub page that the command shows and enter the user code.
 After approval, `join` writes `worker_url`, `channel`, and the assigned
 `agent_id` to `config.toml`. It keeps an existing matching settings file.
 A different settings file needs `--force`. A settings file without
-`agent_id` also needs `--force`, and join refuses it before sign-in. The channel credential goes
+`agent_id` also needs `--force`, and join refuses it before sign-in. If the
+folder has credentials but names no broker for them, join needs the address
+from you (`--worker-url`): it does not use the address of `.coor.toml` for them. The channel credential goes
 only into the private credentials file. Run `coor join` from the project
 folder. The command installs the skill at `.claude/skills/coor/SKILL.md`
 in the current folder, as `coor skill install` does. The `--home` option

@@ -146,6 +146,7 @@ fn queue_list_jq_filters_the_answer() {
     let home = broker.home("queue-agent");
     let entries = json!({"entries": [{"pr": 7, "state": "waiting"}, {"pr": 9, "state": "active"}]});
     let (url, server) = one_answer(entries);
+    common::run::credentials_for(&home, &url);
     let run = coor(
         &home,
         &[

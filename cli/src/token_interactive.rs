@@ -36,7 +36,8 @@ pub fn run_with_io(
         return Err(crate::prompt_ui::no_terminal("coor token issue"));
     }
     let settings = crate::settings::load(&parsed.overrides, env)?;
-    let credential = crate::credentials::load_admin(&settings.home, &settings.channel)?;
+    let credential =
+        crate::credentials::load_admin(&settings.home, &settings.channel, &settings.endpoint)?;
     if parsed.interactive {
         let mut ask = Prompter::new(stdin);
         return run(&settings, &credential, &parsed, &mut ask, out);

@@ -233,7 +233,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let jq = jq_text.as_deref().map(crate::jq::Jq::compile).transpose()?;
 
     let settings = settings::load(&flags, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let answer =
         http::Client::new(&settings.endpoint, &settings.channel, &token).get_json("presence")?;
     let invalid = || CoorError::Protocol("the presence response has invalid stream data".into());

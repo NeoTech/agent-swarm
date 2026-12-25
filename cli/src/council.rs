@@ -115,7 +115,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     }
     check(&parsed)?;
     let settings = settings::load(&parsed.overrides, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let broker = Live {
         client: Client::new(&settings.endpoint, &settings.channel, &token),
         settings: &settings,

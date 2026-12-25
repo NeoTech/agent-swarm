@@ -30,8 +30,11 @@ pub fn run(settings: Vec<Settings>, options: &MonitorOptions) -> Result<ExitCode
                 skipped: false,
             };
             let mut diag = Diagnostics(channel);
-            let result = credentials::load_channel(&settings.home, &settings.channel)
-                .and_then(|token| monitor::run(&settings, &token, &options, &mut out, &mut diag));
+            let result =
+                credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)
+                    .and_then(|token| {
+                        monitor::run(&settings, &token, &options, &mut out, &mut diag)
+                    });
             // Other sessions cannot print another --once line. A
             // failed stdout or a failed cursor save after the line
             // must also end the process.

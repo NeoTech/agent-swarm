@@ -296,7 +296,7 @@ pub fn run(
     let agent = settings.agent_id.clone().ok_or_else(|| {
         CoorError::Config("no agent_id: an update order needs the agent id".into())
     })?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
     let page = client.replay(seq - 1, 1)?;
     let message = page

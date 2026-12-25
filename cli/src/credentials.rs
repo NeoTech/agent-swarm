@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::channel::Channel;
+use crate::endpoint::Endpoint;
 use crate::error::CoorError;
 
 // Not `credentials/admin.rs`: .gitignore has `credentials`.
@@ -17,6 +18,12 @@ pub use admin::load_admin;
 #[path = "credentials_other.rs"]
 mod other;
 pub use other::{load_model_key, load_runner, store_runner};
+#[path = "credentials_broker.rs"]
+mod broker;
+pub(crate) use broker::{has_unknown_broker, keep_brokers};
+#[path = "credentials_store.rs"]
+mod store;
+pub(crate) use store::{store_channel, store_console};
 
 /// The file with the token. It is never printed.
 pub const CREDENTIALS_FILE: &str = "credentials";
@@ -81,9 +88,13 @@ struct CredentialsFile {
     /// The GitHub token of each runner repository (#304). Sent only to GitHub, never to the broker.
     #[serde(default)]
     runner_tokens: BTreeMap<String, String>,
+    /// The broker address of each credential above (#649). An older coor ignores this table.
+    #[serde(default)]
+    brokers: BTreeMap<String, String>,
 }
 
 /// The table of the credentials file that a store changes.
+#[derive(Clone, Copy)]
 enum Table {
     Agent,
     Console,
@@ -128,133 +139,20 @@ fn read(home: &Path) -> Result<(PathBuf, CredentialsFile), CoorError> {
     Ok((path, parsed))
 }
 
-/// Replace just the credential for this channel. A lock serializes CLI writers.
-pub(crate) fn store_channel(
-    home: &Path,
-    channel: &Channel,
-    token: &Token,
-) -> Result<(), CoorError> {
-    store_scoped(home, channel, token, Table::Agent)
-}
-
-/// Save the console session separately from agent credentials.
-pub(crate) fn store_console(
-    home: &Path,
-    channel: &Channel,
-    token: &Token,
-) -> Result<(), CoorError> {
-    store_scoped(home, channel, token, Table::Console)
-}
-
 /// Load only an OAuth console session. Never fall back to an agent token.
-pub fn load_console(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
+pub fn load_console(
+    home: &Path,
+    channel: &Channel,
+    endpoint: &Endpoint,
+) -> Result<Token, CoorError> {
     let (path, mut parsed) = read(home)?;
     parsed.tokens = std::mem::take(&mut parsed.console_tokens);
     parsed.token = None;
-    agent_token(&path, &parsed, channel)
-}
-
-fn store_scoped(
-    home: &Path,
-    channel: &Channel,
-    token: &Token,
-    table: Table,
-) -> Result<(), CoorError> {
-    use crate::cursor::create_private_dir;
-    use crate::install::secret_file::replace_private;
-    use std::fmt::Write as _;
-
-    create_private_dir(home)?;
-    let path = home.join(CREDENTIALS_FILE);
-    let failed = |err: std::io::Error| {
-        CoorError::Io(format!(
-            "cannot lock credentials in {}: {}",
-            home.display(),
-            err.kind()
-        ))
-    };
-    let lock = std::fs::File::options()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(home.join("credentials.lock"))
-        .map_err(failed)?;
-    lock.lock().map_err(failed)?;
-    let mut file = match std::fs::symlink_metadata(&path) {
-        Ok(meta) if meta.is_file() => read(home)?.1,
-        Ok(_) => {
-            return Err(CoorError::Config(
-                "credentials must be a regular file".into(),
-            ))
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => CredentialsFile::default(),
-        Err(err) => {
-            return Err(CoorError::Io(format!(
-                "cannot inspect credentials: {}",
-                err.kind()
-            )))
-        }
-    };
-    let selected = match table {
-        Table::Console => &mut file.console_tokens,
-        Table::Runner => &mut file.runner_tokens,
-        Table::Agent => &mut file.tokens,
-    };
-    let mut keys = HashSet::new();
-    for (name, value) in selected.iter() {
-        let key = Channel::parse(name)
-            .map_err(|_| invalid(&path, "tokens"))?
-            .key();
-        if !keys.insert(key) || Token::new(value).is_none() {
-            return Err(invalid(&path, "tokens"));
-        }
+    let (token, _) = select(&path, &parsed, channel)?;
+    if let Some(slot) = broker::slot(Table::Console, channel) {
+        broker::check(&path, &parsed, &slot, endpoint)?;
     }
-    let key = channel.key();
-    selected.retain(|name, _| !name.eq_ignore_ascii_case(&key));
-    selected.insert(key, token.0.clone());
-
-    // A validated visible ASCII string has the same quoted form in TOML and JSON.
-    let mut text = String::new();
-    let mut append = |key: &str, value: &str| -> Result<(), CoorError> {
-        if Token::new(value).is_none() {
-            return Err(invalid(&path, "token"));
-        }
-        writeln!(text, "{key} = {value:?}")
-            .map_err(|_| CoorError::Io("cannot format credentials".into()))
-    };
-    for (key, value) in [
-        ("token", file.token),
-        ("admin_secret", file.admin_secret),
-        ("model_key", file.model_key),
-    ] {
-        if let Some(value) = value {
-            append(key, &value)?;
-        }
-    }
-    for (name, tokens) in [
-        ("tokens", file.tokens),
-        ("console_tokens", file.console_tokens),
-        ("runner_tokens", file.runner_tokens),
-    ] {
-        writeln!(text, "[{name}]")
-            .map_err(|_| CoorError::Io("cannot format credentials".into()))?;
-        for (key, value) in tokens {
-            if Token::new(&value).is_none() {
-                return Err(invalid(&path, name));
-            }
-            writeln!(text, "{key:?} = {value:?}")
-                .map_err(|_| CoorError::Io("cannot format credentials".into()))?;
-        }
-    }
-    if text.len() as u64 > MAX_FILE_BYTES {
-        return Err(CoorError::Config(
-            "updated credentials file is too large".into(),
-        ));
-    }
-    replace_private(&path, &text)?;
-    // The file holds the token: a later error must not revoke it (#254).
-    crate::issued::stored(token);
-    Ok(())
+    Ok(token)
 }
 
 fn invalid(path: &Path, key: &str) -> CoorError {
@@ -275,16 +173,25 @@ pub fn load(home: &Path) -> Result<Token, CoorError> {
         .ok_or_else(|| invalid(&path, "token"))
 }
 
-/// Read the token for a channel, with the legacy token as a fallback.
-pub fn load_channel(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
+/// Read the token for a channel of the broker `endpoint`, with the legacy token as a fallback.
+pub fn load_channel(
+    home: &Path,
+    channel: &Channel,
+    endpoint: &Endpoint,
+) -> Result<Token, CoorError> {
     let (path, parsed) = read(home)?;
-    agent_token(&path, &parsed, channel)
+    agent_token(&path, &parsed, channel, endpoint)
 }
 
 /// [`load_channel`] for the text of a credentials file at any path (`--token-file`, #434).
-pub(crate) fn token_in(path: &Path, text: &str, channel: &Channel) -> Result<Token, CoorError> {
+pub(crate) fn token_in(
+    path: &Path,
+    text: &str,
+    channel: &Channel,
+    endpoint: &Endpoint,
+) -> Result<Token, CoorError> {
     let parsed = toml::from_str(text).map_err(|_| invalid(path, "token"))?;
-    agent_token(path, &parsed, channel)
+    agent_token(path, &parsed, channel, endpoint)
 }
 
 /// True when the credentials file has the broker admin secret and no agent token (NeoTech/agent-swarm#164).
@@ -294,7 +201,24 @@ pub fn has_only_admin_secret(home: &Path) -> bool {
     })
 }
 
-fn agent_token(path: &Path, file: &CredentialsFile, channel: &Channel) -> Result<Token, CoorError> {
+/// The agent token of a channel, if it is for the broker `endpoint`.
+fn agent_token(
+    path: &Path,
+    file: &CredentialsFile,
+    channel: &Channel,
+    endpoint: &Endpoint,
+) -> Result<Token, CoorError> {
+    let (token, slot) = select(path, file, channel)?;
+    broker::check(path, file, &slot, endpoint)?;
+    Ok(token)
+}
+
+/// The agent token of a channel and its key in `[brokers]`.
+fn select(
+    path: &Path,
+    file: &CredentialsFile,
+    channel: &Channel,
+) -> Result<(Token, String), CoorError> {
     let key = channel.key();
     let mut seen = HashSet::new();
     let mut selected = None;
@@ -312,17 +236,17 @@ fn agent_token(path: &Path, file: &CredentialsFile, channel: &Channel) -> Result
             )));
         }
     }
-    if file.tokens.is_empty() {
-        return file
-            .token
-            .as_deref()
-            .and_then(Token::new)
-            .ok_or_else(|| invalid(path, "token"));
-    }
+    let slot = selected
+        .and_then(|_| broker::slot(Table::Agent, channel))
+        .unwrap_or_else(|| broker::TOKEN.into());
     selected
         .or(file.token.as_deref())
         .and_then(Token::new)
+        .map(|token| (token, slot))
         .ok_or_else(|| {
+            if file.tokens.is_empty() {
+                return invalid(path, "token");
+            }
             CoorError::Config(format!(
                 "{} has no valid token for channel {}",
                 path.display(),
@@ -351,15 +275,16 @@ mod tests {
 
         let channel = Channel::parse("test/repo").unwrap();
         let token = Token::new(&value).unwrap();
-        store_channel(&home, &channel, &token).unwrap();
-        assert_eq!(load_channel(&home, &channel).unwrap(), token);
+        let broker = Endpoint::parse("https://broker.example").unwrap();
+        store_channel(&home, &channel, &broker, &token).unwrap();
+        assert_eq!(load_channel(&home, &channel, &broker).unwrap(), token);
         assert_eq!(load(&home).unwrap(), Token::new(&legacy).unwrap());
         assert_eq!(
-            load_admin(&home, &channel).unwrap(),
+            load_admin(&home, &channel, &broker).unwrap(),
             Token::new(&admin).unwrap()
         );
         assert_eq!(
-            load_channel(&home, &Channel::parse("test/other").unwrap()).unwrap(),
+            load_channel(&home, &Channel::parse("test/other").unwrap(), &broker).unwrap(),
             Token::new(&other).unwrap()
         );
         #[cfg(unix)]

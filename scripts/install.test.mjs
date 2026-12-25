@@ -24,6 +24,7 @@ case "$(basename "$0")" in
       esac
       shift
     done
+    echo "$url" >> "$FIXTURE/downloads"
     case "$url" in
       # Issue #454: the release page (redirect) first; WEB selects its recorded answer.
       https://github.com/*/releases/latest)
@@ -71,12 +72,25 @@ case "$(basename "$0")" in
   gh)
     if [ "$SCENARIO" = old-gh ] && [ "$1" = attestation ]; then echo 'unknown command "attestation" for "gh"' >&2; exit 1; fi
     if [ "$1" = attestation ] && [ "\${2:-}" = --help ]; then exit 0; fi
-    [ "$SCENARIO" != attestation ] ;;
+    [ "$SCENARIO" != attestation ]
+    # Issue #649: gh compares --cert-identity with the identity in the certificate.
+    signed=https://github.com/NeoTech/agent-swarm/.github/workflows/release.yml@refs/tags/v0.1.0
+    [ "$SCENARIO" != other-tag ] || signed=\${signed%v0.1.0}v0.0.9
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = --cert-identity ]; then
+        echo "$2" >> "$FIXTURE/identities"
+        [ "$2" = "$signed" ]
+      fi
+      shift
+    done ;;
 esac
 `;
 
-/** Run the installer with stub tools in a new folder; `check` gets the result, the destination and the folder. */
-function withInstaller(scenario, args, check, web = "none") {
+/**
+ * Run the installer with stub tools in a new folder; `check` gets the result, the destination and the folder.
+ * With `piped`, `sh` reads that text from stdin, as in `curl | sh`.
+ */
+function withInstaller(scenario, args, check, web = "none", piped = undefined) {
   const folder = mkdtempSync(join(tmpdir(), "coor-install-"));
   try {
     const bin = join(folder, "bin");
@@ -87,7 +101,9 @@ function withInstaller(scenario, args, check, web = "none") {
     writeFileSync(join(folder, "binary"), binary);
     writeFileSync(join(folder, "checksum"), `${checksum}  coor-v0.1.0-x86_64-unknown-linux-gnu\n`);
     const destination = join(folder, "destination", "coor");
-    const result = spawnSync("sh", [installer, ...args(destination)], {
+    const script = piped === undefined ? [installer] : ["-s", "--"];
+    const result = spawnSync("sh", [...script, ...args(destination)], {
+      input: piped,
       env: { ...process.env, HOME: folder, PATH: `${bin}:${process.env.PATH}`, FIXTURE: folder, SCENARIO: scenario, WEB: web },
       encoding: "utf8",
     });
@@ -138,6 +154,59 @@ for (const scenario of ["source", "release", "old-gh", "checksum", "attestation"
     });
   });
 }
+
+// Issue #649: the signature is for the release tag of the command.
+for (const kind of ["cli", "update"]) {
+  test(`installer: the signature of another release is refused (${kind})`, () => {
+    withInstaller("other-tag", (destination) => ["v0.1.0", destination, kind], (result, destination, folder) => {
+      assert.notEqual(result.status, 0);
+      assert.equal(existsSync(destination), false);
+      assert.equal(
+        readFileSync(join(folder, "identities"), "utf8"),
+        "https://github.com/NeoTech/agent-swarm/.github/workflows/release.yml@refs/tags/v0.1.0\n",
+      );
+    });
+  });
+}
+
+test("installer: the Windows script checks the same identity", () => {
+  const script = readFileSync(resolve("scripts/install.ps1"), "utf8");
+  const calls = script.match(/^.*& gh attestation verify.*$/gm);
+  assert.equal(calls.length, 1);
+  assert.ok(
+    calls[0].includes(
+      '--cert-identity "https://github.com/$repository/.github/workflows/release.yml@refs/tags/$Tag"',
+    ),
+  );
+});
+
+// Issue #649: a piped script that is not complete does nothing.
+test("installer: a script that is not complete does nothing", () => {
+  const script = readFileSync(installer, "utf8").trimEnd();
+  const args = (destination) => ["v0.1.0", destination];
+  withInstaller("release", args, (result, destination) => {
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(existsSync(destination), true);
+  }, "none", script);
+  // Each line end, and each character of the last two lines.
+  const cuts = [...script.matchAll(/\n/g)].map((match) => match.index);
+  for (let cut = cuts.at(-2); cut < script.length; cut += 1) cuts.push(cut);
+  for (const cut of cuts) {
+    withInstaller("release", args, (result, destination, folder) => {
+      const where = `cut at ${cut}: ${result.stdout}`;
+      assert.equal(existsSync(join(folder, "destination")), false, where);
+      assert.equal(existsSync(join(folder, "downloads")), false, where);
+      assert.equal(result.stdout, "", where);
+    }, "none", script.slice(0, cut));
+  }
+});
+
+test("installer: the Windows script has only its parameters, one function and the call", () => {
+  const script = readFileSync(resolve("scripts/install.ps1"), "utf8").replaceAll("\r\n", "\n");
+  const start = script.indexOf("\nfunction Install-Coor {\n");
+  assert.match(script.slice(0, start), /^#.*\nparam\(\n[^]*\n\)\n(#.*\n?)*$/);
+  assert.ok(script.endsWith("\n}\n}\n\nInstall-Coor\n"));
+});
 
 // Issue #454: the release page redirect is the first source; the rate-limited API is the second.
 test("installer: the redirect of the release page gives the latest tag and the API is not asked", () => {

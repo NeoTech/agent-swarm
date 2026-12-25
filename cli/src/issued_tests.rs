@@ -110,7 +110,13 @@ fn a_stored_token_is_kept_and_an_unknown_token_is_not_touched() {
     // No broker listens: a request would fail the settle below.
     let settings = settings("http://127.0.0.1:9");
     track(&settings.endpoint, &settings.channel, &token);
-    crate::credentials::store_channel(&settings.home, &settings.channel, &token).unwrap();
+    crate::credentials::store_channel(
+        &settings.home,
+        &settings.channel,
+        &settings.endpoint,
+        &token,
+    )
+    .unwrap();
     assert_eq!(settle(&token), None);
     assert_eq!(settle(&new_token()), None);
     std::fs::remove_dir_all(&settings.home).unwrap();
@@ -191,7 +197,13 @@ fn an_identity_dropped_at_a_refusal_after_the_sign_in_revokes_its_token() {
         role: "worker".into(),
         token: token.clone(),
     };
-    crate::credentials::store_channel(&settings.home, &settings.channel, &identity.token).unwrap();
+    crate::credentials::store_channel(
+        &settings.home,
+        &settings.channel,
+        &settings.endpoint,
+        &identity.token,
+    )
+    .unwrap();
     drop(identity);
     assert_eq!(settle(&token), None);
     std::fs::remove_dir_all(&settings.home).unwrap();

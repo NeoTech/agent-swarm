@@ -314,7 +314,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     };
     let settings = settings::load(&flags, env)?;
     features::require_on(&settings.endpoint, FEATURE)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
     let nonce = message::new_nonce().map_err(CoorError::Io)?;
     let order = json!({

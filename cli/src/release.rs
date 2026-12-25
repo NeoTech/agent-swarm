@@ -257,6 +257,31 @@ mod tests {
         assert_eq!(Asset::Worker.kind(), "worker");
     }
 
+    /// The Windows installer runs from its last line only (#649). A bad tag
+    /// stops the full script before each download.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_installer_without_its_last_line_does_nothing() {
+        let full = include_str!("../../scripts/install.ps1");
+        let cut = full.trim_end().strip_suffix("Install-Coor").unwrap();
+        let stage = TempDir::new().unwrap();
+        for (text, starts) in [(full, true), (cut, false)] {
+            let script = stage.path.join("install.ps1");
+            std::fs::write(&script, text).unwrap();
+            let output = Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy"])
+                .args(["Bypass", "-File"])
+                .arg(&script)
+                .arg("bad")
+                .output()
+                .unwrap();
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.success(), !starts, "{error}");
+            assert_eq!(error.contains("Invalid release tag"), starts, "{error}");
+            assert!(output.stdout.is_empty());
+        }
+    }
+
     #[test]
     fn downgrade_requires_force() {
         assert!(check_upgrade("0.2.0", "v0.1.0", false).is_err());

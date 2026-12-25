@@ -144,7 +144,7 @@ pub fn run(
     };
     let jq = crate::jq::compile_option(jq.as_deref())?;
     let settings = settings::load(&flags, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
     while deliver_with(
         &client,

@@ -138,7 +138,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
             args.name
         ))
     })?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     // A different monitor on this folder: refuse now, not after a session.
     drop(Cursor::open(&settings.home, &settings.channel)?);
     let clone = PathBuf::from(agent_env.get(keys::CLONE).unwrap_or(""));
