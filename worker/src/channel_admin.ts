@@ -3,10 +3,9 @@ import type { Aliases } from "./aliases.js";
 import type { AuditLog } from "./audit.js";
 import { type DeskResult, Gate, actionOf } from "./gate.js";
 import type { LogStorage } from "./log.js";
-import { Profiles } from "./profiles.js";
+import { Profiles, profileLimit } from "./profiles.js";
 import { type Caller, parseIssueBody } from "./token_rules.js";
 import { record } from "./github_login.js";
-import { errorResponse } from "./protocol.js";
 import { ConsoleAllowList } from "./console_allow.js";
 import { AccessRequests, type EndedAccess } from "./access_requests.js";
 import { endSignIn, endedText, ensureLoginPolicy, finishOldKillSwitch } from "./kill_switch.js";
@@ -76,9 +75,9 @@ export class ChannelAdmin {
     return this.storage.transactionSync(() => {
       if (path === "/tokens/issue") {
         const input = parseIssueBody(JSON.stringify(record(value)["input"]));
-        if (input.ok && input.value.owner !== undefined && !this.profiles.available(input.value.agent))
+        if (input.ok && input.value.owner !== undefined && !this.profiles.available(input.value.agent, now))
           return {
-            response: errorResponse(409, "profile_limit", "the channel has too many profiles"),
+            response: profileLimit(),
             closeTokens: [],
             closeAll: false,
           };
@@ -101,7 +100,7 @@ export class ChannelAdmin {
       }
       if (path === "/tokens/issue" && result.response.status === 201) {
         const input = (value as { input: { agent: string; owner?: string } }).input;
-        if (input.owner !== undefined && this.profiles.assign(input.agent, input.owner)) {
+        if (input.owner !== undefined && this.profiles.assign(input.agent, input.owner, now)) {
           const profileLine = this.audit.record(caller.actor, "profile_set", input.agent, "owner", now);
           result.auditLine = result.auditLine === undefined ? profileLine : `${result.auditLine}\n${profileLine}`;
         }

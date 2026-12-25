@@ -2,6 +2,7 @@
 import { parseChannel } from "./channel.js";
 import type { Metrics } from "./metrics.js";
 import { errorResponse } from "./protocol.js";
+import { record } from "./github_login.js";
 import { TOKEN_RE } from "./token_rules.js";
 import { OBJECT_ORIGIN } from "./forward.js";
 import type { Env } from "./index.js";
@@ -26,11 +27,56 @@ const ROUTES = new Set([
   "github",
 ]);
 const METRICS_OBJECT = "\u0000coor-http-metrics";
-export function httpMetricsStub(env: Env): DurableObjectStub {
+const OBSERVE = `${OBJECT_ORIGIN}/metrics/observe`;
+/** The query of an observation for a channel. A channel with no storage does not store it (channel_entry.ts). */
+export const CHANNEL_METRIC = "?channel";
+/** The answers with no channel go to the metrics object together, one time in this period. */
+const FLUSH_MS = 1000;
+
+interface Observation {
+  route: string;
+  status: number;
+  send: boolean;
+}
+/** The answers of this isolate that are not stored yet. The keys are fixed labels, so the table stays small. */
+let waiting = new Map<string, Observation & { count: number }>();
+/** The time of the last flush that was planned. */
+let planned = 0;
+
+function httpMetricsStub(env: Env): DurableObjectStub {
   return env.CHANNEL.get(env.CHANNEL.idFromName(METRICS_OBJECT));
 }
 
-export function httpObservation(request: Request, status: number): { route: string; status: number; send: boolean } {
+async function observe(stub: DurableObjectStub, url: string, body: object): Promise<void> {
+  const result = await stub.fetch(url, { method: "POST", body: JSON.stringify(body) });
+  if (!result.ok) throw new Error("HTTP metrics write failed");
+}
+
+async function flush(env: Env): Promise<void> {
+  const batch = [...waiting.values()];
+  waiting = new Map();
+  planned = 0;
+  await Promise.all(batch.map((item) => observe(httpMetricsStub(env), OBSERVE, item)));
+}
+
+async function flushLater(env: Env): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, FLUSH_MS));
+  try {
+    await flush(env);
+  } catch {
+    console.error("coor: HTTP metrics write failed");
+  }
+}
+
+/** The totals of the metrics object, with each answer that this isolate counted. */
+export async function httpTotals(env: Env): Promise<unknown> {
+  await flush(env);
+  const answer = await httpMetricsStub(env).fetch(`${OBJECT_ORIGIN}/metrics/http`);
+  if (!answer.ok) throw new Error("HTTP metrics read failed");
+  return answer.json();
+}
+
+export function httpObservation(request: Request, status: number): Observation {
   const url = new URL(request.url);
   const parts = url.pathname.split("/");
   const channelRoute = parts[1] === "v1" && parts[2] === "channels";
@@ -45,7 +91,12 @@ export function httpObservation(request: Request, status: number): { route: stri
   return { route, status, send: channelRoute && resource === "messages" && request.method === "POST" };
 }
 
-export async function recordHttp(request: Request, status: number, env: Env): Promise<void> {
+/**
+ * Count one answer. An answer with no channel (each request without a sign-in)
+ * is counted in memory and stored with the others of the same second. With no
+ * `ctx` nothing can run after the answer, so it is stored at once.
+ */
+export async function recordHttp(request: Request, status: number, env: Env, ctx?: ExecutionContext): Promise<void> {
   const normalized = metricsAlias(request) ?? request;
   const parts = new URL(normalized.url).pathname.split("/");
   const parsed = parseChannel(parts[3] ?? "", parts[4] ?? "");
@@ -58,12 +109,17 @@ export async function recordHttp(request: Request, status: number, env: Env): Pr
     (tokenForm || devForm) && status !== 401 && parts[1] === "v1" && parts[2] === "channels" && parsed.ok
       ? parsed.key
       : null;
-  const stub = channel === null ? httpMetricsStub(env) : env.CHANNEL.get(env.CHANNEL.idFromName(channel));
-  const result = await stub.fetch(`${OBJECT_ORIGIN}/metrics/observe`, {
-    method: "POST",
-    body: JSON.stringify(httpObservation(normalized, status)),
-  });
-  if (!result.ok) throw new Error("HTTP metrics write failed");
+  const seen = httpObservation(normalized, status);
+  if (channel !== null)
+    return observe(env.CHANNEL.get(env.CHANNEL.idFromName(channel)), `${OBSERVE}${CHANNEL_METRIC}`, seen);
+  const key = `${seen.route} ${seen.status} ${seen.send}`;
+  waiting.set(key, { ...seen, count: (waiting.get(key)?.count ?? 0) + 1 });
+  if (ctx === undefined) return flush(env);
+  const now = Date.now();
+  // A planned flush that did not run (its request was cancelled) is planned again.
+  if (planned !== 0 && now >= planned && now - planned < 5 * FLUSH_MS) return;
+  planned = now;
+  ctx.waitUntil(flushLater(env));
 }
 
 /** The short route selects a channel explicitly; tokens remain in the Authorization header. */
@@ -90,6 +146,8 @@ export async function serveHttpMetrics(request: Request, metrics: Metrics): Prom
   if (path === "/metrics/http" && request.method === "GET") return Response.json(metrics.snapshot(Date.now()));
   if (path !== "/metrics/observe" || request.method !== "POST") return null;
   const input: unknown = await request.json();
+  // An older Worker sends no count.
+  const count = record(input)["count"] ?? 1;
   if (
     typeof input !== "object" ||
     input === null ||
@@ -102,11 +160,13 @@ export async function serveHttpMetrics(request: Request, metrics: Metrics): Prom
     !Number.isInteger(input.status) ||
     input.status < 100 ||
     input.status > 599 ||
-    typeof input.send !== "boolean"
+    typeof input.send !== "boolean" ||
+    !Number.isSafeInteger(count) ||
+    Number(count) < 1
   )
     return errorResponse(400, "bad_request", "invalid HTTP metric");
   const now = Date.now();
-  // One observation has one transaction, including its refusal counter.
-  metrics.http(input.route, input.status, input.send, now);
+  // One request has one transaction, including its refusal counter.
+  metrics.http(input.route, input.status, input.send, now, Number(count));
   return new Response(null, { status: 204 });
 }

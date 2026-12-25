@@ -11,7 +11,7 @@ const env = {
   COOR_GITHUB_TOKEN: token,
   CHANNEL: {
     idFromName: (name) => name,
-    get: () => ({ fetch: async () => Response.json({ channels: ["route-owner/route-repo"] }) }),
+    get: () => ({ fetch: async () => Response.json({ agent_channels: ["route-owner/route-repo"] }) }),
   },
 };
 const auth = { Authorization: "Basic " + Buffer.from("operator:" + password).toString("base64") };

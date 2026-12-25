@@ -48,8 +48,10 @@ export async function webCredential(request: Request, env: WebConsoleEnv): Promi
   ] as const) {
     for (const line of secret?.split(/\r?\n/) ?? []) {
       const parts = line.split(":");
-      const validHash = parts.length === 2 && /^[0-9a-f]{64}$/.test(parts[1] ?? "");
-      const match = sameHash(hash, validHash ? (parts[1] ?? "") : "0".repeat(64));
+      // The digits of a hash tool can be upper case (#652).
+      const stored = (parts[1] ?? "").toLowerCase();
+      const validHash = parts.length === 2 && /^[0-9a-f]{64}$/.test(stored);
+      const match = sameHash(hash, validHash ? stored : "0".repeat(64));
       if (WEB_USER.test(user) && parts[0] === user && validHash) {
         if (!writable) viewUser = true;
         if (password.length > 0 && match) {

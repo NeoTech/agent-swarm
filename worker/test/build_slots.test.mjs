@@ -299,7 +299,7 @@ test("a build_limit above 999 never gives a slot that the key parser cannot read
   assert.equal(after.body.hosts[0].used, 999);
 });
 
-test("a slot taken by hand with POST /leases counts as used", async () => {
+test("a slot is not taken with POST /leases (#657)", async () => {
   const base = channel();
   await report(base, "h1-agent", snapshot("box-1"));
   const hand = await mf.dispatchFetch(`${base}/leases`, {
@@ -307,12 +307,13 @@ test("a slot taken by hand with POST /leases counts as used", async () => {
     headers: { ...auth("hand"), "Content-Type": "application/json" },
     body: JSON.stringify({ key: "file:build/box-1/1", kind: "file", modules: [] }),
   });
-  assert.equal(hand.status, 201);
+  assert.equal(hand.status, 400);
   const w1 = await takeSlot(base, "w1");
-  assert.deepEqual([w1.status, w1.body.key], [201, "file:build/box-1/2"]);
-  const w2 = await takeSlot(base, "w2");
+  assert.deepEqual([w1.status, w1.body.key], [201, "file:build/box-1/1"]);
+  assert.equal((await takeSlot(base, "w2")).status, 201);
+  const w3 = await takeSlot(base, "w3");
   assert.deepEqual(
-    [w2.status, w2.body.error.code, w2.body.hosts],
+    [w3.status, w3.body.error.code, w3.body.hosts],
     [409, "build_full", [{ host: "box-1", limit: 2, used: 2 }]],
   );
 });

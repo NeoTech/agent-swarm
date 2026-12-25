@@ -332,5 +332,6 @@ pub fn show(check: &Check) {
         Outcome::Wait { .. } => "WAIT",
         Outcome::Ready(_) => "ok",
     };
-    eprintln!("preflight: {:<8} {state} ({})", check.name, check.detail);
+    let detail = crate::shown::shown(&check.detail);
+    eprintln!("preflight: {:<8} {state} ({detail})", check.name);
 }

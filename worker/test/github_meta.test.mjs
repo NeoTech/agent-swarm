@@ -89,7 +89,7 @@ test("the token goes only to api.github.com in a header and never to the browser
   const { state, cache } = harness(() => ok(issue()));
   const answer = await ask(cache);
   assert.equal(state.calls[0].init.headers.Authorization, "Bearer " + env.COOR_GITHUB_TOKEN);
-  assert.equal(state.calls[0].init.redirect, "error");
+  assert.equal(state.calls[0].init.redirect, "manual");
   const text = JSON.stringify([...answer.headers]) + (await answer.text()) + JSON.stringify(state.logs ?? []);
   assert.equal(text.includes(env.COOR_GITHUB_TOKEN), false);
   const none = harness(() => ok(issue()));

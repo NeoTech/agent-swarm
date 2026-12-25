@@ -1,5 +1,6 @@
 // The host snapshot routes of the channel object for NeoTech/agent-swarm#364 (docs/protocol.md, section 29): report, read and the /metrics host gauges; Cloudflare Durable Objects docs.
 
+import type { ModelTally } from "./agent_model.js";
 import type { ConsoleDesk } from "./console_desk.js";
 import { parseSnapshot } from "./host_snapshot.js";
 import type { Metrics } from "./metrics.js";
@@ -34,6 +35,21 @@ export function serveHost(
     desk.hosts.purge(now);
     return Response.json(desk.hosts.read(url.searchParams.get("agent"), now), { headers: NO_STORE });
   }
+  return null;
+}
+
+/** The model routes of #355: the records with the tally, and one new event. Null for each other route. */
+export function serveModel(
+  path: string,
+  method: string,
+  command: unknown,
+  caller: Caller,
+  desk: ConsoleDesk,
+  tally: ModelTally,
+): Response | null {
+  if (path === "/model" && method === "GET")
+    return Response.json({ agents: desk.preflight.models(), tally: tally.rows() }, { headers: NO_STORE });
+  if (path === "/model/record" && method === "POST") return tally.record(desk.preflight.model(caller.agent), command);
   return null;
 }
 

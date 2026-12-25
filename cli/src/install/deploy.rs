@@ -94,7 +94,10 @@ fn write_config(
             ),
         );
     }
-    match std::fs::write(&path, format!("worker_url = \"{url}\"\n")) {
+    // As `coor join` writes it: a whole private file under a free name (#652).
+    // A JSON string of an URL is also a TOML basic string.
+    let text = format!("worker_url = {}\n", serde_json::json!(url));
+    match super::secret_file::write_new_private(&path, &text) {
         Ok(()) => say(
             out,
             &format!(
@@ -102,10 +105,7 @@ fn write_config(
                 path.display()
             ),
         ),
-        Err(err) => say(
-            diag,
-            &format!("note: cannot write {}: {}", path.display(), err.kind()),
-        ),
+        Err(err) => say(diag, &format!("note: {err}")),
     }
 }
 

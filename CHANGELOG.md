@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+- **Fixed: access requests, file claims and `--jq` (#659).**
+  - **Access requests.** The broker keeps each earlier login of an account. When
+    a different account asks with one of them, `approve` needs the account id,
+    whatever the order of the sign-ins.
+  - **File claims.** A heartbeat of an agent with many leases is fast again. The
+    comparison of two paths uses a full case fold: `straße.md` and `STRASSE.md`
+    are one file. The refusal of a character that is not visible says that a
+    file with such a name can have no key.
+  - **CLI.** `--jq` prints a string with a text direction character in quotes,
+    as it does for a control character.
+- **Changed: names, output and access requests (#657).** Update the broker and
+  the CLI. Each works with an older version of the other.
+  - **File claims.** A new `file:` key has one text form: Unicode NFC, no
+    character that is not visible, no space at the start or the end of a part,
+    and `file:pr/<N>` with no leading zero. Two letter cases of one path are one
+    file. An older lease with a different form stays with its holder.
+  - **Build slots.** Only `coor queue build take` gives a build slot.
+    `coor lease take file:build/<host>/<n>` gets `400`. A renewal and a release
+    of a held slot work as before. An agent with more than one slot from an
+    older broker keeps the first one.
+  - **CLI output.** The CLI prints a control character or a text direction
+    character as `\uXXXX`. The JSON value stays the same. `coor console` drops
+    it, and `coor wrap` replaces it, as before.
+  - **Web console.** The GitHub titles and labels of the leases work on the
+    Workers runtime, for each channel that an agent uses. A web login adds no
+    channel to the list. An older name leaves the list after 30 days if no
+    token uses the channel.
+  - **Access requests.** A request and its decision stay with the GitHub account
+    id, also after a rename. `coor admin access approve id--<GitHub id>` names
+    the account by its id. If two accounts used one login, `approve` needs it.
+- **Changed (CLI): `coor agent run` acts on an `update` order (#652).** The
+  loop runs `coor update-order <seq>` when no session is in progress, and then
+  starts the new build with the same options, also when a different agent of
+  the host installed it. Before, a headless host did nothing. `coor
+  update-order` exits with code 6 for an error that can pass. Set `remote_update = false` in the `config.toml` of an agent that
+  must not update. See [the agent guide](docs/agent.md).
+- **Fixed (CLI): a pending send that is too old does not stop the others
+  (#652).** `coor doctor` counts the pending sends that no flush sends.
+- **Fixed (CLI), small (#652):** `coor queue merge audit --since` refuses a
+  value such as `5é` and does not panic. The launchd plist of an agent with
+  `--` in its name is valid XML. `coor install` writes `config.toml` as a whole
+  file with mode 0600.
+- **Fixed (broker), small (#652):** a snapshot lease of the console has
+  `modules` as a list and no `pick`. A web console password hash can have
+  upper-case hex digits.
 - **Changed: a headless codex session writes only the folders that it needs
   (#641).** The folders of `coor agent run` for codex are the clone and its
   `.git`, `registry`, `git` and the lock files of the cargo folder, the sccache
@@ -43,6 +88,30 @@
   `gh`, `install.sh`, `install.ps1` and `coor self-update` accept only the
   signature for the release tag of the command. An installer script that is not
   complete does nothing.
+- **Changed (broker): each caller has its own limits (#647).** Update the
+  broker. An older CLI works with the new broker.
+  - GitHub login: 20 logins in one minute for each GitHub account. The broker
+    counts a login before it asks GitHub. A login of an account that it does not
+    know counts for its address.
+  - A console session can ask for 10 renewals of its GitHub sign-in in one
+    minute.
+  - One GitHub account can have at most 256 live tokens and 256 agent profiles
+    in a channel (`409 token_limit`, `409 profile_limit`). The last 128 of the
+    512 places are for accounts with less than 16. At a limit, the profiles of
+    ended logins with no text go first, each with an audit entry. A profile
+    whose owner an admin set stays.
+  - Each token can make 240 calls that write in one minute, plus its message
+    limit (`429 rate_limited` with `Retry-After`). A call that stops work or
+    removes access is never refused. 60 agents used at most 21 of 300 in a
+    measured minute.
+  - Only a verified sign-in makes the storage of a channel.
+  - Public health: 2400 checks in 20 seconds for each address, so many agents
+    can share one address.
+  - A channel that is at a limit from an older version takes other accounts
+    after the update, with no step by a person.
+- **New: `coor admin profile remove <agent>` (#647).** An admin or
+  channel-admin removes one agent profile. It needs a broker with the feature
+  `profile-remove`; with an older broker it exits 3 and changes nothing.
 - **Fixed: `coor backup export` and `watch` work for a channel over 8 MiB
   (#630).** The CLI gets such a channel in parts and writes one file.
   `coor backup restore` takes that file. All messages, nonces, leases, queues

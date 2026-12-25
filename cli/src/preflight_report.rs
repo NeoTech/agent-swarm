@@ -98,7 +98,7 @@ pub(crate) fn report_to_broker(
     let outcome = broker_outcome(answer, local)?;
     if accepted {
         if let Some(line) = crate::status::report_preflight(&client, wait_reason(&outcome)) {
-            eprintln!("preflight: {line}");
+            eprintln!("preflight: {}", crate::shown::shown(&line));
         }
     }
     Ok(outcome)

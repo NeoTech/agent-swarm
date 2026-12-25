@@ -1,6 +1,5 @@
 //! `coor agent run` of NeoTech/agent-swarm#330: the loop of one headless agent, with its one monitor in the same process; the pause rules (STOP and PAUSE files (#537), HOLD, FREEZE, DAILY_MAX, fast failures) follow the fleet loop notes of #328 and #330.
 
-use std::fs::File;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -27,8 +26,6 @@ use super::signals;
 
 /// The file of the holds in force, in the agent folder.
 pub const HOLDS_FILE: &str = "holds.json";
-/// The lock that keeps one loop for each agent.
-const LOCK_FILE: &str = "loop.lock";
 
 /// The variables that the loop and its sessions never take from the shell:
 /// the settings come from the agent folder.
@@ -66,6 +63,8 @@ pub struct Loop<'a> {
     pub gh_login: Option<String>, // #623: the last login that `gh` gave, for a stop with no network
     /// The session status and the time of its last send (#357); `None` outside a session.
     pub session_beat: Option<super::beat::Beat>,
+    /// The UPDATE order that waits for an idle loop (#652).
+    pub update: super::update::Update,
 }
 
 /// Each variable of the shell, without the coor settings and the markers of
@@ -84,28 +83,6 @@ fn path_text(path: &std::path::Path) -> Result<String, CoorError> {
         .ok_or_else(|| CoorError::Config(format!("{} is not a UTF-8 path", path.display())))
 }
 
-/// One loop for each agent: an advisory lock in the agent folder.
-fn take_lock(layout: &Layout) -> Result<File, CoorError> {
-    let path = layout.root.join(LOCK_FILE);
-    let file = File::options()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(|err| CoorError::Io(format!("cannot open {}: {err}", path.display())))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(std::fs::TryLockError::WouldBlock) => Err(CoorError::Config(format!(
-            "a different coor agent run holds {}: one loop for each agent",
-            path.display()
-        ))),
-        Err(std::fs::TryLockError::Error(err)) => Err(CoorError::Io(format!(
-            "cannot lock {}: {err}",
-            path.display()
-        ))),
-    }
-}
-
 /// Run `coor agent run`. The answer is the exit code.
 pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let agents = layout::agents_dir(args.agents_dir.as_deref(), env)?;
@@ -118,7 +95,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         ))
     })?;
     let tool = Tool::from_flag(agent_env.get(keys::TOOL).unwrap_or(""))?;
-    let _lock = take_lock(&layout)?;
+    let _lock = super::loop_lock::take(&layout)?;
     let clean = |key: &str| {
         if COOR_VARS.contains(&key) {
             None
@@ -153,8 +130,10 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         tool_session::login_folder(&clone, agent_env.get(keys::TOOL_CONFIG_DIR).unwrap_or(""));
     tool_session::check_tool(tool, &config_dir, env("PATH").as_deref())
         .map_err(CoorError::Config)?;
+    let update = super::update::Update::default();
     // A missing or bad TOOL_ENV_FILE or FOCUS_FILE is refused at the start too (#468).
-    extras::ready(&agent_env, &layout, tool, env).map_err(CoorError::Config)?;
+    extras::ready(&agent_env, &layout, tool, env, update.exe.as_deref())
+        .map_err(CoorError::Config)?;
     let holds = Holds::read(&layout.root.join(HOLDS_FILE))?;
     signals::install();
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
@@ -180,6 +159,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         fast_failures: 0,
         released_unshown: 0,
         gh_login: None,
+        update,
     };
     agent.log.line(&format!(
         "start: agent {} ({}) tool {} pid {}",
@@ -197,6 +177,9 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         Ok(_) => "end".to_string(),
         Err(err) => super::soak::error_end(err),
     });
+    if result.is_ok() && agent.update.restart && !signals::requested() {
+        return Err(agent.update.start_new_build());
+    }
     result
 }
 
@@ -218,15 +201,6 @@ impl Loop<'_> {
                     .and_then(|(_, v)| v.parse().ok())
             })
             .unwrap_or(60)
-    }
-
-    /// Wait, and handle the monitor events. A SIGTERM ends the wait.
-    pub fn wait(&mut self, time: Duration) {
-        let end = std::time::Instant::now() + time;
-        while std::time::Instant::now() < end && !signals::requested() {
-            self.pump();
-            std::thread::sleep(Duration::from_millis(100));
-        }
     }
 
     /// Send a status to the broker. A failure is one log line, once.
@@ -349,12 +323,25 @@ impl Loop<'_> {
                 self.log.line(&format!("done: {started} sessions"));
                 return Ok(0);
             }
+            // No session is in progress here. A pause does not stop an update.
+            if self.update_step() {
+                return Ok(0);
+            }
+            // The update can take minutes: a stop that came in that time
+            // starts no session.
+            if signals::requested() {
+                return Ok(0);
+            }
             if self.paused() || !self.reload() {
-                self.wait(Duration::from_secs(1));
+                if self.idle(Duration::from_secs(1)) {
+                    return Ok(0);
+                }
                 continue;
             }
             if self.daily_cap() {
-                self.wait(Duration::from_secs(30));
+                if self.idle(Duration::from_secs(30)) {
+                    return Ok(0);
+                }
                 continue;
             }
             let ready = self
@@ -363,7 +350,9 @@ impl Loop<'_> {
             let (level, extras) = match ready {
                 Ok(ready) => ready,
                 Err(retry) => {
-                    self.wait(Duration::from_secs(retry));
+                    if self.idle(Duration::from_secs(retry)) {
+                        return Ok(0);
+                    }
                     continue;
                 }
             };
@@ -392,8 +381,8 @@ impl Loop<'_> {
                     Duration::from_secs(sleep)
                 }
             };
-            if !rounds.is_some_and(|n| started >= n) {
-                self.wait(sleep);
+            if !rounds.is_some_and(|n| started >= n) && self.idle(sleep) {
+                return Ok(0);
             }
         }
     }

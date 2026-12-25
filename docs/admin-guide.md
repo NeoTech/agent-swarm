@@ -165,8 +165,13 @@ coor admin access revoke ExampleUser --channel example/project
   `--agents` is the most agent names of the account (1 to 16, default 1).
   `--expires` is the life of the approval (`1d` to `365d`, default `90d`).
   A token of the account ends at the latest with the approval.
-- `deny` refuses a pending request. The account cannot ask again. An admin
-  can approve it later.
+- `deny` refuses a pending request. The account cannot ask again, also after a
+  rename. An admin can approve it later.
+- A request belongs to the GitHub account id, the second column of `list`. To
+  name an account by its id, use `id--<id>` in place of the login, for example
+  `coor admin access approve id--12345 --role reader`. If two accounts used one
+  login, the first one is in the list with this name, and `approve` of a pending
+  request needs the id.
 - `revoke` ends an approval and revokes each live token of the account in
   the same transaction. New sign-ins get HTTP 403 `access_revoked`.
 - An approval never gives a console session: that still needs write
@@ -651,10 +656,13 @@ The full and read-only logins see the same channel list. The HTTPS route
 `Cache-Control: no-store`. Only web-console credentials can read this list.
 Agent and CLI console tokens cannot read it.
 
-The broker records channel names after successful authenticated requests.
-After an upgrade, an idle channel enters the list on its next successful
-request. Use Other to open an older channel before its next agent request.
-The list keeps names after messages expire or tokens are revoked.
+The broker records a channel name after a successful request with a coor token
+or the admin secret. A web login reads and sends, but it adds no name. After an
+upgrade, an idle channel enters the list on its next successful request. Use
+Other to open an older channel before its next agent request.
+The list keeps names after messages expire or tokens are revoked. A name that a
+broker before #657 recorded leaves the list after 30 days if no token uses the
+channel in that time.
 No Cloudflare account API access is necessary. A failed list request or
 blocked browser storage leaves manual channel selection available.
 

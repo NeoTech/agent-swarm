@@ -2,7 +2,23 @@
 
 import type { ConsoleDesk } from "./console_desk.js";
 import { liveClients, livePins, liveState, liveStreams } from "./live_state.js";
+import type { LogStorage } from "./log.js";
 import { Profiles } from "./profiles.js";
+
+/**
+ * The live leases of the snapshot, oldest first. The columns are named, so a
+ * new column stays out until a change here adds it (#652). `pick` is the retry
+ * key of the holder and is never in an answer.
+ */
+function snapshotLeases(sql: LogStorage["sql"], now: number): Record<string, unknown>[] {
+  return sql
+    .exec(
+      "SELECT key, kind, holder, lease_id, modules, pr, taken_ms, expires_ms, hard_ms, lane, branch, start_ms FROM leases WHERE expires_ms > ? ORDER BY taken_ms LIMIT 1000",
+      now,
+    )
+    .toArray()
+    .map((row) => ({ ...row, modules: JSON.parse(String(row["modules"])) as unknown }));
+}
 
 /** The console snapshot. `fullDetails` adds profile fields; a metrics reader leaves them out. */
 export function consoleSnapshot(
@@ -126,6 +142,6 @@ export function consoleSnapshot(
     hosts: desk.hosts.groups(now),
     host_history: Object.fromEntries([...hosts.keys()].map((agent) => [agent, desk.hosts.history(agent)])),
     activity: sql.exec("SELECT * FROM console_activity ORDER BY seq DESC LIMIT 100").toArray(),
-    leases: sql.exec("SELECT * FROM leases WHERE expires_ms > ? ORDER BY taken_ms LIMIT 1000", now).toArray(),
+    leases: snapshotLeases(sql, now),
   };
 }

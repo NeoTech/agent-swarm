@@ -71,9 +71,10 @@ version 1.
   - Each Worker isolate keeps the public probe result for 20 seconds.
     Concurrent requests share one probe. The channel route checks the
     object on each request.
-  - Each Worker isolate accepts up to 30 public checks per client IP
-    in a 20-second window. Additional checks get HTTP 429 with
-    `Retry-After` in seconds.
+  - Each Worker isolate accepts up to 2400 public checks for each client
+    address in 20 seconds. The addresses of one IPv6 `/64` network count as
+    one address. Additional checks get HTTP 429 with `Retry-After` in
+    seconds. The number of other addresses has no effect.
   - The successful answer has no secret. A client must permit new fields.
     The Worker sets `Cache-Control: no-store` on readiness results.
 
@@ -321,9 +322,14 @@ one time. A run that gets a stored answer back prints the stored text.
 The state file is written to a temporary file
 (`<state file name>.tmp`) and renamed. A run holds the advisory lock
 `<state file name>.lock` from the state read to the state write. A second
-run of the same agent at the same time exits with an error and does not
-install. A failed
+run of the same agent at the same time does not install and exits with
+code 6. A failed
 write after an install is logged, and the exit code stays 0.
+
+Exit code 6 means: try the same order again later. The broker gave no usable
+answer (no connection, HTTP 429, or a 5xx status except 501), or a different
+run is active. Each other error code (1 or 2) is final: a new run does not
+repair it.
 
 ## 5. Sequence numbers, replay and the cursor
 
@@ -455,10 +461,23 @@ does not change GitHub claims.
   normal form: parts divided by `/`, no empty part, no `.` or `..` part, no
   `\` and no control character. Thus `.`, `..` and an empty part cannot give
   two keys for one file.
-- The broker compares keys and module paths as exact text. Two paths that
-  differ only in letter case (`README.md`, `readme.md`) or in Unicode form
-  (NFC, NFD) are two keys, also where a file system reads them as one file.
-  This is a known limit: write a path as `git ls-files` shows it.
+- A new `file:` key has one text form (`NeoTech/agent-swarm#657`): the Unicode
+  form NFC, no character that is not visible (a format character, a filler, a
+  variation selector), no space at the start or the end of a part, and
+  `file:pr/<N>` in small letters with no leading zero. A take with a different
+  form gets `400`, `bad_request`, and the text says what to change. A file
+  with a joiner or a variation selector in its name can have no key.
+- Two keys that differ only in letter case (`README.md`, `readme.md`) are one
+  file. The comparison is a full case fold (#659): `straße.md` and
+  `STRASSE.md` are one file too. While one agent holds the first, a take of the second by a different
+  agent gets `409`, `lease_held`, with the lease of the holder. The broker
+  compares module paths for the overlap warning in the same way.
+- A broker of an older version can have stored a key with a different form. Its
+  holder can renew and release it as it is stored. If two agents hold two forms
+  of one file, the heartbeat renews only the lease that was taken first. The
+  other one ends at its expiry.
+- `file:build/<host>/<n>` is a build slot (section 30). Only `POST .../build`
+  gives a new one. A take of a slot that the caller does not hold gets `400`.
 - `coordinator:main` is the one coordinator key of a channel. Each other
   `coordinator:` key is refused (`400`, `bad_request`).
 - The holder of `coordinator:main` (with a token that can hold a lease) has
@@ -802,8 +821,10 @@ NeoTech/Camcraft. It is visible on all machines.
 | live leases of one channel | 1000 |
 | log retention | 14 days |
 | send rate | 60 stored messages in one minute for each token (section 13); HTTP 429 above it |
+| calls that write | 240 in one minute for each token, plus its send rate (section 13); HTTP 429 above it |
 | open streams | 4 for each token (section 13); HTTP 429 above it |
-| live tokens | 8 for each agent, 512 for each channel; HTTP 409 above it |
+| live tokens | 8 for each agent, 256 for each GitHub account, 512 for each channel; HTTP 409 above it |
+| agent profiles | 256 for each GitHub account, 512 for each channel; HTTP 409 above it |
 
 ## 11. Errors
 
@@ -821,14 +842,15 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 404 | `not_found` | unknown route, or no live lease has the key |
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
-| 409 | `token_limit` | the agent or the channel has too many live tokens; a suspended console session counts |
+| 409 | `token_limit` | the agent, the GitHub account or the channel has too many live tokens; a suspended console session counts |
+| 409 | `profile_limit` | the GitHub account or the channel has too many agent profiles |
 | 409 | `lease_changed` | release with a `lease_id` that is not that of the live lease of the key |
 | 409 | `lease_differs` | the caller holds the key with a different kind, module list or review lock `pr` |
 | 409 | `no_candidate` | the dispatcher: each candidate has a lease or is in a full lane |
 | 409 | `lease_limit` | the agent holds as many leases as its token permits |
 | 413 | `too_large` | a limit of section 10 |
 | 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
-| 429 | `rate_limited` | too many public health checks, messages, or open streams |
+| 429 | `rate_limited` | too many public health checks, GitHub logins, messages, calls that write, or open streams |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
 | 503 | `unavailable` | the health check could not read the Durable Object, or an exact release (section 7) came to a channel of an older version |
@@ -901,6 +923,7 @@ lists the optional features of the broker in `features`:
 | `next` | `POST .../next` | 14 |
 | `preflight` | `POST .../preflight` | 25 |
 | `presence` | `GET .../presence` | 16 |
+| `profile-remove` | `DELETE .../profiles?agent_id=<agent>` | 22 |
 | `profiles` | the agent profile routes | 22 |
 | `recovery` | the `backup` and `recovery` routes | Recovery and backup operations |
 | `remote-update` | the `update` order with the broker `authority` stamp | 4 |
@@ -950,9 +973,12 @@ role has the permissions of the roles before it.
 | `worker` | and take, release and heartbeat of leases (sections 7 and 8). `reader` can list the leases |
 | `coordinator` | and read the audit history or release a lease that a different agent holds, with a reason |
 | `admin` | and the token routes of the channel |
-| `channel-admin` | token routes only, in its channel |
-| `bridge` | the bridge route (section 24), the lease list and the identity route only |
-| `ci-reporter` | the post-merge result of a base (`main_result`, section 20) and the identity route only |
+| `channel-admin` | the token routes, the runner hosts, the sign-in and the notes of its channel; and to read its audit history, access requests, console allow-list and presence |
+| `bridge` | the bridge route (section 24) and the lease list |
+| `ci-reporter` | the post-merge result of a base (`main_result` and the train results, section 20) |
+
+Each token can also use the identity route and read the channel notes and the
+process version.
 
 A request that the role does not permit gets HTTP 403, `forbidden`. The
 full table of operations and roles, the channel scope and the audit lines
@@ -1022,6 +1048,7 @@ route. No answer holds a GitHub token, and the route revokes nothing.
 | `403 login_disabled` | The broker cannot renew: its GitHub app is not set or GitHub refuses it. The pair is kept. |
 | `403 forbidden` | The token is not a console session. |
 | `502 github_unavailable` | GitHub did not answer (network error, timeout, `429`, `5xx`, or a rate-limit code). The pair is kept. Any other answer without a new pair is a refusal (`409`). |
+| `429 rate_limited` | The session asked 10 times in one minute (#647). Wait for `Retry-After` seconds. |
 | `500 internal` | The broker threw an error or could not save the new pair. Try again. |
 | `401` | The session ended. The message says why. |
 
@@ -1136,6 +1163,35 @@ or starts `gh` (#251, `cli/src/repo_option_tests.rs`).
 The message rate counts stored messages in a window of one minute of broker
 time. A retry with a known `nonce` (section 6) stores nothing and is not
 counted.
+
+**Calls that write** (#647). Each token can make 240 calls that write in one
+minute, plus its `messages_per_minute`: 300 for a worker with the default
+limits. Each call counts, also one that the broker refuses later: a message,
+a take, a release, a heartbeat, a dispatcher call, a queue change, a status, a
+report, an admin change or a new stream. A read does not count. Above the
+limit, a call gets `429`, `rate_limited`, with `Retry-After`. A call that
+stops work or removes access counts, but it is never refused: a release (also
+by the bridge), a queue release or cancel, a train stop, a merge hold when no
+hold is on, a token revoke, `login/config` with `off`, the revoke or the denial
+of an access request, the removal of a login from the console allow-list, and
+the end of a runner, of a runner host or of the runner service.
+The heartbeat frames of a stream have their own window of 240 for each token;
+above it the frame gets an `error` frame. A web console login has 240 calls.
+The counts are in memory. The admin secret has no such limit.
+
+**The share of one GitHub account** (#647). The agents `gh-<id>` and
+`gh-<id>.<suffix>` belong to one account. One account can have at most 256
+live tokens and 256 agent profiles in a channel. The last 128 of the 512 places
+of each table are a reserve: only an account with less than 16 rows, and an
+agent of no account, can use them. Thus two full accounts stop at 384 places,
+and eight more accounts can have 16 each. Ten accounts can fill the table.
+Larger accounts that have more from an older version count only as 256 each and
+384 together, so other accounts can log in.
+
+**Channels with no sign-in** (#647). The broker makes the storage of a channel
+only for the admin secret, a web console login or the local test identity. A
+channel with no storage answers `401` to each token and `403`,
+`login_disabled`, to a login. It stores nothing.
 
 A full web console login has no token (#525). The broker limits each login
 to 60 stored messages in one minute for each channel. Each target counts: an
@@ -1495,9 +1551,21 @@ The broker keeps no GitHub token of an agent login. A console sign-in
 refresh token in the header `X-Coor-GitHub-Refresh: ghr_...` (#381). The
 broker seals it with the access token. A bad value gets `400`; each other
 login stores no refresh token. An older broker ignores the header.
-The channel permits 20 checks per minute
-and returns HTTP 429 with
-`Retry-After` when it reaches this limit.
+Each limit of the login is for one caller (#647). No limit is for the whole
+channel. One GitHub account can log in 20 times in one minute in a channel.
+Each Worker isolate also counts each login before it asks GitHub:
+
+- The broker knows the account from the live coor token of a refresh, or from
+  an earlier check of the same GitHub token. The login counts for the account,
+  with each result: 20 in one minute.
+- The broker does not know the account. The login counts for its address: 20
+  that GitHub refused (`401` or `403`) or that are in progress, in 10 minutes,
+  and 20 without an answer of GitHub (`502`) in one minute. A good login does
+  not stay in the count.
+- One address can send 240 logins in one minute.
+
+An isolate keeps the hash of a GitHub token in memory for this, not the token.
+Above a limit the answer is HTTP 429 with `Retry-After`.
 
 The agent is `gh-<account-id>`, with `.<suffix>` if the request has a suffix.
 A successful response is HTTP 201 with `Cache-Control: no-store`. It has
@@ -1574,10 +1642,13 @@ GitHub account id: `pending`, `approved`, `denied` or `revoked`.
 - A sign-in with a `pending` row gets HTTP 409 `access_pending`; `denied`
   gets HTTP 403 `access_denied`; `revoked` gets HTTP 403 `access_revoked`.
   At most 64 rows are pending (HTTP 409 `access_limit`).
-- A request or a rename to a login that a different account id holds
-  deletes that row, unless it is a live approval: a request then gets HTTP
-  409 `access_conflict`, and a renamed account keeps its old login in the
-  row. Thus one login has one row.
+- A row and its decision belong to the account id. When a different account
+  asks with the login of a row, or renames to it, the row stays with the login
+  `id--<account id>`, for example `id--12345`. It gets the new login at the
+  next sign-in of its account. GitHub gives no login with two hyphens in a
+  row. If the row is a live approval, a request gets HTTP 409
+  `access_conflict`, and a renamed account keeps its old login in the row. Thus
+  one login names one row.
 - With a live approval, the sign-in is a normal login: the role is the
   lower of the requested role and the approved role, and the token ends at
   the latest when the approval ends. A new agent name beyond the approved
@@ -1594,6 +1665,11 @@ GitHub account id: `pending`, `approved`, `denied` or `revoked`.
   broker admin secret or an `admin` token can decide. A login does not
   depend on case. An unknown login gets HTTP 404; a wrong state gets HTTP
   409 `access_state`.
+- In each `POST`, `login` can be `id--<account id>`: it names the row of this
+  account id. If more than one account had a login, an approval of a `pending`
+  row by that login gets HTTP 409 `access_conflict`: approve the account id.
+  The broker keeps each earlier login of an account with a row (#659). A
+  broker before #657 answers this name with HTTP 404.
 - `revoke` revokes each live login token of the account (each role except
   `console`, whatever the agent name) in the same transaction and closes its streams. The answer has
   `revoked_tokens`.
@@ -2388,7 +2464,8 @@ Profile metadata and its CLI commands are in the
 [console profile contract](console.md#profile-wire-contract). The full web
 console response includes the profile details. The viewer response omits
 them at the broker boundary. Profile groups do not change message delivery
-or permissions. Profile changes use `profile_set` audit records.
+or permissions. Profile changes use `profile_set` audit records, and a removal
+uses `profile_remove`.
 
 ## 23. Person messages and acknowledgements
 
@@ -3237,7 +3314,9 @@ both `host` and `any`, or a `wait` that is not a boolean: `400`. The holder
 is the agent of the token. The token lease limit of section 13 counts a slot.
 
 - The agent holds a slot already: the answer is `200` with that lease,
-  renewed. With `host` of a different host: `409 build_held`.
+  renewed. With `host` of a different host: `409 build_held`. An agent has one
+  slot. If it has more from a broker of an older version, the heartbeat renews
+  only the slot that was taken first, and the others end at their expiry.
 - Else the broker takes the lowest free slot number of the named host, or of
   the host with the most free slots (the label breaks a tie). The answer is
   `201` with the lease object of section 8, and one `lease` message.
@@ -3264,8 +3343,8 @@ slot, or when it calls `DELETE`. The line is stored in the channel storage.
 It is not a message and not a lease. It gives no approval.
 
 **Release.** `DELETE .../build` (role `lease`) frees the slot of the caller
-and removes its waiting entry: `200 {"released": "<key>" | null,
-"left_queue": true | false}`. A caller with nothing to free gets `200` with
+(each one, if it has more from an older broker) and removes its waiting entry:
+`200 {"released": "<key>" | null, "left_queue": true | false}`. A caller with nothing to free gets `200` with
 `released: null`. `DELETE .../build?scope=line` leaves the waiting line only and
 frees no slot: `released` is always `null`. The command uses it after each
 error of `take` (a refusal such as `409 build_held` says that the caller holds
@@ -3313,9 +3392,9 @@ reader never sees half a file: `{"state": "waiting", "position": N,
 token. A granted slot whose result file cannot be written is released and the
 command fails with an I/O error.
 
-A client that takes `file:build/<host>/<n>` with `POST .../leases` still
-works, but the limit does not apply to it: use `POST .../build`. That lease
-counts as used, so later takes see the slot as held.
+`POST .../leases` does not give a slot: a take of `file:build/<host>/<n>` gets
+`400`, `bad_request`. The holder of a slot can still renew it there, and
+`DELETE .../leases/<key>` still frees it.
 
 ## 31. Runner enrolment
 

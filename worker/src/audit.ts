@@ -23,6 +23,7 @@ const PRUNE_BATCH = 64;
 /** The operations that get an audit line. A role change is a `token_revoke` and a `token_issue`. */
 export const AUDIT_OPERATIONS = [
   "profile_set",
+  "profile_remove",
   "alias_set",
   "alias_remove",
   "console_login",
@@ -76,6 +77,7 @@ export type AuditWhat = (typeof AUDIT_OPERATIONS)[number];
 /** The operations whose entries have their own table and cap (NeoTech/agent-swarm#155). */
 const SECURITY_OPERATIONS: ReadonlySet<AuditWhat> = new Set([
   "profile_set",
+  "profile_remove",
   "console_login",
   "token_issue",
   "token_revoke",

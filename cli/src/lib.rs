@@ -182,6 +182,7 @@ pub mod send;
 pub mod session_folders;
 pub mod session_guard;
 pub mod settings;
+pub mod shown;
 pub mod skill;
 pub mod skill_guard;
 pub mod status;

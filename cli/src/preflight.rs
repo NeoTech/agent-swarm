@@ -353,7 +353,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     if no_session_yet {
         println!("{}", preflight_first_run::LINE);
     }
-    println!("{}", outcome.line());
+    println!("{}", crate::shown::shown(&outcome.line()));
     Ok(outcome.exit_code())
 }
 

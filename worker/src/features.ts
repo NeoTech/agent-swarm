@@ -24,6 +24,7 @@ export const BROKER_FEATURES: readonly string[] = Object.freeze([
   "next",
   "preflight",
   "presence",
+  "profile-remove",
   "profiles",
   "recovery",
   "remote-update",

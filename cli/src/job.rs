@@ -167,7 +167,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         .is_some_and(|word| crate::job_stall::is_verb(word))
     {
         let text = crate::job_stall::run(words, env)?;
-        write!(std::io::stdout(), "{text}")
+        write!(crate::shown::stdout(), "{text}")
             .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
         return Ok(0);
     }
@@ -180,8 +180,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         words,
         env,
         &io,
-        &mut std::io::stdout(),
-        &mut std::io::stderr(),
+        &mut crate::shown::stdout(),
+        &mut crate::shown::stderr(),
     )
 }
 

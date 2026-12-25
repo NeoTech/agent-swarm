@@ -49,7 +49,8 @@ pub struct AuditArgs {
 
 /// Read `<N>m`, `<N>h` or `<N>d` as seconds, from 1 minute to 14 days.
 pub fn parse_since(text: &str) -> Option<i64> {
-    let (number, unit) = text.split_at(text.len().checked_sub(1)?);
+    // `None` also when the last character has more than one byte (#652).
+    let (number, unit) = text.split_at_checked(text.len().checked_sub(1)?)?;
     if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }

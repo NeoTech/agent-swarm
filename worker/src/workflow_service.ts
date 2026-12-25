@@ -8,6 +8,8 @@ import { COORDINATOR_KEY } from "./lease_rules.js";
 import { isCoordinator } from "./coordinator_lease.js";
 import { BROKER_AGENT, errorResponse, refusalResponse, type Envelope } from "./protocol.js";
 import { withLinks } from "./lease_links.js";
+import { record } from "./github_login.js";
+import { type WriteBudget, endsWork } from "./write_budget.js";
 
 /** The answer of the lease list: the leases with their link chain (NeoTech/agent-swarm#188), and the queue snapshot. */
 export function leaseListBody(body: unknown, queue: unknown): unknown {
@@ -23,6 +25,7 @@ export async function serveQueue(
   storage: LogStorage,
   workflow: WorkflowDesk,
   gate: Gate,
+  writes: WriteBudget,
   broadcast: (m: Envelope, now: number) => void,
   schedule: () => Promise<void>,
 ): Promise<Response> {
@@ -50,6 +53,11 @@ export async function serveQueue(
   const now = Date.now(),
     admitted = gate.admit(header, action, now);
   if (!admitted.ok) return refusalResponse(admitted.refusal);
+  const path = `/workflow/${i.op}`;
+  // A hold on top of a hold stops nothing more, so it has the limit of the other calls.
+  const held = i.op === "hold" && record(workflow.snapshot())["manual"] !== null;
+  const over = writes.refuse(admitted.value, request.method, path, now, !held && endsWork(path, { input: i }));
+  if (over !== null) return over;
   const result = storage.transactionSync(() => {
     const legacy = legacyReviews(storage, now);
     const answer = workflow.run(

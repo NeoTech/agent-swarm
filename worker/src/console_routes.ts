@@ -2,7 +2,7 @@
 import { readJsonText } from "./body.js";
 import { authHeader, OBJECT_ORIGIN } from "./forward.js";
 import { errorResponse, refusalResponse } from "./protocol.js";
-import { httpMetricsStub } from "./http_metrics.js";
+import { httpTotals } from "./http_metrics.js";
 import type { Env } from "./index.js";
 import type { Credential } from "./token_rules.js";
 import { BUILD_COMMIT, BUILD_VERSION } from "./version.js";
@@ -77,14 +77,13 @@ export async function consoleRoute(
   });
   if (!answer.ok || resource !== "console") return answer;
   const snapshot: unknown = await answer.json();
-  const http = await httpMetricsStub(env).fetch(`${OBJECT_ORIGIN}/metrics/http`);
-  if (!http.ok) throw new Error("console HTTP metrics read failed");
+  const http = await httpTotals(env);
   const deployed = env.COOR_DEPLOYED_AT;
   return Response.json(
     {
       ...(snapshot as Record<string, unknown>),
       viewer: credential.kind === "web" ? `web-console-${credential.user}` : "",
-      http: await http.json(),
+      http,
       broker: {
         version: BUILD_VERSION,
         latest_release: latestRelease(env, ctx),

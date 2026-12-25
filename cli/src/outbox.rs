@@ -10,6 +10,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const RETRY_MS: u64 = 13 * 24 * 60 * 60 * 1000;
 const MAX_PENDING: usize = 256;
+/// The folder of the pending sends in the settings folder.
+const OUTBOX_DIR: &str = "outbox";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,6 +38,27 @@ pub(crate) fn now_ms() -> Result<u64, CoorError> {
         .map_err(|_| CoorError::Io("the local clock is before the Unix epoch".into()))
 }
 
+/// The queue name of a broker, a channel and a credential: the start of each file name.
+fn prefix(settings: &Settings, token: &Token) -> Result<String, CoorError> {
+    // Length-prefixed values prevent ambiguous combinations. Only the digest is stored.
+    let values = [
+        settings.endpoint.health_url()?,
+        settings.channel.key(),
+        token.authorization(),
+    ];
+    let mut context = ring::digest::Context::new(&ring::digest::SHA256);
+    for value in values {
+        context.update(&(value.len() as u64).to_be_bytes());
+        context.update(value.as_bytes());
+    }
+    let digest = context.finish();
+    Ok(digest.as_ref().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+#[path = "outbox_count.rs"]
+mod count;
+pub(crate) use count::doctor_note;
+
 pub(crate) struct Outbox {
     dir: PathBuf,
     prefix: String,
@@ -44,24 +67,8 @@ pub(crate) struct Outbox {
 
 impl Outbox {
     pub fn open(settings: &Settings, token: &Token) -> Result<Self, CoorError> {
-        // Length-prefixed values prevent ambiguous combinations. Only the digest is stored.
-        let values = [
-            settings.endpoint.health_url()?,
-            settings.channel.key(),
-            token.authorization(),
-        ];
-        let mut context = ring::digest::Context::new(&ring::digest::SHA256);
-        for value in values {
-            context.update(&(value.len() as u64).to_be_bytes());
-            context.update(value.as_bytes());
-        }
-        let prefix: String = context
-            .finish()
-            .as_ref()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let dir = settings.home.join("outbox");
+        let prefix = prefix(settings, token)?;
+        let dir = settings.home.join(OUTBOX_DIR);
         crate::cursor::create_private_dir(&dir)?;
         let path = dir.join(format!("{prefix}.lock"));
         if !path.exists() {
@@ -212,8 +219,19 @@ pub(crate) fn flush_limit(
     crate::http::compatible_health(&settings.endpoint)?;
     let client = crate::http::Client::new(&settings.endpoint, &settings.channel, token);
     let mut refused = None;
-    for entry in entries.iter().take(limit) {
-        Outbox::check_age(entry, now_ms()?)?;
+    let mut held = None;
+    let mut left = limit;
+    for entry in &entries {
+        // An entry outside the retry window keeps its file for a person. It
+        // does not stop the other entries and takes no place of the limit (#652).
+        if let Err(err) = Outbox::check_age(entry, now_ms()?) {
+            held.get_or_insert(err);
+            continue;
+        }
+        if left == 0 {
+            break;
+        }
+        left -= 1;
         let stored = match client.post_message(&entry.to, &entry.body, &entry.nonce, entry.notify) {
             Ok(stored) => stored,
             Err(err) if !err.is_transient() => {
@@ -239,7 +257,7 @@ pub(crate) fn flush_limit(
         queue.remove(&entry.nonce)?;
         writeln!(out, "{stored}").map_err(io_error)?;
     }
-    match refused {
+    match refused.or(held) {
         Some(err) => Err(err),
         None => Ok(()),
     }

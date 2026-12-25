@@ -45,6 +45,8 @@ mod leases;
 #[cfg(unix)]
 mod listen;
 #[cfg(unix)]
+mod loop_lock;
+#[cfg(unix)]
 mod pause_file;
 #[cfg(unix)]
 pub mod prompt;
@@ -64,6 +66,8 @@ pub mod run;
 mod session;
 #[cfg(unix)]
 pub(crate) mod signals;
+#[cfg(unix)]
+mod update;
 
 pub const USAGE: &str = "\
 Usage: coor agent <command> [args]
