@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fixed (CLI): a signal no longer ends the stream of a plain `http://` broker
+  (#648).** Update the CLI. No broker update is necessary.
+  - A signal that interrupts a read counts as "nothing came", and a signal that
+    interrupts the WebSocket handshake does not stop it. Before, the monitor
+    reported a failed connection and connected again after about 1 second. A
+    HOLD in this time could come too late to stop the start of a session.
+  - A TLS connection (`https://`) did not have this fault.
 - **Changed: the kill switch also turns GitHub sign-in off (#642).** Update the
   broker. No CLI update is necessary.
   - `coor token revoke --all` revokes each token as before. Now it also turns
