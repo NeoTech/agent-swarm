@@ -125,8 +125,9 @@ const ALLOWED: &[(&str, &str)] = &[
     // The parse of an address and its error texts (input, not a request).
     ("endpoint.rs", "let url = url.trim();"),
     ("endpoint.rs", "https://host[:port]"),
-    // Bases: each request URL from them is made by `checked_url` (login, cf_api).
-    ("login.rs", "const GITHUB: &str = \"https://github.com\";"),
+    // Bases: each request URL from them is made by `checked_url` (login, login_scope, cf_api).
+    ("login.rs", "site: \"https://github.com\","),
+    ("login.rs", "api: \"https://api.github.com\","),
     ("install/cf_api.rs", "pub const DEFAULT_API_URL"),
     // The GitHub reader of the console Doing line (#263): `github::fetch` builds with `checked_url`.
     (

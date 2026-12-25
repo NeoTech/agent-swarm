@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{invalid, read, store_scoped, Table, Token, CREDENTIALS_FILE};
+use super::{invalid, read, store::store_scoped, Table, Token, CREDENTIALS_FILE};
 use crate::channel::Channel;
 use crate::error::CoorError;
 
@@ -49,7 +49,7 @@ pub fn load_runner(home: &Path, channel: &Channel) -> Result<Option<Token>, Coor
 
 /// Store the GitHub token for the runners of a channel.
 pub fn store_runner(home: &Path, channel: &Channel, value: &str) -> Result<(), CoorError> {
-    store_scoped(home, channel, &fine_grained(value)?, Table::Runner)
+    store_scoped(home, channel, None, &fine_grained(value)?, Table::Runner)
 }
 
 #[cfg(test)]
@@ -64,17 +64,20 @@ mod tests {
             Channel::parse("Example/One").unwrap(),
             Channel::parse("example/two").unwrap(),
         );
+        let broker = crate::endpoint::Endpoint::parse("https://broker.example").unwrap();
         assert_eq!(load_runner(&home, &one).unwrap(), None);
-        super::super::store_channel(&home, &one, &Token::new("FAKE-agent").unwrap()).unwrap();
+        super::super::store_channel(&home, &one, &broker, &Token::new("FAKE-agent").unwrap())
+            .unwrap();
         // Made here from parts: no text in the form of a token is in the source.
         let value = format!("{FINE_GRAINED}FAKE_{}", "a".repeat(24));
         store_runner(&home, &one, &value).unwrap();
         // A later login keeps the runner token.
-        super::super::store_channel(&home, &two, &Token::new("FAKE-other").unwrap()).unwrap();
+        super::super::store_channel(&home, &two, &broker, &Token::new("FAKE-other").unwrap())
+            .unwrap();
         assert_eq!(load_runner(&home, &one).unwrap(), Token::new(&value));
         assert_eq!(load_runner(&home, &two).unwrap(), None);
         assert_eq!(
-            super::super::load_channel(&home, &one).unwrap(),
+            super::super::load_channel(&home, &one, &broker).unwrap(),
             Token::new("FAKE-agent").unwrap()
         );
         for bad in ["", "ghp_FAKE", "FAKE"] {

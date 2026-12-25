@@ -88,8 +88,9 @@ Linux builds use glibc. Alpine Linux needs a source build.
 
 The scripts download the selected binary and `SHA256SUMS` over HTTPS.
 They refuse a missing, duplicate, or incorrect checksum. If `gh` is
-installed, they require `gh attestation verify` for the repository and
-release workflow. A failed check stops installation and preserves the
+installed, they require `gh attestation verify` for the repository, the
+release workflow and the release tag of the command. The signature of another
+release does not pass. A script that is not complete does nothing. A failed check stops installation and preserves the
 old executable. Without `gh`, a note states that only SHA-256 was checked.
 No downloaded binary runs during verification. Use a current `gh` version
 with attestation support and authentication when GitHub requires it.

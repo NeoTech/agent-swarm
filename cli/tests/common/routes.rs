@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-use super::run::{coor, Run};
+use super::run::{coor, credentials_for, Run};
 use super::Broker;
 
 /// A mock broker: the first route whose text is in the request line gives the answer.
@@ -93,6 +93,7 @@ pub fn home(broker: &Broker) -> PathBuf {
 
 /// Run coor against the mock.
 pub fn run(home: &Path, mock: &Mock, args: &[&str]) -> Run {
+    credentials_for(home, &mock.url);
     let mut all = args.to_vec();
     all.extend(["--worker-url", &mock.url]);
     coor(home, &all)

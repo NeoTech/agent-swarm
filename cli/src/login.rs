@@ -10,7 +10,18 @@ use crate::settings;
 
 type Response = ureq::http::Response<ureq::Body>;
 
-const GITHUB: &str = "https://github.com";
+/// The addresses of GitHub, and the wait between two polls. A test gives its own.
+pub(crate) struct GitHub<'a> {
+    pub site: &'a str,
+    pub api: &'a str,
+    pub wait: fn(std::time::Duration),
+}
+
+const GITHUB: GitHub = GitHub {
+    site: "https://github.com",
+    api: "https://api.github.com",
+    wait: std::thread::sleep,
+};
 use crate::login_options::{parse, HELP};
 
 fn response(answer: Result<Response, ureq::Error>, service: &str) -> Result<Value, CoorError> {
@@ -133,9 +144,9 @@ pub fn run(
         .refresh
         .then(|| {
             if console {
-                credentials::load_console(&settings.home, &settings.channel)
+                credentials::load_console(&settings.home, &settings.channel, &settings.endpoint)
             } else {
-                credentials::load_channel(&settings.home, &settings.channel)
+                credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)
             }
         })
         .transpose()?;
@@ -146,11 +157,11 @@ pub fn run(
         }
     }
 
-    let identity = sign_in_with_scope(
+    let role = if options.refresh { None } else { options.role };
+    let identity = sign_in_at(
+        &GITHUB,
         &settings,
-        options.agent,
-        if options.refresh { None } else { options.role },
-        previous,
+        (options.agent, role, previous),
         console,
         options.private_repo,
         output,
@@ -215,9 +226,19 @@ fn save(
     identity: &Identity,
 ) -> Result<String, CoorError> {
     if console {
-        credentials::store_console(&settings.home, &settings.channel, &identity.token)?;
+        credentials::store_console(
+            &settings.home,
+            &settings.channel,
+            &settings.endpoint,
+            &identity.token,
+        )?;
     } else {
-        credentials::store_channel(&settings.home, &settings.channel, &identity.token)?;
+        credentials::store_channel(
+            &settings.home,
+            &settings.channel,
+            &settings.endpoint,
+            &identity.token,
+        )?;
     }
     Ok(format!(
         "Saved the channel credential for {} ({}).\n",
@@ -251,14 +272,16 @@ pub(crate) fn sign_in(
     output: &mut dyn Write,
 ) -> Result<Identity, CoorError> {
     let console = role.as_deref() == Some("console");
-    sign_in_with_scope(settings, alias, role, previous, console, false, output)
+    let request = (alias, role, previous);
+    sign_in_at(&GITHUB, settings, request, console, false, output)
 }
 
-fn sign_in_with_scope(
+/// The device flow, the check of the token scopes and the exchange. The GitHub
+/// token goes to the broker, so the user sees the broker and the app first.
+pub(crate) fn sign_in_at(
+    github: &GitHub,
     settings: &settings::Settings,
-    alias: Option<String>,
-    role: Option<String>,
-    previous: Option<Token>,
+    (alias, role, previous): (Option<String>, Option<String>, Option<Token>),
     console: bool,
     private_repo: bool,
     output: &mut dyn Write,
@@ -276,9 +299,17 @@ fn sign_in_with_scope(
                 })
         })
         .ok_or_else(|| bad_answer("broker"))?;
-    let github = |path: &str, form: &[(&str, &str)]| github_request(&agent, GITHUB, path, form);
+    writeln!(
+        output,
+        "Sign in to the broker {} with the GitHub app {client_id}. The broker gets the GitHub token.",
+        settings.endpoint.base_url()?
+    )
+    .map_err(|_| CoorError::Io("cannot show the broker of the sign-in".into()))?;
+    let request =
+        |path: &str, form: &[(&str, &str)]| github_request(&agent, github.site, path, form);
     let scope = if private_repo { "repo" } else { "" };
-    let mut grant = device_flow(github, client_id, scope, output, std::thread::sleep)?;
+    let mut grant = device_flow(request, client_id, scope, output, github.wait)?;
+    crate::login_scope::check(&agent, github.api, &grant.access, private_repo, client_id)?;
     // Only a console session is renewed by the broker (#381): no other login sends the refresh token.
     grant.refresh = grant.refresh.filter(|_| console);
     exchange(&agent, settings, &url, grant, alias, role, previous)
