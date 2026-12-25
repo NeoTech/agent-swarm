@@ -5,7 +5,10 @@ use crate::{credentials, http, message, settings};
 use serde_json::{json, Map, Value};
 use std::io::Write;
 
-pub const USAGE: &str = "Usage: coor admin profile set <agent> [--name <name>] [--owner <login>] [--contact <text>] [--purpose <text>] [--group <group>] [settings]\n       coor admin profile show <agent> [--jq <expression>] [settings]\n       coor admin profile list [--jq <expression>] [settings]\n       coor profile set <agent> [--contact <text>] [--purpose <text>] [settings]\nRepeated --group values replace the profile groups. Use --group= to clear them.\nshow and list print one JSON line for each profile. --jq <expression> runs a jq\nexpression on each line, as 'gh --jq' does (set refuses it).\n";
+pub const USAGE: &str = "Usage: coor admin profile set <agent> [--name <name>] [--owner <login>] [--contact <text>] [--purpose <text>] [--group <group>] [settings]\n       coor admin profile show <agent> [--jq <expression>] [settings]\n       coor admin profile list [--jq <expression>] [settings]\n       coor admin profile remove <agent> [settings]\n       coor profile set <agent> [--contact <text>] [--purpose <text>] [settings]\nRepeated --group values replace the profile groups. Use --group= to clear them.\nshow and list print one JSON line for each profile. --jq <expression> runs a jq\nexpression on each line, as 'gh --jq' does (set and remove refuse it).\nremove takes one profile out of the channel. The tokens and the display name of\nthe agent stay, and its next GitHub login makes a new profile.\n";
+
+/// The broker feature of `remove` (docs/protocol.md, section 12).
+const REMOVE_FEATURE: &str = "profile-remove";
 struct Options {
     settings: settings::Overrides,
     action: String,
@@ -92,7 +95,7 @@ fn parse(args: &[String], admin: bool) -> Result<Option<Options>, CoorError> {
         return Ok(None);
     }
     // #393: set changes the profile first; only show and list take --jq.
-    if options.jq.is_some() && options.action == "set" {
+    if options.jq.is_some() && matches!(options.action.as_str(), "set" | "remove") {
         return Err(crate::jq::only_for("coor admin profile show|list"));
     }
     if options
@@ -105,7 +108,7 @@ fn parse(args: &[String], admin: bool) -> Result<Option<Options>, CoorError> {
     }
     let valid = match options.action.as_str() {
         "set" => options.agent.is_some() && !options.fields.is_empty(),
-        "show" => admin && options.agent.is_some() && options.fields.is_empty(),
+        "show" | "remove" => admin && options.agent.is_some() && options.fields.is_empty(),
         "list" => admin && options.agent.is_none() && options.fields.is_empty(),
         _ => false,
     };
@@ -130,6 +133,11 @@ pub fn run(
         credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?
     };
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
+    if let ("remove", Some(agent)) = (options.action.as_str(), &options.agent) {
+        crate::features::require_on(&settings.endpoint, REMOVE_FEATURE)?;
+        client.delete_json(&format!("profiles?agent_id={agent}"))?;
+        return write(out, "Profile removed.\n");
+    }
     if options.action == "set" {
         options
             .fields
@@ -180,6 +188,7 @@ mod tests {
             ],
             vec!["show", "worker"],
             vec!["list"],
+            vec!["remove", "worker"],
         ] {
             assert!(parse(&args(&words), true).unwrap().is_some());
         }
@@ -187,6 +196,8 @@ mod tests {
             vec!["set", "worker"],
             vec!["show"],
             vec!["list", "worker"],
+            vec!["remove"],
+            vec!["remove", "worker", "--purpose", "Build"],
             vec!["set", "bad/id", "--purpose", "Build"],
             vec!["set", "worker", "--contact", "bad\nline"],
             vec!["set", "worker", "--owner", "bad/login"],
@@ -200,6 +211,7 @@ mod tests {
         for bad in [
             vec!["set", "worker", "--purpose", "Build", "--jq", "."],
             vec!["list", "--jq", ".["],
+            vec!["remove", "worker", "--jq", "."],
         ] {
             assert_eq!(
                 parse(&args(&bad), true).err().map(|e| e.exit_code()),
@@ -208,6 +220,7 @@ mod tests {
         }
         assert!(parse(&args(&["set", "worker", "--owner", "Other"]), false).is_err());
         assert!(parse(&args(&["set", "worker", "--purpose", "Build"]), false).is_ok());
+        assert!(parse(&args(&["remove", "worker"]), false).is_err());
         assert_eq!(
             parse(&args(&["set", "worker", "--group="]), true)
                 .unwrap()

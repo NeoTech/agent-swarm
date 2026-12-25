@@ -1,15 +1,30 @@
 // Agent metadata in Cloudflare Durable Objects SQLite; verified GitHub login identity per GitHub REST API and issue #119.
+import { tableRoom } from "./account_share.js";
 import { Aliases } from "./aliases.js";
 import { AuditLog } from "./audit.js";
 import type { LogStorage } from "./log.js";
 import { errorResponse } from "./protocol.js";
 import { profileInput } from "./profile_rules.js";
-import type { Caller } from "./token_rules.js";
+import { type Caller, isTokenAgent } from "./token_rules.js";
+
+/** The most profiles of one channel. */
+const MAX_PROFILES = 512;
+/** The actor of the audit entry of a profile that the broker removes at a limit. */
+export const CLEANUP_ACTOR = "broker (profile limit)";
+
+export const profileLimit = (): Response =>
+  errorResponse(
+    409,
+    "profile_limit",
+    "the channel or the GitHub account has too many profiles: an admin can remove one (coor admin profile remove)",
+  );
 
 export class Profiles {
   private readonly aliases: Aliases;
+  private readonly audit: AuditLog;
   constructor(private readonly storage: LogStorage) {
     this.aliases = new Aliases(storage);
+    this.audit = new AuditLog(storage);
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS agent_profiles (agent TEXT PRIMARY KEY, owner TEXT, contact TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', groups_json TEXT NOT NULL DEFAULT '[]')",
     );
@@ -17,6 +32,7 @@ export class Profiles {
       "CREATE TABLE IF NOT EXISTS profile_identities (token_id TEXT PRIMARY KEY, account INTEGER NOT NULL, login TEXT NOT NULL)",
     );
     storage.sql.exec("CREATE TABLE IF NOT EXISTS profile_migrations (id INTEGER PRIMARY KEY)");
+    storage.transactionSync(() => this.addOwnerSet());
     storage.transactionSync(() => {
       if (storage.sql.exec("SELECT id FROM profile_migrations WHERE id = 119").toArray().length) return;
       // Seed only agents that exist at upgrade. New installations do not acquire a default owner.
@@ -25,11 +41,25 @@ export class Profiles {
         Date.now(),
         Date.now() - 14 * 24 * 60 * 60_000,
       );
-      const audit = new AuditLog(storage);
       for (const row of storage.sql.exec("SELECT agent FROM agent_profiles").toArray())
-        console.log(audit.record("migration:119", "profile_set", String(row["agent"]), "owner", Date.now()));
+        console.log(this.audit.record("migration:119", "profile_set", String(row["agent"]), "owner", Date.now()));
       storage.sql.exec("INSERT INTO profile_migrations VALUES (119)");
     });
+  }
+  /**
+   * The column `owner_set` is 1 for an owner that an admin set. For a table
+   * of an older version, the audit history says which owners these are.
+   */
+  private addOwnerSet(): void {
+    const sql = this.storage.sql;
+    const columns = sql.exec("PRAGMA table_info(agent_profiles)").toArray();
+    if (columns.some((column) => column["name"] === "owner_set")) return;
+    sql.exec("ALTER TABLE agent_profiles ADD COLUMN owner_set INTEGER NOT NULL DEFAULT 0");
+    for (const { who, target, why } of this.audit.entries({ op: "profile_set" }, Date.now())) {
+      if (typeof target !== "string" || /^(?:github|migration):/.test(String(who))) continue;
+      if (String(why).split(", ").includes("owner"))
+        sql.exec("UPDATE agent_profiles SET owner_set = 1 WHERE agent = ?", target);
+    }
   }
   metadata(agent: string): object {
     const row = this.storage.sql
@@ -44,8 +74,8 @@ export class Profiles {
     };
   }
   /** Trusted issuance only. The profile text never supplies a caller identity. */
-  login(token: string, agent: string, account: number, login: string): boolean {
-    if (!this.available(agent)) throw new Error("profile limit reached");
+  login(token: string, agent: string, account: number, login: string, now = Date.now()): boolean {
+    if (!this.available(agent, now)) throw new Error("profile limit reached");
     const initialized =
       this.storage.sql.exec("SELECT owner FROM agent_profiles WHERE agent = ?", agent).toArray()[0]?.["owner"] == null;
     this.storage.sql.exec("DELETE FROM profile_identities WHERE token_id NOT IN (SELECT id FROM tokens)");
@@ -57,19 +87,51 @@ export class Profiles {
     );
     return initialized;
   }
-  available(agent: string): boolean {
-    return (
-      this.storage.sql.exec("SELECT agent FROM agent_profiles WHERE agent = ?", agent).toArray().length > 0 ||
-      Number(this.storage.sql.exec("SELECT COUNT(*) AS n FROM agent_profiles").toArray()[0]?.["n"]) < 512
-    );
+  private fits(agent: string): boolean {
+    const rows = this.storage.sql.exec("SELECT agent FROM agent_profiles").toArray();
+    const agents = rows.map((row) => String(row["agent"]));
+    return tableRoom(agents, agent, MAX_PROFILES) === "room";
   }
-  assign(agent: string, owner: string): boolean {
-    if (!this.available(agent)) throw new Error("profile limit reached");
+  /**
+   * True if the agent has a profile or can get one. At a limit, the profiles
+   * that only a GitHub login made go first: the agent has no live token, no
+   * name, no text and no owner that an admin set. The next login of such an
+   * agent makes its profile again. Each removal has an audit entry.
+   */
+  available(agent: string, now = Date.now()): boolean {
+    const sql = this.storage.sql;
+    if (sql.exec("SELECT agent FROM agent_profiles WHERE agent = ?", agent).toArray().length > 0) return true;
+    if (this.fits(agent)) return true;
+    const ended = sql.exec(
+      "SELECT agent FROM agent_profiles WHERE owner_set = 0 AND agent GLOB 'gh-[1-9]*' AND contact = '' AND purpose = '' AND groups_json = '[]' AND agent NOT IN (SELECT agent FROM tokens WHERE revoked_ms IS NULL AND expires_ms > ?) AND agent NOT IN (SELECT agent FROM agent_aliases)",
+      now,
+    );
+    for (const row of ended.toArray()) {
+      const name = String(row["agent"]);
+      sql.exec("DELETE FROM agent_profiles WHERE agent = ?", name);
+      console.log(this.audit.record(CLEANUP_ACTOR, "profile_remove", name, "the login of the agent ended", now));
+    }
+    return this.fits(agent);
+  }
+  /** An admin removes a profile. The tokens and the display name of the agent do not change. */
+  private remove(agent: string | null, caller: Caller, now: number, audit: AuditLog): Response {
+    if (!isTokenAgent(agent)) return errorResponse(400, "bad_request", "name the agent of the profile");
+    return this.storage.transactionSync(() => {
+      const sql = this.storage.sql;
+      if (sql.exec("SELECT agent FROM agent_profiles WHERE agent = ?", agent).toArray().length === 0)
+        return errorResponse(404, "not_found", "the channel has no profile of this agent");
+      sql.exec("DELETE FROM agent_profiles WHERE agent = ?", agent);
+      console.log(audit.record(caller.actor, "profile_remove", agent, null, now));
+      return Response.json({ agent_id: agent, removed: true }, { headers: { "Cache-Control": "no-store" } });
+    });
+  }
+  assign(agent: string, owner: string, now = Date.now()): boolean {
+    if (!this.available(agent, now)) throw new Error("profile limit reached");
     const changed =
       this.storage.sql.exec("SELECT owner FROM agent_profiles WHERE agent = ?", agent).toArray()[0]?.["owner"] !==
       owner.toLowerCase();
     this.storage.sql.exec(
-      "INSERT INTO agent_profiles (agent, owner) VALUES (?, ?) ON CONFLICT(agent) DO UPDATE SET owner=excluded.owner",
+      "INSERT INTO agent_profiles (agent, owner, owner_set) VALUES (?, ?, 1) ON CONFLICT(agent) DO UPDATE SET owner=excluded.owner, owner_set=1",
       agent,
       owner.toLowerCase(),
     );
@@ -128,14 +190,15 @@ export class Profiles {
         agent === null
           ? this.storage.sql
               .exec(
-                "SELECT agent FROM agent_profiles UNION SELECT agent FROM tokens WHERE role != 'console' UNION SELECT agent FROM console_agents ORDER BY agent LIMIT 512",
+                "SELECT agent FROM agent_profiles UNION SELECT agent FROM tokens WHERE role != 'console' UNION SELECT agent FROM console_agents ORDER BY agent LIMIT 1024",
               )
               .toArray()
               .map((row) => String(row["agent"]))
           : [agent];
       return Response.json({ profiles: ids.map((id) => this.detail(id, now)) }, { headers });
     }
-    if (method !== "POST") return errorResponse(405, "method_not_allowed", "profiles needs GET or POST");
+    if (method === "DELETE" && !self) return this.remove(agent, caller, now, audit);
+    if (method !== "POST") return errorResponse(405, "method_not_allowed", "profiles needs GET, POST or DELETE");
     if (!profileInput(input)) return errorResponse(400, "bad_request", "invalid profile");
     if (self) {
       if (Object.keys(input).some((key) => !["agent_id", "contact", "purpose"].includes(key)))
@@ -154,8 +217,7 @@ export class Profiles {
     }
     return this.storage.transactionSync(() => {
       const sql = this.storage.sql;
-      if (!this.available(input.agent_id))
-        return errorResponse(409, "profile_limit", "the channel has too many profiles");
+      if (!this.available(input.agent_id, now)) return profileLimit();
       // The alias step goes first: its refusal (for example `alias_limit`) writes nothing and is the clean answer.
       if (input.name !== undefined) {
         const response = this.aliases.serve(
@@ -176,6 +238,8 @@ export class Profiles {
             input.agent_id,
           );
       }
+      if (input.owner !== undefined)
+        sql.exec("UPDATE agent_profiles SET owner_set = 1 WHERE agent = ?", input.agent_id);
       if (input.groups !== undefined)
         sql.exec(
           "UPDATE agent_profiles SET groups_json = ? WHERE agent = ?",

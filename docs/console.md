@@ -1283,16 +1283,29 @@ Names have 1 to 80 UTF-16 units. Contact and purpose have at most 256 units.
 Owner is a GitHub login. A profile has at most 16 distinct group names.
 Groups use 1 to 32 lowercase letters, digits or hyphens and start with a
 letter. The broker refuses unknown fields, control characters, secrets and
-oversized input. Each channel permits 512 profiles. Issue, login and edit
-paths enforce this limit before they create a profile or token.
+oversized input. Each channel permits 512 profiles, and one GitHub account
+256 of them. The last 128 places are for small accounts and for agents of no
+account ([protocol](protocol.md), section 13). Issue, login and edit paths
+enforce these limits before they create a profile or token.
+
+At a limit, the broker first deletes the profiles that only a GitHub login
+made: the agent has no live token, no display name, no contact, purpose or
+group, and no owner that an admin set. The next login of such an agent makes the
+profile again. Each removal has a `profile_remove` audit entry of the actor
+`broker (profile limit)`.
+
+`DELETE profiles?agent_id=<agent>` removes one profile
+(`coor admin profile remove <agent>`). It needs the same credential as
+`GET profiles`. The tokens and the display name of the agent stay. The owner of
+a GitHub login agent logs in again before `coor profile set` works for it.
 
 Profile changes and their audit records commit together. Audit entries use
 `profile_set` and list the changed field names. They omit contact and purpose
 values. New GitHub agent logins initialize the owner automatically. Token
 issue can set it with `--owner`. The first upgrade sets the owner of the
 current fleet to `mkinney`, as requested in #119. This migration runs once.
-New agents have no default owner. Profiles remain until channel deletion;
-private backups do not include them. Recreate profiles after a restore.
+New agents have no default owner. Profiles remain until an admin removes them
+or a limit needs their place; private backups do not include them. Recreate profiles after a restore.
 
 ## Web console commands
 
