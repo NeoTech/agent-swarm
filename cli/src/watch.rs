@@ -60,10 +60,8 @@ pub fn stall_minutes(home: &Path) -> Result<u64, CoorError> {
 
 /// The file that keeps the watch path of one agent on one channel. The path never leaves this host.
 pub fn record_path(home: &Path, channel: &Channel, agent: &str) -> PathBuf {
-    home.join(format!(
-        "watch-{}-{agent}.txt",
-        channel.key().replacen('/', ".", 1)
-    ))
+    let name = format!("watch-{}-{agent}.txt", channel.key().replacen('/', ".", 1));
+    crate::session_folders::state_file(home, &name)
 }
 
 /// The absolute form of a `--watch` path, from the folder of the caller. A control character, an empty
