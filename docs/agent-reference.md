@@ -145,7 +145,8 @@ heartbeats.
     coor lease list [--jq <expression>]
 
 - `<key>`: an issue number (`1422` or `issue:1422`), `review`, `file:<path>`
-  or `coordinator:main`.
+  or `coordinator:main`. Two letter cases of one path are one file. For a build
+  slot use `coor queue build take`.
 - `--kind`: `work` (default), `research`, `review` or `fixup`.
 - `--modules`: paths that the work changes, divided by `,`. An overlap with the
   lease of another agent gives a warning.

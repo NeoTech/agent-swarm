@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Changed: names, output and access requests (#657).** Update the broker and
+  the CLI. Each works with an older version of the other.
+  - **File claims.** A new `file:` key has one text form: Unicode NFC, no
+    character that is not visible, no space at the start or the end of a part,
+    and `file:pr/<N>` with no leading zero. Two letter cases of one path are one
+    file. An older lease with a different form stays with its holder.
+  - **Build slots.** Only `coor queue build take` gives a build slot.
+    `coor lease take file:build/<host>/<n>` gets `400`. A renewal and a release
+    of a held slot work as before. An agent with more than one slot from an
+    older broker keeps the first one.
+  - **CLI output.** The CLI prints a control character or a text direction
+    character as `\uXXXX`. The JSON value stays the same. `coor console` drops
+    it, and `coor wrap` replaces it, as before.
+  - **Web console.** The GitHub titles and labels of the leases work on the
+    Workers runtime, for each channel that an agent uses. A web login adds no
+    channel to the list. An older name leaves the list after 30 days if no
+    token uses the channel.
+  - **Access requests.** A request and its decision stay with the GitHub account
+    id, also after a rename. `coor admin access approve id--<GitHub id>` names
+    the account by its id. If two accounts used one login, `approve` needs it.
 - **Changed (CLI): `coor agent run` acts on an `update` order (#652).** The
   loop runs `coor update-order <seq>` when no session is in progress, and then
   starts the new build with the same options, also when a different agent of

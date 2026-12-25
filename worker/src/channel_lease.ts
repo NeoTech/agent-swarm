@@ -7,6 +7,7 @@ import { parseBuildBody } from "./build_rules.js";
 import { buildList, buildRelease, buildTake } from "./build_slots.js";
 import type { HostDesk } from "./host_snapshot.js";
 import { internalLease } from "./commands.js";
+import { newKeyProblem } from "./file_key.js";
 import type { DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { EXACT_RELEASE } from "./lease_release.js";
 import { START_TAKE, hasStart } from "./lease_start_route.js";
@@ -88,6 +89,10 @@ export function leaseAnswer(
     // The holder is the agent of the token. The token sets how many leases it can hold.
     if (command.take.key === "review" && workflow.hasReviews(now))
       return errorResponse(409, "lease_held", "review queue entries exist: use coor queue");
+    // The rule is for a new lease only: the holder of a key of an older broker can still renew it.
+    const problem = newKeyProblem(command.take.key);
+    if (problem !== null && !desk.holds(command.take.key, caller.agent, now))
+      return errorResponse(400, "bad_request", problem);
     answer = desk.take(command.channel, caller.agent, command.take, now, left());
   } else if (isRelease && command.key !== null && (path === EXACT_RELEASE) === (command.leaseId !== null)) {
     // Only the exact route has an id, and it always has one (lease_release.ts).

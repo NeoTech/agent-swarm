@@ -13,7 +13,7 @@ use crate::merge_audit::format_time;
 /// One diagnostic line. An error of the write is ignored: a stderr that
 /// nobody reads must not stop the run or drop its answer (#598).
 pub fn to_stderr(text: &str) {
-    let _ = writeln!(std::io::stderr(), "coor digest: {text}");
+    let _ = writeln!(crate::shown::stderr(), "coor digest: {text}");
 }
 
 /// The notes of a run whose stdout is JSON (#598).

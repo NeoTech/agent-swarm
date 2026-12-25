@@ -1,5 +1,6 @@
 // Lease input rules: keys, kinds, module paths and the overlap test of docs/protocol.md (sections 7 and 9); design from NeoTech/agent-swarm#11 (Research 4/7).
 
+import { pathForm } from "./file_key.js";
 import { LEASE_KINDS, type LeaseKind, MAX_MODULES, MAX_PATH_CHARS, type Result, refuse } from "./protocol.js";
 import { MAX_REASON_CHARS, isReason } from "./token_rules.js";
 import { isWellFormed, parseObject } from "./validate.js";
@@ -124,9 +125,10 @@ export function pathsOverlap(a: string, b: string): boolean {
   return long.startsWith(`${short}/`);
 }
 
-/** The paths of `mine` that overlap a path of `theirs`. */
+/** The paths of `mine` that overlap a path of `theirs`, compared in one text form (file_key.ts). */
 export function overlappingModules(mine: readonly string[], theirs: readonly string[]): string[] {
-  return mine.filter((path) => theirs.some((other) => pathsOverlap(path, other)));
+  const forms = theirs.map(pathForm);
+  return mine.filter((path) => forms.some((other) => pathsOverlap(pathForm(path), other)));
 }
 
 function parseModules(value: unknown): Result<string[]> {

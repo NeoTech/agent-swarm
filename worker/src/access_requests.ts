@@ -34,11 +34,33 @@ export function lowerRole(a: AccessRole, b: AccessRole): AccessRole {
 const TABLE =
   "CREATE TABLE IF NOT EXISTS access_requests (account INTEGER PRIMARY KEY, login TEXT NOT NULL COLLATE NOCASE, state TEXT NOT NULL, role TEXT NOT NULL, agent TEXT, requested_ms INTEGER NOT NULL, decided_ms INTEGER, decided_by TEXT, agents INTEGER, expires_ms INTEGER)";
 
+/** The accounts that lost their login to a different account, with that login. A separate table: an older broker reads the first one. */
+const FORMER =
+  "CREATE TABLE IF NOT EXISTS access_former (account INTEGER PRIMARY KEY, login TEXT NOT NULL COLLATE NOCASE)";
+
 type Sql = LogStorage["sql"];
 type Row = Record<string, unknown>;
 
 export function ensureAccessRequests(sql: Sql): void {
   sql.exec(TABLE);
+  sql.exec(FORMER);
+}
+
+/**
+ * The name of a row by its account id. It has the form of a login, so each CLI can read and send it, and GitHub gives
+ * no such login: a login has no two hyphens in a row.
+ */
+const idName = (account: number): string => `id--${account}`;
+const ID_NAME = /^id--([1-9][0-9]{0,15})$/i;
+
+/** The row that an admin names: `id--<account id>`, or the login. */
+function findRow(sql: Sql, name: string): Row | undefined {
+  const id = ID_NAME.exec(name)?.[1];
+  const rows =
+    id === undefined
+      ? sql.exec("SELECT * FROM access_requests WHERE login = ?", name).toArray()
+      : sql.exec("SELECT * FROM access_requests WHERE account = ?", Number(id)).toArray();
+  return rows.length === 1 ? rows[0] : undefined;
 }
 
 /** A live approval of an outside account. */
@@ -75,8 +97,8 @@ export function outsideAccess(
 ): Grant | NoGrant {
   ensureAccessRequests(sql);
   const row = sql.exec("SELECT * FROM access_requests WHERE account = ?", account).toArray()[0];
-  // A rename follows the login, but one login keeps one row: a stale row of the old owner goes,
-  // and a live approval of a different account keeps the old login of this row.
+  // A rename follows the login, but one login names one row: the row of the old owner gets the name of its
+  // account id, and a live approval of a different account keeps the old login of this row.
   if (row !== undefined && row["login"] !== login && !holdsLogin(sql, login, account, now))
     sql.exec("UPDATE access_requests SET login = ? WHERE account = ?", login, account);
   if (live(row, now)) {
@@ -97,10 +119,6 @@ export function outsideAccess(
     return { response: errorResponse(403, "github_access", "the access of this account is not approved or expired") };
   if (holdsLogin(sql, login, account, now))
     return { response: errorResponse(409, "access_conflict", "a different account holds an approval for this login") };
-  if (holdsLogin(sql, login, account, now))
-    return {
-      response: errorResponse(409, "access_conflict", "a different account holds an approval for this login"),
-    };
   const pending = Number(
     sql.exec("SELECT COUNT(*) AS n FROM access_requests WHERE state = 'pending'").toArray()[0]?.["n"] ?? 0,
   );
@@ -128,13 +146,18 @@ export function outsideAccess(
 
 /**
  * True if a live approval of a different account holds `login`. Each other
- * row with this login is stale (GitHub gave the login to a new account) and
- * is deleted, so that the admin commands find one row for each login.
+ * row with this login is of an account that GitHub took the login from. The
+ * row and its decision stay, with the name of the account id, so that the
+ * admin commands find one row for each login.
  */
 function holdsLogin(sql: Sql, login: string, account: number, now: number): boolean {
   const others = sql.exec("SELECT * FROM access_requests WHERE login = ? AND account != ?", login, account).toArray();
   if (others.some((other) => live(other, now))) return true;
-  for (const other of others) sql.exec("DELETE FROM access_requests WHERE account = ?", Number(other["account"]));
+  for (const other of others) {
+    const id = Number(other["account"]);
+    sql.exec("UPDATE access_requests SET login = ? WHERE account = ?", idName(id), id);
+    sql.exec("INSERT OR REPLACE INTO access_former VALUES (?, ?)", id, login);
+  }
   return false;
 }
 
@@ -296,16 +319,24 @@ export class AccessRequests {
       return answer(errorResponse(400, "bad_request", BAD));
     return this.storage.transactionSync(() => {
       const sql = this.storage.sql;
-      const rows = sql.exec("SELECT * FROM access_requests WHERE login = ?", login).toArray();
-      const row = rows[0];
-      if (row === undefined || rows.length > 1)
-        return answer(errorResponse(404, "not_found", "no access request of this login"));
+      const row = findRow(sql, login);
+      if (row === undefined) return answer(errorResponse(404, "not_found", "no access request of this login"));
       const account = Number(row["account"]);
       const state = String(row["state"]);
       const target = `access for github:${String(row["login"])}`;
       if (action === "approve") {
         if (state === "approved" && live(row, now))
           return answer(errorResponse(409, "access_state", "the access of this login is already approved"));
+        // Two accounts asked with this login: the login does not say which one the admin means.
+        const former = sql.exec("SELECT 1 FROM access_former WHERE login = ? AND account != ?", login, account);
+        if (state === "pending" && !ID_NAME.test(login) && former.toArray().length > 0)
+          return answer(
+            errorResponse(
+              409,
+              "access_conflict",
+              `more than one account had this login: list the requests and approve ${idName(account)} if the GitHub id is correct`,
+            ),
+          );
         const expires = now + Number(days) * DAY_MS;
         sql.exec(
           "UPDATE access_requests SET state = 'approved', role = ?, decided_ms = ?, decided_by = ?, agents = ?, expires_ms = ? WHERE account = ?",

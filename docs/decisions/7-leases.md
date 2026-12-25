@@ -112,6 +112,7 @@ working name `coor` and the WebSocket and HTTPS transport are kept from
   write a path as `git ls-files` shows it. One folded form for each key was
   dropped: a Linux checkout can hold `README.md` and `readme.md` as two
   files, and Unicode data in the Worker and in the CLI must agree.
+  Replaced by [decision 657](657-one-text-form.md).
 - **Dropped**: a plain text prefix test (false warning for `crates/postfix`);
   a warning for two leases of the same agent; a refusal; the comparison with
   the PR diff (a later step, Research 4/7).

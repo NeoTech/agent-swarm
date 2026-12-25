@@ -461,10 +461,21 @@ does not change GitHub claims.
   normal form: parts divided by `/`, no empty part, no `.` or `..` part, no
   `\` and no control character. Thus `.`, `..` and an empty part cannot give
   two keys for one file.
-- The broker compares keys and module paths as exact text. Two paths that
-  differ only in letter case (`README.md`, `readme.md`) or in Unicode form
-  (NFC, NFD) are two keys, also where a file system reads them as one file.
-  This is a known limit: write a path as `git ls-files` shows it.
+- A new `file:` key has one text form (`NeoTech/agent-swarm#657`): the Unicode
+  form NFC, no character that is not visible (a format character, a filler, a
+  variation selector), no space at the start or the end of a part, and
+  `file:pr/<N>` in small letters with no leading zero. A take with a different
+  form gets `400`, `bad_request`, and the text says what to change.
+- Two keys that differ only in letter case (`README.md`, `readme.md`) are one
+  file: while one agent holds the first, a take of the second by a different
+  agent gets `409`, `lease_held`, with the lease of the holder. The broker
+  compares module paths for the overlap warning in the same way.
+- A broker of an older version can have stored a key with a different form. Its
+  holder can renew and release it as it is stored. If two agents hold two forms
+  of one file, the heartbeat renews only the lease that was taken first. The
+  other one ends at its expiry.
+- `file:build/<host>/<n>` is a build slot (section 30). Only `POST .../build`
+  gives a new one. A take of a slot that the caller does not hold gets `400`.
 - `coordinator:main` is the one coordinator key of a channel. Each other
   `coordinator:` key is refused (`400`, `bad_request`).
 - The holder of `coordinator:main` (with a token that can hold a lease) has
@@ -1629,10 +1640,13 @@ GitHub account id: `pending`, `approved`, `denied` or `revoked`.
 - A sign-in with a `pending` row gets HTTP 409 `access_pending`; `denied`
   gets HTTP 403 `access_denied`; `revoked` gets HTTP 403 `access_revoked`.
   At most 64 rows are pending (HTTP 409 `access_limit`).
-- A request or a rename to a login that a different account id holds
-  deletes that row, unless it is a live approval: a request then gets HTTP
-  409 `access_conflict`, and a renamed account keeps its old login in the
-  row. Thus one login has one row.
+- A row and its decision belong to the account id. When a different account
+  asks with the login of a row, or renames to it, the row stays with the login
+  `id--<account id>`, for example `id--12345`. It gets the new login at the
+  next sign-in of its account. GitHub gives no login with two hyphens in a
+  row. If the row is a live approval, a request gets HTTP 409
+  `access_conflict`, and a renamed account keeps its old login in the row. Thus
+  one login names one row.
 - With a live approval, the sign-in is a normal login: the role is the
   lower of the requested role and the approved role, and the token ends at
   the latest when the approval ends. A new agent name beyond the approved
@@ -1649,6 +1663,10 @@ GitHub account id: `pending`, `approved`, `denied` or `revoked`.
   broker admin secret or an `admin` token can decide. A login does not
   depend on case. An unknown login gets HTTP 404; a wrong state gets HTTP
   409 `access_state`.
+- In each `POST`, `login` can be `id--<account id>`: it names the row of this
+  account id. If more than one account had a login, an approval of a `pending`
+  row by that login gets HTTP 409 `access_conflict`: approve the account id. A
+  broker before #657 answers this name with HTTP 404.
 - `revoke` revokes each live login token of the account (each role except
   `console`, whatever the agent name) in the same transaction and closes its streams. The answer has
   `revoked_tokens`.
@@ -3252,7 +3270,9 @@ both `host` and `any`, or a `wait` that is not a boolean: `400`. The holder
 is the agent of the token. The token lease limit of section 13 counts a slot.
 
 - The agent holds a slot already: the answer is `200` with that lease,
-  renewed. With `host` of a different host: `409 build_held`.
+  renewed. With `host` of a different host: `409 build_held`. An agent has one
+  slot. If it has more from a broker of an older version, the heartbeat renews
+  only the slot that was taken first, and the others end at their expiry.
 - Else the broker takes the lowest free slot number of the named host, or of
   the host with the most free slots (the label breaks a tie). The answer is
   `201` with the lease object of section 8, and one `lease` message.
@@ -3279,8 +3299,8 @@ slot, or when it calls `DELETE`. The line is stored in the channel storage.
 It is not a message and not a lease. It gives no approval.
 
 **Release.** `DELETE .../build` (role `lease`) frees the slot of the caller
-and removes its waiting entry: `200 {"released": "<key>" | null,
-"left_queue": true | false}`. A caller with nothing to free gets `200` with
+(each one, if it has more from an older broker) and removes its waiting entry:
+`200 {"released": "<key>" | null, "left_queue": true | false}`. A caller with nothing to free gets `200` with
 `released: null`. `DELETE .../build?scope=line` leaves the waiting line only and
 frees no slot: `released` is always `null`. The command uses it after each
 error of `take` (a refusal such as `409 build_held` says that the caller holds
@@ -3328,9 +3348,9 @@ reader never sees half a file: `{"state": "waiting", "position": N,
 token. A granted slot whose result file cannot be written is released and the
 command fails with an I/O error.
 
-A client that takes `file:build/<host>/<n>` with `POST .../leases` still
-works, but the limit does not apply to it: use `POST .../build`. That lease
-counts as used, so later takes see the slot as held.
+`POST .../leases` does not give a slot: a take of `file:build/<host>/<n>` gets
+`400`, `bad_request`. The holder of a slot can still renew it there, and
+`DELETE .../leases/<key>` still frees it.
 
 ## 31. Runner enrolment
 

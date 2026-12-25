@@ -1109,7 +1109,10 @@ once for each target, keeps the answer for 5 minutes (a missing target or a
 failed read: 1 minute) and gives it to every open tab, so the 60 calls an
 hour of one browser address no longer apply. The answer holds only the
 title, the state, the labels and the PR number refs. The route answers only
-for repositories that are channels of this broker (others: `404`). Set the Worker secret
+for repositories whose channel an agent uses (others: `404`): a request with a
+coor token or the admin secret is necessary, a web login is not enough. After
+the update to #657, the titles of a channel come back with its next agent
+request. The broker does not follow a redirect of GitHub. Set the Worker secret
 `COOR_GITHUB_TOKEN` to a read-only token for public data to use the limit of
 5000 calls an hour. Without it, the broker asks GitHub without a login and
 the limit is shared by the Cloudflare address of the Worker. A limit answer

@@ -10,6 +10,7 @@ use coor::credentials;
 use coor::error::{one_line, CoorError};
 use coor::monitor::{self, MonitorOptions};
 use coor::settings::Settings;
+use coor::shown::Shown;
 
 /// Run one independent session per channel. The CLI exits after the first
 /// saved line with --once, or when no session remains.
@@ -89,9 +90,9 @@ impl Write for Output {
 impl Output {
     fn write_line(
         &mut self,
-        write: impl FnOnce(&mut io::StdoutLock<'_>) -> io::Result<()>,
+        write: impl FnOnce(&mut Shown<io::StdoutLock<'_>>) -> io::Result<()>,
     ) -> io::Result<()> {
-        let mut out = io::stdout().lock();
+        let mut out = coor::shown::stdout();
         if self.once && self.printed.swap(true, Ordering::Relaxed) {
             self.skipped = true;
             return Err(io::Error::other(
@@ -108,11 +109,11 @@ struct Diagnostics<'a>(&'a str);
 
 impl Write for Diagnostics<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        io::stderr().write(buf)
+        coor::shown::stderr().write(buf)
     }
 
     fn write_fmt(&mut self, args: fmt::Arguments<'_>) -> io::Result<()> {
-        write!(io::stderr().lock(), "[{}] {args}", self.0)
+        write!(coor::shown::stderr(), "[{}] {args}", self.0)
     }
 
     fn flush(&mut self) -> io::Result<()> {
