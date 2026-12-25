@@ -37,6 +37,14 @@ The workflow is in
 builds five native CLI targets, the Worker archive, and `SHA256SUMS`.
 It includes `LICENSE` and `NOTICE`. GitHub attests each release asset.
 A manifest and tag mismatch stops the release. Each build uses `--locked`.
+A tag on a commit that is not on `main` also stops the release (#524).
+
+The file
+[release-tags.json](../.github/rulesets/release-tags.json) has the rule that
+lets only the accounts `NeoTech` and `mkinney` create, move or delete a tag
+`v*`. The rule works only after the repository owner imports it. To import
+it and to compare it with the live rule, see
+[rules for release tags](decisions/524-release-tag-rules.md#apply-the-rule).
 
 Use the Actions page to run `workflow_dispatch` before a tag. This dry run
 builds the current ref on each runner. It uploads nothing and creates no
