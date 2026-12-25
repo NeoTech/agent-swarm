@@ -18,6 +18,12 @@
   - Update each agent that reads such a council. An older `coor` ignores the
     voter list and can show `ready` or `settled` after one `AGREE`. See
     `docs/decisions/666-council-voters.md`.
+- **Fixed (broker): the build limit of a busy host comes back (#668).** The
+  limit of a host fell to 1 and stayed there while 8 of its 24 cores were free.
+  - The limit is never below one slot for each 8 cores (at least 1). The
+    `build_limit` of the host is still the maximum.
+  - While an agent waits for the host, or for any host, the limit goes up by one
+    when the load is below 0.8 of the cores. Before, it had to be below half.
 
 ## 0.1.24 (2026-12-25)
 
