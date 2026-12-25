@@ -465,9 +465,11 @@ does not change GitHub claims.
   form NFC, no character that is not visible (a format character, a filler, a
   variation selector), no space at the start or the end of a part, and
   `file:pr/<N>` in small letters with no leading zero. A take with a different
-  form gets `400`, `bad_request`, and the text says what to change.
+  form gets `400`, `bad_request`, and the text says what to change. A file
+  with a joiner or a variation selector in its name can have no key.
 - Two keys that differ only in letter case (`README.md`, `readme.md`) are one
-  file: while one agent holds the first, a take of the second by a different
+  file. The comparison is a full case fold (#659): `straße.md` and
+  `STRASSE.md` are one file too. While one agent holds the first, a take of the second by a different
   agent gets `409`, `lease_held`, with the lease of the holder. The broker
   compares module paths for the overlap warning in the same way.
 - A broker of an older version can have stored a key with a different form. Its
@@ -1665,7 +1667,8 @@ GitHub account id: `pending`, `approved`, `denied` or `revoked`.
   409 `access_state`.
 - In each `POST`, `login` can be `id--<account id>`: it names the row of this
   account id. If more than one account had a login, an approval of a `pending`
-  row by that login gets HTTP 409 `access_conflict`: approve the account id. A
+  row by that login gets HTTP 409 `access_conflict`: approve the account id.
+  The broker keeps each earlier login of an account with a row (#659). A
   broker before #657 answers this name with HTTP 404.
 - `revoke` revokes each live login token of the account (each role except
   `console`, whatever the agent name) in the same transaction and closes its streams. The answer has

@@ -1,5 +1,6 @@
 // Access requests of outside GitHub accounts of NeoTech/agent-swarm#336: an admin approves a read-only account (Durable Objects SQLite storage, GitHub REST repository permissions).
 
+import { addFormerLogin, ensureFormerLogins, hadLogin } from "./access_former.js";
 import type { AuditLog } from "./audit.js";
 import { parseChannelName } from "./channel.js";
 import { githubLogin, record } from "./github_login.js";
@@ -34,16 +35,12 @@ export function lowerRole(a: AccessRole, b: AccessRole): AccessRole {
 const TABLE =
   "CREATE TABLE IF NOT EXISTS access_requests (account INTEGER PRIMARY KEY, login TEXT NOT NULL COLLATE NOCASE, state TEXT NOT NULL, role TEXT NOT NULL, agent TEXT, requested_ms INTEGER NOT NULL, decided_ms INTEGER, decided_by TEXT, agents INTEGER, expires_ms INTEGER)";
 
-/** The accounts that lost their login to a different account, with that login. A separate table: an older broker reads the first one. */
-const FORMER =
-  "CREATE TABLE IF NOT EXISTS access_former (account INTEGER PRIMARY KEY, login TEXT NOT NULL COLLATE NOCASE)";
-
 type Sql = LogStorage["sql"];
 type Row = Record<string, unknown>;
 
 export function ensureAccessRequests(sql: Sql): void {
   sql.exec(TABLE);
-  sql.exec(FORMER);
+  ensureFormerLogins(sql);
 }
 
 /**
@@ -99,8 +96,11 @@ export function outsideAccess(
   const row = sql.exec("SELECT * FROM access_requests WHERE account = ?", account).toArray()[0];
   // A rename follows the login, but one login names one row: the row of the old owner gets the name of its
   // account id, and a live approval of a different account keeps the old login of this row.
-  if (row !== undefined && row["login"] !== login && !holdsLogin(sql, login, account, now))
+  if (row !== undefined && row["login"] !== login && !holdsLogin(sql, login, account, now)) {
+    const earlier = String(row["login"]);
+    if (!ID_NAME.test(earlier)) addFormerLogin(sql, account, earlier);
     sql.exec("UPDATE access_requests SET login = ? WHERE account = ?", login, account);
+  }
   if (live(row, now)) {
     const role = String(row?.["role"]);
     if (!isAccessRole(role)) return { response: errorResponse(500, "internal", "the access record is not valid") };
@@ -156,7 +156,7 @@ function holdsLogin(sql: Sql, login: string, account: number, now: number): bool
   for (const other of others) {
     const id = Number(other["account"]);
     sql.exec("UPDATE access_requests SET login = ? WHERE account = ?", idName(id), id);
-    sql.exec("INSERT OR REPLACE INTO access_former VALUES (?, ?)", id, login);
+    addFormerLogin(sql, id, login);
   }
   return false;
 }
@@ -328,8 +328,7 @@ export class AccessRequests {
         if (state === "approved" && live(row, now))
           return answer(errorResponse(409, "access_state", "the access of this login is already approved"));
         // Two accounts asked with this login: the login does not say which one the admin means.
-        const former = sql.exec("SELECT 1 FROM access_former WHERE login = ? AND account != ?", login, account);
-        if (state === "pending" && !ID_NAME.test(login) && former.toArray().length > 0)
+        if (state === "pending" && !ID_NAME.test(login) && hadLogin(sql, login, account))
           return answer(
             errorResponse(
               409,

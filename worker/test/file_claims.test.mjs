@@ -103,6 +103,49 @@ test("the comparison of keys and of module paths", () => {
   assert.deepEqual(overlappingModules(["crates/post"], ["crates/postfix"]), []);
 });
 
+test("the comparison uses a full case fold (#659)", () => {
+  const same = [
+    ["stra\u00dfe", "STRASSE", "STRA\u1e9eE"],
+    ["\u03bf\u03b4\u03cc\u03c2.md", "\u039f\u0394\u038c\u03a3.md", "\u03bf\u03b4\u03cc\u03c3.md"],
+    ["\u017fet", "set", "SET"],
+    ["\ufb01le", "FILE"],
+    ["e\u200d\u0301", "\u00c9"],
+  ];
+  for (const [first, ...others] of same)
+    for (const other of others) assert.equal(keyForm(`file:${other}`), keyForm(`file:${first}`), other);
+  assert.notEqual(keyForm("file:\u0131"), keyForm("file:i"), "the dotless i is a different letter");
+  const wrong = [];
+  for (let code = 0x21; code <= 0x1ffff; code += 1) {
+    if ((code >= 0xd800 && code <= 0xdfff) || code === 0x131) continue;
+    const c = String.fromCodePoint(code);
+    const forms = [c, c.toLowerCase(), c.toUpperCase()].map((text) => keyForm(`file:x${text}x`));
+    if (new Set(forms).size > 1) wrong.push(code.toString(16));
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("the refusal says that a file name with a joiner or a variation selector has no key (#659)", () => {
+  for (const c of ["\u200d", "\ufe0f"]) assert.match(newKeyProblem(`file:docs/a${c}b.md`), /can have no key/);
+});
+
+test("a heartbeat reads the file keys one time, whatever the number of leases (#659)", () => {
+  for (const count of [0, 1, 40]) {
+    const rows = Array.from({ length: count }, (_, n) => [`file:own/${n}`, "agent-a", 1]);
+    const { db, desk } = setup([...rows, ["file:other", "agent-b", 1], ["file:OWN/0", "agent-c", 0]]);
+    const exec = db.sql.exec;
+    let reads = 0;
+    db.sql.exec = (query, ...bindings) => {
+      if (query.includes("LIKE 'file:%'")) reads += 1;
+      return exec(query, ...bindings);
+    };
+    desk.heartbeat(CHANNEL, "agent-a", T0 + 5 * MIN);
+    assert.equal(reads, Math.min(count, 1), `${count} leases`);
+    const ends = new Map(exec("SELECT key, expires_ms FROM leases").toArray().map((r) => [r.key, r.expires_ms]));
+    for (const [key] of rows)
+      assert.equal(ends.get(key), T0 + (key === "file:own/0" ? 16 : 20) * MIN, `${key}: only the older lease stops it`);
+  }
+});
+
 test("stored leases of one file: the first one stays, the other one ends, with no step by a person", () => {
   const pairs = [
     [NFC, NFD],

@@ -1,5 +1,9 @@
 // Tests of the account id of an access request (NeoTech/agent-swarm#657; docs/protocol.md, section 17) in Miniflare with a mock GitHub REST API. No Cloudflare account is used.
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { approve, outsideBroker } from "./support/outside_broker.mjs";
 
@@ -16,6 +20,58 @@ test("a decision stays with its account id when a different account gets the log
     ["First", 41, "pending"],
     ["Renamed", 40, "denied"],
   ]);
+});
+
+test("each earlier login of an account needs the account id, also when the account renamed first (#659)", async (t) => {
+  const { secret, account, exchange, access } = await outsideBroker(t);
+  // One account with three logins in turn. No other account has them at that time.
+  assert.equal((await exchange(account("One", 60), {})).status, 202);
+  for (const name of ["Two", "Three"])
+    assert.equal((await exchange(account(name, 60), {})).body.error.code, "access_pending");
+  for (const [name, id] of [
+    ["One", 61],
+    ["Two", 62],
+  ]) {
+    assert.equal((await exchange(account(name, id), {})).status, 202);
+    const byLogin = await access(secret, approve(name));
+    assert.deepEqual([byLogin.status, byLogin.body.error?.code], [409, "access_conflict"], name);
+    assert.match(byLogin.body.error.message, new RegExp(`id--${id}`));
+    assert.equal((await access(secret, approve(`id--${id}`))).status, 200);
+  }
+  // Only this account had its login of now.
+  assert.equal((await access(secret, approve("Three"))).status, 200);
+});
+
+test("the table of #657 gets the new key and keeps its rows (#659)", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "coor-access-former-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // The end of the subtest stops its broker.
+  await t.test("a first broker stores a request", async (first) => {
+    const old = await outsideBroker(first, { persist: dir });
+    assert.equal((await old.exchange(old.account("Now", 70), {})).status, 202);
+  });
+  let changed = 0;
+  for (const entry of await readdir(dir, { recursive: true })) {
+    if (!entry.endsWith(".sqlite")) continue;
+    const db = new DatabaseSync(join(dir, entry));
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'access_former'").get() !== undefined) {
+      db.exec("DROP TABLE access_former");
+      db.exec("CREATE TABLE access_former (account INTEGER PRIMARY KEY, login TEXT NOT NULL COLLATE NOCASE)");
+      db.exec("INSERT INTO access_former VALUES (70, 'Before')");
+      changed += 1;
+    }
+    db.close();
+  }
+  assert.ok(changed > 0, "a stored table has the old key");
+  const { secret, account, exchange, access } = await outsideBroker(t, { persist: dir });
+  assert.equal((await exchange(account("Later", 70), {})).body.error.code, "access_pending");
+  for (const [name, id] of [
+    ["before", 71],
+    ["now", 72],
+  ]) {
+    assert.equal((await exchange(account(name, id), {})).status, 202);
+    assert.equal((await access(secret, approve(name))).body.error?.code, "access_conflict", name);
+  }
 });
 
 test("an admin approves a request by the account id, also when two accounts had the login", async (t) => {
