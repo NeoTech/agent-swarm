@@ -3266,9 +3266,10 @@ of `cores`, else the same. While an agent in the waiting line can use the host
 `floor(cores / 8)`, at least 1. It is never above the maximum (decision record
 `docs/decisions/668-build-limit-recovers.md`). The maximum is never above 999, the highest slot number. The snapshot has the 1-minute load, so the rule uses it, not the
 5-minute load (decision record `docs/decisions/389-build-slots.md`). A stale
-snapshot (section 29) keeps the last limit. The broker clock decides on stale
-and on newer. A lease above a lowered limit stays until it ends: the limit
-only stops new slots.
+snapshot (section 29) does not step the limit. The lowest limit and the maximum
+also apply to the stored limit when the snapshot is stale. The broker clock
+decides on stale and on newer. A lease above a lowered limit stays until it
+ends: the limit only stops new slots.
 
 **Take.** `POST .../build` with `{}`, `{"any": true}` or `{"host": "<label>"}`,
 and the optional `"wait": true` (role `lease`). Another field, a bad label,
