@@ -222,15 +222,16 @@ mod unix {
     }
 
     /// Issue #579: the session runs in the clone, so a relative
-    /// TOOL_CONFIG_DIR is the folder in the clone for the usage check too.
-    /// An empty folder of that name in the launch folder does not count.
+    /// TOOL_CONFIG_DIR starts in the clone for the usage check too. An empty
+    /// folder at the same place from the launch folder does not count.
     #[test]
     fn a_relative_login_folder_is_checked_in_the_clone() {
         let agent = codex_with_preflight();
         let env = AgentEnv::read(&agent.root().join("agent.env"))
             .unwrap()
             .unwrap();
-        let login = PathBuf::from(env.get("CLONE").unwrap()).join("login");
+        let clone = PathBuf::from(env.get("CLONE").unwrap());
+        let login = clone.parent().unwrap().join("login");
         std::fs::create_dir_all(login.join("sessions/2026/12/22")).unwrap();
         std::fs::write(login.join("auth.json"), "{}").unwrap();
         std::fs::write(
@@ -238,9 +239,10 @@ mod unix {
             "{\"type\":\"x\"}\n",
         )
         .unwrap();
-        agent.set_env(&[("TOOL_CONFIG_DIR", "login")]);
-        let launch = agent.root().join("launch");
-        std::fs::create_dir_all(launch.join("login")).unwrap();
+        agent.set_env(&[("TOOL_CONFIG_DIR", "../login")]);
+        let launch = agent.root().join("launch/here");
+        std::fs::create_dir_all(&launch).unwrap();
+        std::fs::create_dir_all(agent.root().join("launch/login")).unwrap();
         let mut child = agent
             .command(&["--rounds", "1"], "ok")
             .current_dir(&launch)
@@ -252,6 +254,104 @@ mod unix {
         let log = agent.log();
         assert!(log.contains("no rate_limits"), "{log}");
         assert!(!log.contains("not known yet"), "{log}");
+        assert!(agent.calls().is_empty(), "a session started");
+    }
+
+    /// A codex session gets the folders that it writes, and none of them
+    /// holds a file that the loop reads. The coor commands of a round still
+    /// keep their files.
+    #[test]
+    fn a_codex_session_writes_its_own_folders_only() {
+        let agent = Agent::new("codex", &[]);
+        let root = agent.root();
+        let coor = root.join("coor");
+        std::fs::write(coor.join("digest-mine.json"), "{\"version\":1,\"runs\":{}}").unwrap();
+        let ran = agent.run(&["--rounds", "1"], "ok");
+        assert_eq!(ran.code, Some(0), "{}\n{}", ran.stderr, agent.log());
+        let calls = agent.calls();
+        let roots = calls[0]
+            .lines()
+            .find_map(|l| l.strip_prefix("arg=sandbox_workspace_write.writable_roots="))
+            .expect("no writable folders");
+        let roots: Vec<PathBuf> = serde_json::from_str(roots).unwrap();
+        for kept in [
+            "agent.env",
+            "holds.json",
+            "STOP",
+            "runs/preflight.out",
+            "inbox.d/new.jsonl",
+            "coor/config.toml",
+            "coor/credentials",
+        ] {
+            let file = root.join(kept);
+            assert!(
+                !roots.iter().any(|r| file.starts_with(r)),
+                "{kept}: {roots:?}"
+            );
+        }
+        for needed in ["coor/outbox", "coor/state"] {
+            assert!(roots.contains(&root.join(needed)), "{needed}: {roots:?}");
+            assert!(root.join(needed).is_dir(), "{needed}");
+        }
+        assert!(coor.join("state/digest-mine.json").is_file());
+        assert!(agent.sessions()[0].contains("RESULT: DONE fake codex"));
+    }
+
+    /// With only the folders of the session open for a write, the coor
+    /// commands of a round work: a send and a status keep their files there.
+    #[test]
+    fn the_round_commands_need_only_the_session_folders() {
+        let agent = Agent::new("codex", &[]);
+        let ran = agent.run(&["--rounds", "1"], "ok");
+        assert_eq!(ran.code, Some(0), "{}\n{}", ran.stderr, agent.log());
+        let coor = agent.root().join("coor");
+        let mode =
+            |bits| std::fs::set_permissions(&coor, std::fs::Permissions::from_mode(bits)).unwrap();
+        mode(0o500);
+        let log = agent.root().join("loop.log").display().to_string();
+        let runs: Vec<_> = [
+            &["send", "--to", "all", "hello"][..],
+            &["status", "set", "session", "--watch", &log],
+            &["status", "clear"],
+        ]
+        .iter()
+        .map(|args| run::coor(&coor, args))
+        .collect();
+        mode(0o700);
+        for ran in runs {
+            assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+        }
+    }
+
+    /// A file of agent.env in the clone is refused at the start.
+    #[test]
+    fn a_login_folder_in_the_clone_is_refused_for_codex() {
+        let agent = Agent::new("codex", &[]);
+        let env = AgentEnv::read(&agent.root().join("agent.env"))
+            .unwrap()
+            .unwrap();
+        let login = PathBuf::from(env.get("CLONE").unwrap()).join("login");
+        std::fs::create_dir_all(&login).unwrap();
+        std::fs::write(login.join("auth.json"), "{}").unwrap();
+        agent.set_env(&[("TOOL_CONFIG_DIR", "login")]);
+        let ran = agent.run(&["--rounds", "1"], "ok");
+        assert_eq!(ran.code, Some(2), "{}", ran.stderr);
+        assert!(ran.stderr.contains("the login folder"), "{}", ran.stderr);
+        assert!(agent.calls().is_empty(), "a session started");
+    }
+
+    /// The session gets TMPDIR of TOOL_ENV_FILE and writes there, so a folder
+    /// that holds the agent is refused at the start.
+    #[test]
+    fn a_temporary_folder_that_holds_the_agent_is_refused_for_codex() {
+        let agent = Agent::new("codex", &[("TOOL_ENV_FILE", "tool.env")]);
+        let root = agent.root();
+        let file = root.join("tool.env");
+        std::fs::write(&file, format!("TMPDIR={}\n", root.display())).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let ran = agent.run(&["--rounds", "1"], "ok");
+        assert_eq!(ran.code, Some(2), "{}", ran.stderr);
+        assert!(ran.stderr.contains("the clone "), "{}", ran.stderr);
         assert!(agent.calls().is_empty(), "a session started");
     }
 }

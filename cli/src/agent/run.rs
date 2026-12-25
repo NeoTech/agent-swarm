@@ -131,7 +131,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
     tool_session::check_tool(tool, &config_dir, env("PATH").as_deref())
         .map_err(CoorError::Config)?;
     // A missing or bad TOOL_ENV_FILE or FOCUS_FILE is refused at the start too (#468).
-    extras::load(&agent_env, &layout.root, tool).map_err(CoorError::Config)?;
+    extras::ready(&agent_env, &layout, tool, env).map_err(CoorError::Config)?;
     let holds = Holds::read(&layout.root.join(HOLDS_FILE))?;
     signals::install();
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
