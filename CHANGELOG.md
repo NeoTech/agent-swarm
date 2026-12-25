@@ -18,6 +18,10 @@ changes only the broker. It has no new command and no new option.
   - No step by a person is necessary after the update. A restored backup works
     too.
 
+Release workflow and documents only:
+
+- The release workflow stops when the commit of the tag is not on `main` (#643).
+
 ### Upgrade notes (0.1.23)
 
 - **Order.** Export a snapshot of each channel. Deploy the broker. Run the live
