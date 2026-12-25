@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Changed: a headless codex session writes only the folders that it needs
+  (#641).** The folders of `coor agent run` for codex are the clone and its
+  `.git`, `registry` and `git` of the cargo folder, the sccache folder, and
+  `coor/outbox` and `coor/state` of the agent folder. Before, they were the
+  full agent folder and the full cargo folder.
+  - The loop makes `coor/state` and moves `digest-mine.json` and the
+    `watch-*.txt` files there. No step by a person is necessary.
+  - The login folder, `TOOL_ENV_FILE`, the coor program and each folder of
+    `PATH` must be outside the folders of the session. If one is inside, the
+    loop names it and starts no session.
+  - A session makes a worktree in the clone or in the temporary folder, not
+    next to the clone.
+  - Update the `coor` that the sessions find on `PATH` together with the loop.
+- **Changed: the staging folder of `coor self-update` and
+  `coor install --release` has mode 700 (#641).**
+
 ## 0.1.22 (2026-12-24)
 
 Read the [upgrade notes](#upgrade-notes-0122) before you upgrade. This release

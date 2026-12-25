@@ -37,7 +37,7 @@ pub fn check_upgrade(current: &str, tag: &str, force: bool) -> Result<(), CoorEr
     }
 }
 
-/// A unique staging directory. It never reads the settings folder.
+/// A unique staging directory that only the user can open. It never reads the settings folder.
 pub struct TempDir {
     pub path: PathBuf,
 }
@@ -49,7 +49,11 @@ impl TempDir {
             .map_err(|_| CoorError::Io("cannot make a staging directory name".into()))?;
         let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
         let path = std::env::temp_dir().join(format!("coor-release-{suffix}"));
-        std::fs::create_dir(&path)
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+            .create(&path)
             .map_err(|_| CoorError::Io("cannot create a staging directory".into()))?;
         Ok(Self { path })
     }
@@ -213,6 +217,15 @@ mod tests {
         ] {
             assert!(check_tag(tag).is_err());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_user_can_open_the_staging_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let stage = TempDir::new().unwrap();
+        let mode = std::fs::metadata(&stage.path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 
     #[test]

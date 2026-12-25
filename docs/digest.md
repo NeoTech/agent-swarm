@@ -248,7 +248,8 @@ coor digest --mine of NeoTech/Camcraft for NeoTech at 2026-12-12T01:22:31Z (sinc
   `Agent:` line shows the agent id, because many agents share one account.
 - **The state.** The time of the run, the open PRs and the keys of the last
   minutes are in `digest-mine.json` in the settings folder (`--home`, then
-  `COOR_HOME`, then `~/.coor`), one entry for each repository and author.
+  `COOR_HOME`, then `~/.coor`), or in its `state` folder when it has one
+  (a codex agent of `coor agent run`), one entry for each repository and author.
   A run reads again 10 minutes before the last run and does not list a
   change twice. Give each agent its own settings folder, as for the other
   commands.
