@@ -2,6 +2,7 @@
 import { MAX_STALL_MIN, MIN_STALL_MIN } from "./agent_status.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import { BROKER_AGENT, type Envelope, RETENTION_MS, type Result, refusalResponse, refuse } from "./protocol.js";
+import { appendFirst, checkStorable } from "./stored_text.js";
 
 /** The default stall limit of a job with a log, in minutes (the same as a watched session). */
 export const DEFAULT_JOB_STALL_MIN = 20;
@@ -103,13 +104,16 @@ export function jobView(row: Record<string, unknown>, now: number): JobView {
   };
 }
 
+type NoticeView = Pick<JobView, "owner" | "name" | "stall_min" | "limit_min" | "reason">;
+
+const noticeReason = (view: NoticeView): string =>
+  view.reason === "over_time"
+    ? `it ran past its limit of ${view.limit_min ?? 0} minutes`
+    : `its log did not grow for ${view.stall_min ?? 0} minutes`;
+
 /** The one line of the notice to the owner. It has no path: a log path stays on the host. */
-export function noticeBody(view: JobView): string {
-  const why =
-    view.reason === "over_time"
-      ? `it ran past its limit of ${view.limit_min ?? 0} minutes`
-      : `its log did not grow for ${view.stall_min ?? 0} minutes`;
-  return `the job ${view.name} of ${view.owner} is stalled: ${why}`;
+export function noticeBody(view: NoticeView): string {
+  return `the job ${view.name} of ${view.owner} is stalled: ${noticeReason(view)}`;
 }
 
 /** The job table of one channel. One row for each running job: the key is the owner and the name. */
@@ -182,6 +186,9 @@ export class JobTable {
       sql.exec("DELETE FROM jobs WHERE owner = ? AND name = ?", owner, input.name);
       return Response.json({ ended });
     }
+    // The name is checked in the form in which each notice stores it. A name that an older broker stored can fail
+    // this check, so only a start has it: such a job still takes its progress and its end.
+    for (const reason of ["no_growth", "over_time"] as const) checkStorable(noticeBody({ ...input, owner, reason }));
     const count = Number(sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE owner = ?", owner).toArray()[0]?.["n"] ?? 0);
     if (find() === undefined && count >= MAX_JOBS_PER_OWNER)
       return refusalResponse({
@@ -205,26 +212,24 @@ export class JobTable {
 
 /**
  * One notice to the owner of each job that became stalled. The mark and the message are one transaction,
- * so a job gets one notice for one run, however often this runs. The caller sends the messages to the readers.
+ * so a job gets one notice for one run, however often this runs. A name that the log does not store is left out of
+ * the notice of its own job, and each other job gets its notice. The caller sends the messages to the readers.
  */
 export function appendJobNotices(storage: LogStorage, log: MessageLog, jobs: JobTable, now: number): Envelope[] {
   const channel = log.channelName();
   if (channel === null) return [];
   return storage.transactionSync(() =>
-    jobs.takeNotices(now).map(
-      (view) =>
-        log.append(
-          {
-            channel,
-            from: BROKER_AGENT,
-            to: view.owner,
-            body: noticeBody(view),
-            nonce: null,
-            kind: "event",
-            event: JOB_STALLED_EVENT,
-          },
-          now,
-        ).message,
-    ),
+    jobs.takeNotices(now).flatMap((view) => {
+      const forms = [noticeBody(view), `a job of ${view.owner} is stalled: ${noticeReason(view)}`].map((body) => ({
+        channel,
+        from: BROKER_AGENT,
+        to: view.owner,
+        body,
+        nonce: null,
+        kind: "event" as const,
+        event: JOB_STALLED_EVENT,
+      }));
+      return appendFirst(log, forms, now) ?? [];
+    }),
   );
 }
