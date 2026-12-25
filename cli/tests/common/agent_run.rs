@@ -127,6 +127,24 @@ impl Agent {
         agent
     }
 
+    /// An agent of `tool` with the preflight on and no host limits: the load,
+    /// the disk and the memory of the computer do not change the result (#654).
+    pub fn with_preflight(tool: &str) -> Agent {
+        let agent = Agent::new(tool, &[("PREFLIGHT", "on")]);
+        agent.add_config(
+            "\n[preflight]\nmin_disk_gb = 0\nmax_load = 1e9\nmin_memory_mb = 0\nmax_swap_percent = 100\n",
+        );
+        agent
+    }
+
+    /// Add `text` at the end of the `config.toml` of the agent.
+    pub fn add_config(&self, text: &str) {
+        let config = self.root().join("coor/config.toml");
+        let mut all = std::fs::read_to_string(&config).unwrap();
+        all.push_str(text);
+        std::fs::write(&config, all).unwrap();
+    }
+
     pub fn root(&self) -> PathBuf {
         self.f.root()
     }
