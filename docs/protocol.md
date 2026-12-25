@@ -1035,7 +1035,11 @@ A renewal that succeeded is not repeated for 5 minutes: the next request in that
   GitHub login, with any console alias. The case of the login has no
   effect. It never revokes an agent token.
 - `{"all": true}`: each token of the channel (the kill switch). The broker
-  also closes each stream of the channel.
+  also closes each stream of the channel, turns GitHub sign-in off
+  (`login/config`), and ends each live approval of an outside account
+  (section 17) and of a runner host (section 31). A pending access request
+  and the console allow-list stay. The answer also has `"login": "off"` and
+  `access_ended`: the logins of the ended approvals (#642).
 
 Each form can also have `reason` (one line of 1 to 200 characters) for the
 audit line.
@@ -1044,7 +1048,9 @@ The answer is `200` with `{"revoked": [<token id>, ...]}`: the tokens that
 this request revoked. The broker checks the table on each request, so the
 next request with a revoked token gets `401`. For an ended console
 session, the message is `session ended: <reason>`. The broker closes each open
-stream of a revoked token with the WebSocket close code `4401`. A revoked
+stream of a revoked token with the WebSocket close code `4401`. From then on
+the stream gets no frame, and a frame of the client has no effect, also when
+the client does not answer the close. A revoked
 token never becomes valid again.
 
 **Revoke of the own token** (#254). `POST .../identity/revoke` with an
@@ -1590,6 +1596,9 @@ GitHub account id: `pending`, `approved`, `denied` or `revoked`.
 - `revoke` revokes each live login token of the account (each role except
   `console`, whatever the agent name) in the same transaction and closes its streams. The answer has
   `revoked_tokens`.
+- The kill switch (section 13) sets each live approval to `revoked`. An
+  approval does not come back when the sign-in is turned on: an admin approves
+  the login again.
 - Each request and each decision writes one audit entry: `access_request`,
   `access_approve`, `access_deny` or `access_revoke`, with `target`
   `access for github:<login>`.
@@ -1990,6 +1999,23 @@ target broker time, whichever is earlier. Restore refuses a live legacy
 lease. A restored lease keeps its source times. If the source clock is
 ahead, the lease can thus live at most 5 minutes longer by the target
 clock. It still has one holder.
+
+Restore also has limits for the counters and for the last message time
+(#642). The last sequence, the queue serial and the train serials are at most
+9006199254740991 (10^12 below the largest exact integer of JSON readers). The
+last message time is at most 5 minutes after the export time. The hard limit
+and the gate deadlines of a train are within the longest times that the train
+rules permit.
+
+An older broker could restore a snapshot past these limits. Such a channel
+repairs itself after the update. With a sequence past the limit, the kept
+messages get new numbers from 1000000000001, in the same order; `reply_to` and
+the read positions of the inbox follow. A reader with a cursor from before
+the restore gets a `gap` and then each kept message. A reader with a cursor
+above the new last sequence gets `400 bad_request`: start it one time with
+`coor monitor --from 0`. A message time that is more than 10 minutes ahead of the broker
+clock becomes the time of the repair. A queue or train serial past the limit
+starts again from 1 with the same order.
 
 Export writes format 2. Format 2 adds `workflow`: the queue state. It
 holds the merge hold and its reason, the queue rules, and each review and

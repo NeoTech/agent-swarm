@@ -27,6 +27,7 @@ import { SEEN_PATH } from "./token_leaks.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
 import { RUNNERS_ADMIN_PATH, RUNNERS_PATH, RunnerService } from "./runner_service.js";
+import { StreamDesk } from "./stream_desk.js";
 import { failedRequest } from "./stored_text.js";
 import { openStream } from "./stream_open.js";
 import { subscribe } from "./stream_replay.js";
@@ -51,6 +52,7 @@ export class Channel implements DurableObject {
   private readonly workflow: WorkflowDesk;
   private readonly tally: ModelTally;
   private readonly runners: RunnerService;
+  private readonly streams: StreamDesk;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -64,6 +66,7 @@ export class Channel implements DurableObject {
     this.ops = new Operations(state.storage, this.log);
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
     const tokens = new TokenTable(state.storage);
+    this.streams = new StreamDesk(state, tokens);
     this.console = new ConsoleDesk(state.storage, this.log);
     this.tally = new ModelTally(state.storage);
     const sessions = new ConsoleSessions(state.storage, tokens, this.audit, githubVerifier(env), githubRenewer(env));
@@ -107,7 +110,7 @@ export class Channel implements DurableObject {
         // The leak check of the Worker (#154). Only the Worker reaches this path; the token hashes are the proof.
         const seen = this.admin.seen(await request.json(), Date.now());
         if (seen.auditLine !== undefined) console.log(seen.auditLine);
-        if (seen.closeTokens.length > 0) this.closeStreams(new Set(seen.closeTokens), "token revoked");
+        if (seen.closeTokens.length > 0) this.streams.close(new Set(seen.closeTokens), "token revoked");
         return seen.response;
       }
       const action = actionOf(url.pathname);
@@ -175,7 +178,7 @@ export class Channel implements DurableObject {
       if (admin !== null) {
         if (admin.auditLine !== undefined) console.log(admin.auditLine);
         if (admin.closeAll || admin.closeTokens.length > 0)
-          this.closeStreams(admin.closeAll ? null : new Set(admin.closeTokens), "token revoked");
+          this.streams.close(admin.closeAll ? null : new Set(admin.closeTokens), "token revoked");
         return admin.response;
       }
       if (url.pathname === "/send" && request.method === "POST") {
@@ -292,29 +295,7 @@ export class Channel implements DurableObject {
   }
 
   private broadcast(message: Envelope, now: number): void {
-    const frame = JSON.stringify(this.aliases.message(message));
-    for (const ws of this.state.getWebSockets()) {
-      const state = socketState(ws);
-      if (state === null) {
-        // A stream with no good state (from an older broker version) must not stay open and silent: the reader connects again and replays from its cursor.
-        closeSocket(ws, "no reader state", 1011);
-        continue;
-      }
-      if (!state.subscribed) continue;
-      if (state.expires !== null && now >= state.expires) {
-        closeSocket(ws, "token expired");
-        continue;
-      }
-      sendFrame(ws, frame);
-    }
-  }
-
-  /** Close the streams of the given token ids, or each stream for null. A revoked agent gets no more messages. */
-  private closeStreams(tokens: Set<string> | null, reason: string): void {
-    for (const ws of this.state.getWebSockets()) {
-      const token = socketState(ws)?.token ?? null;
-      if (tokens === null || (token !== null && tokens.has(token))) closeSocket(ws, reason);
-    }
+    this.streams.broadcast(JSON.stringify(this.aliases.message(message)), now);
   }
 
   private sendRefusal(ws: WebSocket, refusal: Refusal): void {
@@ -323,16 +304,9 @@ export class Channel implements DurableObject {
 
   async webSocketMessage(ws: WebSocket, frame: string | ArrayBuffer): Promise<void> {
     try {
-      const state = socketState(ws);
-      if (state === null) {
-        ws.close(1011, "no reader state");
-        return;
-      }
       const now = Date.now();
-      if (state.expires !== null && now >= state.expires) {
-        closeSocket(ws, "token expired");
-        return;
-      }
+      const state = this.streams.reader(ws, now);
+      if (state === null) return;
       const parsed = parseClientFrame(frame);
       if (!parsed.ok) {
         this.sendRefusal(ws, parsed.refusal);
