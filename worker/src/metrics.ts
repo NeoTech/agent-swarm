@@ -29,13 +29,14 @@ export class Metrics {
     this.storage.sql.exec("DELETE FROM metric_counts WHERE hour >= 0 AND hour < ?", hour);
   }
 
-  http(route: string, status: number, send: boolean, now: number): void {
+  /** Count `amount` HTTP answers of one kind. */
+  http(route: string, status: number, send: boolean, now: number, amount = 1): void {
     this.storage.transactionSync(() => {
-      this.count(`http.${route}.${Math.floor(status / 100)}xx`, now);
-      if (status === 429) this.count(`http.${route}.429`, now);
+      this.count(`http.${route}.${Math.floor(status / 100)}xx`, now, amount);
+      if (status === 429) this.count(`http.${route}.429`, now, amount);
       if (send && status >= 400) {
         const reason = status === 401 || status === 403 ? "auth" : String(status);
-        this.count(`messages.refused.${reason}`, now);
+        this.count(`messages.refused.${reason}`, now, amount);
       }
     });
   }

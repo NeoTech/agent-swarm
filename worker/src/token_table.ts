@@ -1,5 +1,6 @@
 // Token table of one channel on SQLite: only the SHA-256 hash of a token is kept, with its agent, role, limits, expiry and revocation (docs/protocol.md, section 13); Cloudflare Durable Objects SQLite storage API docs, NeoTech/agent-swarm#6.
 
+import { ACCOUNT_SHARE, SMALL_ACCOUNT, tableRoom } from "./account_share.js";
 import type { SessionInfo } from "./console_sessions.js";
 import type { LogStorage } from "./log.js";
 import { type Refusal, type Result, refuse } from "./protocol.js";
@@ -129,14 +130,12 @@ export class TokenTable {
     );
   }
 
-  private liveCount(now: number, agent: string | null): number {
-    const sql = this.storage.sql;
-    const live = "revoked_ms IS NULL AND expires_ms > ?";
-    const rows =
-      agent === null
-        ? sql.exec(`SELECT COUNT(*) AS n FROM tokens WHERE ${live}`, now).toArray()
-        : sql.exec(`SELECT COUNT(*) AS n FROM tokens WHERE ${live} AND agent = ?`, now, agent).toArray();
-    return num(rows[0], "n");
+  /** The agent of each live token, one item for each token. */
+  private liveAgents(now: number): string[] {
+    return this.storage.sql
+      .exec("SELECT agent FROM tokens WHERE revoked_ms IS NULL AND expires_ms > ?", now)
+      .toArray()
+      .map((row) => text(row, "agent"));
   }
 
   /**
@@ -147,17 +146,24 @@ export class TokenTable {
     return this.storage.transactionSync(() => {
       const sql = this.storage.sql;
       this.purge(now);
-      if (this.liveCount(now, input.agent) >= MAX_TOKENS_PER_AGENT) {
-        // A suspended console session is live (#303). Its holder or an admin can revoke it.
-        const how = "a token can revoke itself, and an admin can revoke any token; a suspended console session counts";
+      // A suspended console session is live (#303). Its holder or an admin can revoke it.
+      const how = "a token can revoke itself, and an admin can revoke any token; a suspended console session counts";
+      const live = this.liveAgents(now);
+      if (live.filter((agent) => agent === input.agent).length >= MAX_TOKENS_PER_AGENT) {
         return refuse(
           409,
           "token_limit",
           `the agent has ${MAX_TOKENS_PER_AGENT} live tokens: revoke one first (${how})`,
         );
       }
-      if (this.liveCount(now, null) >= MAX_TOKENS_PER_CHANNEL) {
-        return refuse(409, "token_limit", `the channel has ${MAX_TOKENS_PER_CHANNEL} live tokens: revoke one first`);
+      const room = tableRoom(live, input.agent, MAX_TOKENS_PER_CHANNEL);
+      if (room !== "room") {
+        const full = {
+          account: `the GitHub account has ${ACCOUNT_SHARE} or more live tokens: revoke one first (${how})`,
+          reserve: `the last places of the channel are for accounts with less than ${SMALL_ACCOUNT} live tokens: revoke one first (${how})`,
+          channel: `the channel has ${MAX_TOKENS_PER_CHANNEL} live tokens: revoke one first`,
+        };
+        return refuse(409, "token_limit", full[room]);
       }
       // A second token with the id of a kept row is refused by the primary key. The caller makes a new id.
       if (sql.exec("SELECT id FROM tokens WHERE id = ?", id).toArray()[0] !== undefined) {

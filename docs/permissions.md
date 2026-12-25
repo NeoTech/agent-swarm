@@ -425,7 +425,7 @@ coor: audit {"who":"m5-coordinator (token 9f2c41d07a6be385)","what":"forced_rele
 The channel keeps each entry in its storage for 30 days. The entry and the
 operation commit in one transaction. The security entries (`token_issue`,
 `token_revoke`, `kill_switch`, `token_login`, `console_login`,
-`profile_set`, `console_allow`, `console_deny`, `console_suspend`,
+`profile_set`, `profile_remove`, `console_allow`, `console_deny`, `console_suspend`,
 `console_resume`, `access_request`, `access_approve`, `access_deny`,
 `access_revoke` and each `runner_` operation) have their own cap of 20,000 entries. The other entries have
 a cap of 5,000 entries. Thus many commands or messages cannot push a token

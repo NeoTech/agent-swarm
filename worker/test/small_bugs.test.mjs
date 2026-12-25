@@ -46,7 +46,7 @@ test("a refused method of the profile routes names the methods that the route ta
     return [answer.status, (await answer.json()).error.message];
   };
   assert.deepEqual(await put("profile"), [405, "profile needs POST"]);
-  assert.deepEqual(await put("profiles"), [405, "profiles needs GET or POST"]);
+  assert.deepEqual(await put("profiles"), [405, "profiles needs GET, POST or DELETE"]);
 });
 
 // A checkout of a release tag has this version. The answer must not depend on the git tags of the checkout.

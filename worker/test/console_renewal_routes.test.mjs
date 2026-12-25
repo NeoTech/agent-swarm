@@ -127,6 +127,19 @@ test("console/renew answers each failure with a code and no token text", async (
   assert.doesNotMatch(logs(), /gh[our]_TEST/);
 });
 
+test("one session can ask for 10 renewals in one minute", async (t) => {
+  const { github, call, session, renew } = await setup(t);
+  const { token } = await session();
+  github.mode = "500";
+  for (let i = 0; i < 10; i++) assert.equal((await renew(token)).status, 502);
+  const limited = await renew(token);
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get("Retry-After")) > 0);
+  assert.equal(await code(limited), "rate_limited");
+  assert.equal(github.renewals.length, 10);
+  assert.equal((await call("identity", token)).status, 200, "the session stays");
+});
+
 test("an unknown refresh error after the access token ended is a refusal, not 24 hours of access", async (t) => {
   const { github, call, session, renew, logs } = await setup(t);
   const { token } = await session();

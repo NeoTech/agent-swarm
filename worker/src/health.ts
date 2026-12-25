@@ -2,6 +2,7 @@
 
 import { OBJECT_ORIGIN, authHeader } from "./forward.js";
 import { readBounded } from "./body.js";
+import { CallerWindow, addressKey } from "./caller_window.js";
 import { BROKER_FEATURES } from "./features.js";
 import type { Env } from "./index.js";
 import { PROTOCOL_VERSION, errorResponse } from "./protocol.js";
@@ -34,10 +35,12 @@ function diagnostic(text: string, env: Env): string {
 }
 
 const PROBE_TTL_MS = 20_000;
-const IP_LIMIT = 30;
-const MAX_IPS = 4096;
-const attempts = new Map<string, number>();
-let windowEnd = 0;
+/**
+ * The requests of one address in one probe period. The CLI checks health before
+ * most calls and a whole fleet can have one address. All requests share one probe.
+ */
+export const PUBLIC_HEALTH_LIMIT = 2400;
+const attempts = new CallerWindow(PUBLIC_HEALTH_LIMIT, PROBE_TTL_MS);
 
 type ProbeResult = { status: number; body: string };
 let cached: { result: ProbeResult; expiresAt: number } | undefined;
@@ -49,20 +52,15 @@ function validateHealth(request: Request, url: URL): Response | undefined {
 }
 
 function limitPublicHealth(request: Request, now: number): Response | undefined {
-  if (now >= windowEnd) {
-    attempts.clear();
-    windowEnd = now + PROBE_TTL_MS;
-  }
-  const header = request.headers.get("CF-Connecting-IP") ?? "";
-  const ip = /^[0-9a-f:.]{1,45}$/i.test(header) ? header : "";
-  const count = attempts.get(ip);
-  if (count === IP_LIMIT || (count === undefined && attempts.size >= MAX_IPS)) {
+  const address = addressKey(request);
+  const wait = attempts.wait(address, now);
+  if (wait > 0) {
     const response = errorResponse(429, "rate_limited", "too many public health requests");
-    response.headers.set("Retry-After", String(Math.ceil((windowEnd - now) / 1000)));
+    response.headers.set("Retry-After", String(wait));
     response.headers.set("Cache-Control", "no-store");
     return response;
   }
-  attempts.set(ip, (count ?? 0) + 1);
+  attempts.count(address, now);
 }
 
 async function refreshPublicHealth(env: Env): Promise<ProbeResult> {

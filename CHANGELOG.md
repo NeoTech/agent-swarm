@@ -58,6 +58,30 @@
   `gh`, `install.sh`, `install.ps1` and `coor self-update` accept only the
   signature for the release tag of the command. An installer script that is not
   complete does nothing.
+- **Changed (broker): each caller has its own limits (#647).** Update the
+  broker. An older CLI works with the new broker.
+  - GitHub login: 20 logins in one minute for each GitHub account. The broker
+    counts a login before it asks GitHub. A login of an account that it does not
+    know counts for its address.
+  - A console session can ask for 10 renewals of its GitHub sign-in in one
+    minute.
+  - One GitHub account can have at most 256 live tokens and 256 agent profiles
+    in a channel (`409 token_limit`, `409 profile_limit`). The last 128 of the
+    512 places are for accounts with less than 16. At a limit, the profiles of
+    ended logins with no text go first, each with an audit entry. A profile
+    whose owner an admin set stays.
+  - Each token can make 240 calls that write in one minute, plus its message
+    limit (`429 rate_limited` with `Retry-After`). A call that stops work or
+    removes access is never refused. 60 agents used at most 21 of 300 in a
+    measured minute.
+  - Only a verified sign-in makes the storage of a channel.
+  - Public health: 2400 checks in 20 seconds for each address, so many agents
+    can share one address.
+  - A channel that is at a limit from an older version takes other accounts
+    after the update, with no step by a person.
+- **New: `coor admin profile remove <agent>` (#647).** An admin or
+  channel-admin removes one agent profile. It needs a broker with the feature
+  `profile-remove`; with an older broker it exits 3 and changes nothing.
 
 ## 0.1.23 (2026-12-24)
 
