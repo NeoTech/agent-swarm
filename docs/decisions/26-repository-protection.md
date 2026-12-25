@@ -50,6 +50,9 @@ gives reporters the private form and describes the scope.
 Run `node --test scripts/repository-protection.test.mjs` from the
 repository root to check the files locally.
 
+Release tags have their own ruleset. See
+[rules for release tags](524-release-tag-rules.md).
+
 [ruleset]: ../../.github/rulesets/main.json
 [ci]: ../../.github/workflows/ci.yml
 [owners]: ../../.github/CODEOWNERS
