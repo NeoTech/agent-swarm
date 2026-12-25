@@ -77,7 +77,12 @@ pub struct Agent {
 impl Agent {
     /// An agent of `tool` with short sleeps and no preflight, and `extra` in agent.env.
     pub fn new(tool: &str, extra: &[(&str, &str)]) -> Agent {
-        let f = Fixture::new();
+        // A codex session writes the temporary folder, so the loop refuses a
+        // codex agent in it.
+        let f = match tool {
+            "codex" => Fixture::in_folder(Path::new(env!("CARGO_TARGET_TMPDIR"))),
+            _ => Fixture::new(),
+        };
         let first = f.first();
         assert_eq!(first.code, Some(0), "{}\n{}", first.stdout, first.stderr);
         let real = std::fs::canonicalize(&f.real).unwrap();

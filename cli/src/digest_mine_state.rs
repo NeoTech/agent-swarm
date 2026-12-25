@@ -80,9 +80,9 @@ fn read_file(path: &Path) -> Result<StateFile, CoorError> {
     Ok(file)
 }
 
-/// The path of the state file in this settings folder.
+/// The path of the state file of this settings folder.
 pub fn path(home: &Path) -> PathBuf {
-    home.join(STATE_FILE)
+    crate::session_folders::state_file(home, STATE_FILE)
 }
 
 /// The last run for this key, if there is one. A file that cannot be read

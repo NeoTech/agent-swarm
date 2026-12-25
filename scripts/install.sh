@@ -15,9 +15,11 @@ case "$kind" in
   cli|worker|update) ;;
   *) echo 'Invalid asset kind.' >&2; exit 1 ;;
 esac
-stage=$(mktemp -d)
-pending=
-trap 'rm -rf "$stage"; if [ -n "$pending" ]; then rm -f "$pending"; fi' 0
+# The staging folder (mode 700) is next to the destination, not in the temporary
+# folder. The last step is then one rename.
+mkdir -p "$(dirname "$destination")"
+stage=$(mktemp -d "$(dirname "$destination")/.coor-install.XXXXXX")
+trap 'rm -rf "$stage"' 0
 trap 'exit 1' HUP INT TERM
 
 # Issue #454: the release page answers with a redirect to .../releases/tag/<tag>, and
@@ -135,12 +137,8 @@ if [ "$kind" = worker ]; then
   printf 'Installed the %s Worker bundle to %s.\n' "$tag" "$destination"
   exit 0
 fi
-mkdir -p "$(dirname "$destination")"
-pending=$(mktemp "$(dirname "$destination")/.coor-install.XXXXXX")
-cp "$binary" "$pending"
-chmod 755 "$pending"
-mv -f "$pending" "$destination"
-pending=
+chmod 755 "$binary"
+mv -f "$binary" "$destination"
 # The caller prints "Updated coor X -> Y".
 if [ "$kind" = update ]; then
   exit 0

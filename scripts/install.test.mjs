@@ -1,9 +1,9 @@
 // Mock installer checks for issue #75; GitHub Releases and Cargo commands run only as local stubs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
@@ -49,6 +49,7 @@ case "$(basename "$0")" in
         printf "HTTP/2 $code\\r\\n\${extra}\\r\\n" > "$headers"
         printf "$code" ;;
       */SHA256SUMS)
+        printf '%s' "$out" > "$FIXTURE/staged"
         if [ "$SCENARIO" = checksum ]; then printf '%064d  coor-v0.1.0-x86_64-unknown-linux-gnu\\n' 0 > "$out"
         else cp "$FIXTURE/checksum" "$out"; fi ;;
       */coor-*) cp "$FIXTURE/binary" "$out" ;;
@@ -128,6 +129,15 @@ test("installer: an update gives no first-install hints", () => {
     assert.equal(readFileSync(destination, "utf8"), binary);
     assert.equal(result.stdout, "");
     assert.doesNotMatch(result.stderr, /PATH|coor join/);
+  });
+});
+
+test("installer: the download is staged next to the destination and the stage is removed", () => {
+  withInstaller("release", (destination) => ["v0.1.0", destination], (result, destination, folder) => {
+    assert.equal(result.status, 0, result.stderr);
+    const staged = readFileSync(join(folder, "staged"), "utf8");
+    assert.equal(dirname(dirname(staged)), dirname(destination));
+    assert.deepEqual(readdirSync(dirname(destination)), ["coor"]);
   });
 });
 

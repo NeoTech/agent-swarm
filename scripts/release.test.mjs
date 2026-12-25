@@ -7,6 +7,7 @@ import {
   mkdirSync,
   writeFileSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   existsSync,
@@ -188,7 +189,13 @@ test("self-update replaces a copy only after verification and refuses a downgrad
   try {
     const executable = join(f.root, "coor");
     copyFileSync(binary, executable);
-    const env = { PATH: f.bin, HOME: join(f.root, "home"), FIXTURE: f.root };
+    // The staging folder is next to the program: no temporary folder is necessary.
+    const env = {
+      PATH: f.bin,
+      HOME: join(f.root, "home"),
+      FIXTURE: f.root,
+      TMPDIR: join(f.root, "absent"),
+    };
     const before = readFileSync(executable);
     const refused = spawnSync(executable, ["self-update", "--to", "v0.0.0"], {
       env,
@@ -239,6 +246,7 @@ test("install --release verifies a Worker before a Cloudflare dry run", () => {
           COOR_HOME: home,
           COOR_CF_API_URL: "http://127.0.0.1:1",
           FIXTURE: f.root,
+          TMPDIR: join(f.root, "absent"),
         },
         encoding: "utf8",
       },
@@ -251,6 +259,7 @@ test("install --release verifies a Worker before a Cloudflare dry run", () => {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /would upload 1 modules/);
     assert.match(result.stdout, /dry run: no call is made/);
+    assert.deepEqual(readdirSync(home), ["cloudflare.json"]);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

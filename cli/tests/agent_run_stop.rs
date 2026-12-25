@@ -350,7 +350,7 @@ mod unix {
 
     #[test]
     fn a_monitor_more_than_1000_messages_behind_jumps_forward_with_a_log_line() {
-        let agent = Agent::new("codex", &[]);
+        let agent = Agent::new("claude", &[]);
         std::fs::write(agent.root().join("STOP"), "x\n").unwrap();
         // The first start sets the cursor at the newest message (none yet).
         let mut child = agent.spawn(&[], "ok");
