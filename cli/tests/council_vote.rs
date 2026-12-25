@@ -25,7 +25,7 @@ fn fill(broker: &Broker, count: usize, ts: &Value) {
     for n in 0..count {
         let seq = log.len() + 1;
         log.push(json!({
-            "v": 1, "seq": seq, "ts": ts, "channel": broker.state.channel,
+            "v": 1, "seq": seq, "ts": ts, "channel": common::CHANNEL,
             "from": "w-9", "to": "all", "kind": "msg", "body": format!("work {n}")
         }));
     }
