@@ -12,11 +12,14 @@ use crate::settings;
 mod act;
 #[path = "council_live.rs"]
 mod live;
+#[path = "council_options.rs"]
+mod options;
 #[path = "council_view.rs"]
 mod view;
 
 use act::{close, find, reply, seek, settle};
 use live::Live;
+use options::vote_options;
 
 pub const USAGE: &str = "\
 Usage: coor council seek \"<question>\" [--options \"<A>; <B>\"] [--rounds <1-8>]
