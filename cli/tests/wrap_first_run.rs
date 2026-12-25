@@ -7,10 +7,11 @@ mod common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use common::run::{coor_command, finish};
+use common::tied::Started;
 use common::wrap_fake::{setup, wait};
 use common::Broker;
 
@@ -53,7 +54,7 @@ fn codex_command(home: &Path, dir: &Path, words: &[&str]) -> Command {
     command
 }
 
-fn spawn(home: &Path, dir: &Path) -> Child {
+fn spawn(home: &Path, dir: &Path) -> Started {
     let script = dir.join("start_tool.sh");
     let words = ["wrap", "--tool", "codex", "--", "sh"];
     let paths = [script.to_str().unwrap(), dir.to_str().unwrap()];
@@ -61,6 +62,7 @@ fn spawn(home: &Path, dir: &Path) -> Child {
         .stdout(Stdio::null())
         .spawn()
         .unwrap()
+        .into()
 }
 
 /// Write a session file with no usage that coor can read.

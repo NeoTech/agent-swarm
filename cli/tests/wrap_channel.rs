@@ -14,6 +14,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use common::run::{coor_command, finish};
+use common::tied::{tie, Started};
 use common::Broker;
 use serde_json::{json, Value};
 
@@ -57,13 +58,14 @@ fn fake_claude_mcp_client() {
         .iter()
         .map(|a| a.as_str().unwrap())
         .collect();
-    let mut child = Command::new(server["command"].as_str().unwrap())
+    let mut command = Command::new(server["command"].as_str().unwrap());
+    command
         .args(&server_args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(std::fs::File::create(dir.join("server.err")).unwrap())
-        .spawn()
-        .unwrap();
+        .stderr(std::fs::File::create(dir.join("server.err")).unwrap());
+    tie(&mut command);
+    let mut child = Started::from(command.spawn().unwrap());
     let mut stdin = child.stdin.take().unwrap();
     let stdout = BufReader::new(child.stdout.take().unwrap());
     let into = dir.clone();
@@ -142,7 +144,7 @@ fn setup(agent: &str, wrap: &str) -> (Broker, PathBuf, PathBuf) {
     (broker, home, dir)
 }
 
-fn start_wrap(home: &Path, dir: &Path, mode: &str) -> std::process::Child {
+fn start_wrap(home: &Path, dir: &Path, mode: &str) -> Started {
     let fake = dir.join("fake.sh");
     let mut command = coor_command(
         home,
@@ -160,7 +162,7 @@ fn start_wrap(home: &Path, dir: &Path, mode: &str) -> std::process::Child {
     command
         .env("COOR_480_TEST_BIN", std::env::current_exe().unwrap())
         .stdout(Stdio::null());
-    command.spawn().unwrap()
+    command.spawn().unwrap().into()
 }
 
 #[test]

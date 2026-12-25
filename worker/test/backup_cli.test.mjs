@@ -1,12 +1,12 @@
 // Real CLI backup and recovery commands against local workerd; temporary private homes and generated credentials from issue #20.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { chmod, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { spawnTied } from "../scripts/tied.mjs";
 import { BASE, replay, send } from "./support/broker.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
 import { issueToken, startTokenBroker } from "./support/tokens.mjs";
@@ -24,7 +24,7 @@ async function home(root, url, token) {
 }
 
 function launch(folder, args) {
-  const child = spawn(BIN, args, {
+  const child = spawnTied(BIN, args, {
     env: { COOR_HOME: folder, PATH: process.env.PATH ?? "" },
     stdio: ["ignore", "pipe", "pipe"],
   });

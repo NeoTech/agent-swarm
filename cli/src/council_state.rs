@@ -18,10 +18,16 @@ pub const DEFAULT_OPTIONS: [&str; 2] = ["yes", "no"];
 mod parse;
 pub use parse::*;
 
+#[path = "council_vote.rs"]
+mod vote;
+pub use vote::*;
+
 /// One answer in the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     pub seq: u64,
+    /// The broker time, in seconds from 1970-01-01 UTC.
+    pub ts: i64,
     pub round: u8,
     pub from: String,
     pub vote: Vote,
@@ -50,12 +56,21 @@ pub struct Council {
     /// The agents that `coor who` showed at the seek; `None` when the seeker
     /// sent no WHO line (a seek with `coor send`).
     pub roster: Option<Vec<String>>,
+    /// The vote rule of a council with voters (#666).
+    pub vote: Option<VoteRule>,
+    pub voters: Vec<String>,
+    /// The time of one round, in seconds.
+    pub round_secs: i64,
     pub round: u8,
     pub round_start: i64,
     pub answers: Vec<Answer>,
     /// (agent, option, seq) of each WITHDRAW line.
     pub withdrawals: Vec<(String, String, u64)>,
     pub end: Option<End>,
+    /// The agent that sent CLOSE after a council with voters settled.
+    pub stopped: Option<String>,
+    /// SETTLED lines of the seeker that do not agree with the votes.
+    pub ignored: Vec<String>,
     pub last_ts: i64,
 }
 
@@ -64,11 +79,7 @@ impl Council {
     /// seek must come from the seeker that the id names.
     pub fn from_log(id: &str, lines: &[Line]) -> Option<Council> {
         let (seeker, _) = split_id(id)?;
-        let start = lines.iter().rposition(|line| {
-            line.from == seeker
-                && line.to == "all"
-                && matches!(parse(&line.body), Some((ref i, Kind::Seek { .. })) if i == id)
-        })?;
+        let start = lines.iter().rposition(|line| is_seek_of(id, line))?;
         let seek = &lines[start];
         let Some((
             _,
@@ -76,6 +87,8 @@ impl Council {
                 question,
                 options,
                 rounds,
+                vote,
+                round_secs,
             },
         )) = parse(&seek.body)
         else {
@@ -88,11 +101,16 @@ impl Council {
             options,
             max_rounds: rounds,
             roster: None,
+            vote,
+            voters: Vec::new(),
+            round_secs,
             round: 1,
             round_start: seek.ts,
             answers: Vec::new(),
             withdrawals: Vec::new(),
             end: None,
+            stopped: None,
+            ignored: Vec::new(),
             last_ts: seek.ts,
         };
         for line in &lines[start + 1..] {
@@ -106,15 +124,19 @@ impl Council {
 
     fn apply(&mut self, line: &Line, kind: Kind) {
         if self.end.is_some() {
+            if kind == Kind::Close && self.can_stop() {
+                self.stopped = Some(line.from.clone());
+            }
             return;
         }
         let from_seeker = line.from == self.seeker;
-        let idle = line.ts - self.last_ts >= IDLE_SECS;
+        let idle = line.ts - self.last_ts >= self.idle_secs();
         match kind {
             Kind::Seek { .. } => return,
             Kind::Who(names) if from_seeker => {
                 self.roster.get_or_insert_with(Vec::new).extend(names);
             }
+            Kind::Voters(names) if from_seeker => self.add_voters(names),
             Kind::Round(n) if from_seeker && n == self.round + 1 && n <= self.max_rounds => {
                 self.round = n;
                 self.round_start = line.ts;
@@ -125,26 +147,35 @@ impl Council {
                 option,
                 text,
             } if round == self.round && line.to == self.seeker => {
-                let first = !self
-                    .answers
-                    .iter()
-                    .any(|a| a.round == round && a.from == line.from);
-                if first {
-                    self.answers.push(Answer {
-                        seq: line.seq,
-                        round,
-                        from: line.from.clone(),
-                        vote,
-                        option: option.map(|o| self.canonical(&o)),
-                        text,
-                    });
+                let answer = Answer {
+                    seq: line.seq,
+                    ts: line.ts,
+                    round,
+                    from: line.from.clone(),
+                    vote,
+                    option: option.map(|o| self.canonical(&o)),
+                    text,
+                };
+                if !self.take_answer(answer) {
+                    return;
                 }
             }
             Kind::Withdraw { option } if line.to == self.seeker => {
                 let option = self.canonical(&option);
-                self.withdrawals.push((line.from.clone(), option, line.seq));
+                if self.vote.is_none() {
+                    self.withdrawals.push((line.from.clone(), option, line.seq));
+                } else if self.time_is_over(line.ts) {
+                    return;
+                } else {
+                    self.drop_objection(&line.from, &option);
+                }
             }
             Kind::Settled { round, option } if from_seeker => {
+                if !self.votes_agree(round, &option) {
+                    self.ignored
+                        .push(format!("SETTLED R{round}: {option} (seq {})", line.seq));
+                    return;
+                }
                 self.end = Some(End::Settled { round, option });
             }
             Kind::Unsettled { round, text } if from_seeker || idle => {
@@ -177,14 +208,16 @@ impl Council {
             .any(|o| o.eq_ignore_ascii_case(name.trim()))
     }
 
-    /// Open: no end line, and a line in the last 2 hours.
+    /// Open: no end line, and a line in the last 2 hours (more with long rounds).
     pub fn is_open(&self, now: i64) -> bool {
-        self.end.is_none() && now - self.last_ts < IDLE_SECS
+        self.end.is_none() && now - self.last_ts < self.idle_secs()
     }
 
-    /// The answers of one round.
+    /// The answers of one round that count.
     pub fn answers_of(&self, round: u8) -> impl Iterator<Item = &Answer> {
-        self.answers.iter().filter(move |a| a.round == round)
+        self.answers
+            .iter()
+            .filter(move |a| a.round == round && self.is_voter(&a.from))
     }
 
     /// True when `agent` answered in the current round.
@@ -192,8 +225,12 @@ impl Council {
         self.answers_of(self.round).any(|a| a.from == agent)
     }
 
-    /// The agents of the roster that did not answer in the current round.
+    /// The voters, or the agents of the roster, that did not answer in the current round.
     pub fn waiting(&self) -> Vec<String> {
+        if self.vote.is_some() {
+            let silent = self.voters.iter().filter(|name| !self.answered(name));
+            return silent.cloned().collect();
+        }
         self.roster
             .iter()
             .flatten()
@@ -202,14 +239,25 @@ impl Council {
             .collect()
     }
 
-    /// The current round ended: each agent of the roster answered, or 10 minutes passed.
+    /// The current round ended: each voter or each agent of the roster
+    /// answered, or the time of the round passed.
     pub fn round_ended(&self, now: i64) -> bool {
-        (self.roster.is_some() && self.waiting().is_empty()) || now - self.round_start >= ROUND_SECS
+        let known = if self.vote.is_some() {
+            self.voters_complete()
+        } else {
+            self.roster.is_some()
+        };
+        (known && self.waiting().is_empty()) || self.time_is_over(now)
     }
 
     /// The objections that are open: an OBJECT stays open until its author
-    /// sends WITHDRAW or AGREE for the same option.
+    /// sends WITHDRAW or AGREE for the same option. With voters: the OBJECT
+    /// answers of the current round.
     pub fn open_objections(&self) -> Vec<&Answer> {
+        if self.vote.is_some() {
+            let current = self.answers_of(self.round);
+            return current.filter(|a| a.vote == Vote::Object).collect();
+        }
         self.answers
             .iter()
             .filter(|a| a.vote == Vote::Object && a.round <= self.round)
@@ -247,6 +295,9 @@ impl Council {
 
     /// The rule of the round.
     pub fn outcome(&self) -> Outcome {
+        if let Some(rule) = &self.vote {
+            return self.vote_outcome(rule);
+        }
         let objections = self.open_objections();
         let agreed = self.agreed();
         if !objections.is_empty() {
@@ -278,7 +329,7 @@ impl Council {
             count(Vote::Object),
             count(Vote::Abstain)
         );
-        if self.roster.is_some() {
+        if self.roster.is_some() || self.vote.is_some() {
             text.push_str(&format!("; silent {}", self.waiting().len()));
         }
         text
@@ -302,6 +353,7 @@ impl Council {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     /// One option has an AGREE, no other option has one, no objection is open.
+    /// With voters: this option has the quorum.
     Settled(String),
     /// Two or more options have an AGREE.
     Split,
@@ -309,6 +361,10 @@ pub enum Outcome {
     Objection,
     /// No AGREE.
     NoResult,
+    /// With voters: no option has the quorum.
+    NoQuorum,
+    /// With voters: the log does not have the name of each voter.
+    NoVoterList,
 }
 
 impl Outcome {
@@ -318,6 +374,8 @@ impl Outcome {
             Outcome::Split => "split: two or more options have an AGREE",
             Outcome::Objection => "an objection is open",
             Outcome::NoResult => "no result: no AGREE",
+            Outcome::NoQuorum => "no option has the quorum",
+            Outcome::NoVoterList => "the voter list is not complete",
         }
     }
 }

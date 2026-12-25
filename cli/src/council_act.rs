@@ -1,15 +1,58 @@
 //! The five actions of `coor council` (NeoTech/agent-swarm#413): seek, reply, status, settle and close, with the refusals of the issue and of "The Council" in NeoTech/Camcraft docs/process/roles.md.
 
 use super::{usage, view, Broker, Parsed, WINDOW};
-use crate::council_state::{self as state, Council, Line, Outcome, Vote};
+use crate::council_state::{self as state, Council, Outcome, Quorum, Vote, VoteRule};
 use crate::error::CoorError;
+use crate::message;
 
-pub(super) fn find(id: &str, lines: &[Line]) -> Result<Council, CoorError> {
-    Council::from_log(id, lines).ok_or_else(|| {
-        CoorError::Usage(format!(
-            "no council {id} in the last {WINDOW} messages of the channel"
-        ))
+pub(super) fn find(id: &str, broker: &dyn Broker) -> Result<Council, CoorError> {
+    Council::from_log(id, &broker.lines_of(id)?).ok_or_else(|| {
+        CoorError::Usage(match state::seek_after(id) {
+            Some(_) => format!("no council {id} in the messages that the broker keeps (14 days)"),
+            None => format!("no council {id} in the last {WINDOW} messages of the channel"),
+        })
     })
+}
+
+/// The voters, the quorum and the time of a round, from the command line.
+fn vote_options(parsed: &Parsed) -> Result<(Vec<String>, Option<VoteRule>, i64), CoorError> {
+    let round_secs = match &parsed.minutes {
+        None => state::ROUND_SECS,
+        Some(text) => text
+            .parse::<i64>()
+            .ok()
+            .filter(|n| (state::MIN_MINUTES..=state::MAX_MINUTES).contains(n))
+            .map(|n| n * 60)
+            .ok_or_else(|| usage("--minutes needs a whole number from 1 to 1440"))?,
+    };
+    let Some(list) = &parsed.voters else {
+        return Ok((Vec::new(), None, round_secs));
+    };
+    let mut voters: Vec<String> = Vec::new();
+    for name in list
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|name| !name.is_empty())
+    {
+        if !message::is_agent_id(name) {
+            return Err(usage(&format!(
+                "--voters: '{}' is not an agent id",
+                state::fit(name, 40)
+            )));
+        }
+        if voters.iter().any(|voter| voter == name) {
+            return Err(usage(&format!("--voters names {name} twice")));
+        }
+        voters.push(name.to_string());
+    }
+    if !(state::MIN_VOTERS..=state::MAX_VOTERS).contains(&voters.len()) {
+        return Err(usage("--voters needs 2 to 20 agent ids"));
+    }
+    let quorum = match &parsed.quorum {
+        None => Quorum::All,
+        Some(word) => Quorum::read(word).ok_or_else(|| usage("--quorum is 'all' or 'majority'"))?,
+    };
+    let count = voters.len();
+    Ok((voters, Some(VoteRule { count, quorum }), round_secs))
 }
 
 fn refused(text: String) -> CoorError {
@@ -67,6 +110,7 @@ pub(super) fn seek(parsed: &Parsed, broker: &dyn Broker) -> Result<String, CoorE
             .filter(|n| (state::MIN_ROUNDS..=state::MAX_ROUNDS).contains(n))
             .ok_or_else(|| usage("--rounds needs a whole number from 1 to 8"))?,
     };
+    let (voters, vote, round_secs) = vote_options(parsed)?;
     let me = broker.me()?;
     let lines = broker.lines()?;
     let now = broker.now();
@@ -86,10 +130,19 @@ pub(super) fn seek(parsed: &Parsed, broker: &dyn Broker) -> Result<String, CoorE
             }
         }
     }
-    let id = format!("{me}.{}", count + 1);
-    let line = state::seek_line(&id, question, &options, rounds).map_err(CoorError::Usage)?;
+    let next = match vote {
+        None => count + 1,
+        Some(_) => state::vote_count(count, now),
+    };
+    let id = format!("{me}.{next}");
+    let parts = state::seek_parts(vote.as_ref(), round_secs);
+    let line =
+        state::seek_line(&id, question, &options, rounds, &parts).map_err(CoorError::Usage)?;
     // The SETTLED line must hold each option whole.
-    if let Some(long) = options.iter().find(|o| !state::settled_fits(&id, o)) {
+    if let Some(long) = options
+        .iter()
+        .find(|o| !state::settled_fits(&id, o, vote.as_ref()))
+    {
         return Err(usage(&format!(
             "the option '{}' is too long for the SETTLED line (under 200 characters); shorten it",
             state::fit(long, 40)
@@ -98,8 +151,21 @@ pub(super) fn seek(parsed: &Parsed, broker: &dyn Broker) -> Result<String, CoorE
     let open: Vec<Council> = ids
         .iter()
         .filter_map(|id| Council::from_log(id, &lines))
-        .filter(|council| council.is_open(now))
+        .filter(|council| council.is_open(now) && council.vote.is_some() == vote.is_some())
         .collect();
+    if vote.is_some() {
+        if open.len() >= state::MAX_OPEN_VOTES {
+            return Err(refused(format!(
+                "{} councils with voters are open on the channel",
+                open.len()
+            )));
+        }
+        broker.send("all", &line)?;
+        for names in state::voter_lines(&id, &voters) {
+            broker.send(&me, &names)?;
+        }
+        return Ok(format!("{id}\n"));
+    }
     if let Some(mine) = open.iter().find(|c| c.seeker == me) {
         return Err(refused(format!(
             "you have an open council: {}; settle or close it first",
@@ -126,10 +192,16 @@ pub(super) fn reply(parsed: &Parsed, broker: &dyn Broker) -> Result<String, Coor
     let word = parsed.plain[2].as_str();
     let text = parsed.plain.get(3).map(|t| t.trim()).unwrap_or("");
     let me = broker.me()?;
-    let lines = broker.lines()?;
-    let council = find(id, &lines)?;
-    if let Some(err) = not_open(&council, broker.now()) {
+    let council = find(id, broker)?;
+    let now = broker.now();
+    if let Some(err) = not_open(&council, now) {
         return Err(err);
+    }
+    if council.vote.is_some() && council.time_is_over(now) {
+        return Err(refused(format!(
+            "the time of round R{} of {id} is over; the answer would not count",
+            council.round
+        )));
     }
     let pick = |name: &str| -> Result<String, CoorError> {
         if council.has_option(name) {
@@ -157,7 +229,7 @@ pub(super) fn reply(parsed: &Parsed, broker: &dyn Broker) -> Result<String, Coor
             state::withdraw_line(id, council.round, &option)
         }
         "agree" | "object" | "abstain" => {
-            if council.answered(&me) {
+            if council.vote.is_none() && council.answered(&me) {
                 return Err(refused(format!(
                     "you answered in round R{} of {id}; one answer each round",
                     council.round
@@ -202,7 +274,7 @@ pub(super) fn reply(parsed: &Parsed, broker: &dyn Broker) -> Result<String, Coor
     .map_err(CoorError::Usage)?;
     broker.send(&council.seeker, &line)?;
     // A ROUND or end line that reached the broker first makes the reply void.
-    let after = find(id, &broker.lines()?)?;
+    let after = find(id, broker)?;
     if after.round != council.round || after.end.is_some() {
         return Ok(format!(
             "{line}\nnote: the council moved on before your reply reached the broker ({}); the reply does not count; run coor council status {id}\n",
@@ -213,14 +285,18 @@ pub(super) fn reply(parsed: &Parsed, broker: &dyn Broker) -> Result<String, Coor
             }
         ));
     }
+    if after.voters_complete() && !after.is_voter(&me) {
+        return Ok(format!(
+            "{line}\nnote: you are not a voter of {id}; the reply is advice and does not count\n"
+        ));
+    }
     Ok(format!("{line}\n"))
 }
 
 pub(super) fn settle(parsed: &Parsed, broker: &dyn Broker) -> Result<String, CoorError> {
     let id = &parsed.plain[1];
     let me = broker.me()?;
-    let lines = broker.lines()?;
-    let council = find(id, &lines)?;
+    let council = find(id, broker)?;
     let now = broker.now();
     if council.seeker != me {
         return Err(refused(format!(
@@ -231,12 +307,17 @@ pub(super) fn settle(parsed: &Parsed, broker: &dyn Broker) -> Result<String, Coo
     if let Some(err) = not_open(&council, now) {
         return Err(err);
     }
+    if council.vote.is_some() && !council.voters_complete() {
+        return Err(refused(format!(
+            "the log does not have the name of each voter of {id}; run coor council close {id} and seek again"
+        )));
+    }
     if !council.round_ended(now) {
         return Err(CoorError::NoWork(format!(
             "round R{} of {id} has not ended: it waits for {}; it ends at {} at the latest",
             council.round,
             view::waiting_text(&council),
-            crate::merge_audit::format_time(council.round_start + state::ROUND_SECS)
+            crate::merge_audit::format_time(council.round_start + council.round_secs)
         )));
     }
     let outcome = council.outcome();
@@ -269,15 +350,27 @@ pub(super) fn settle(parsed: &Parsed, broker: &dyn Broker) -> Result<String, Coo
         out.push_str(&line);
         out.push('\n');
     }
+    // An answer that reached the broker first can change the count.
+    if council.vote.is_some() && matches!(outcome, Outcome::Settled(_)) {
+        let after = find(id, broker)?;
+        if after.end.is_none() {
+            return Err(CoorError::NoWork(format!(
+                "a voter changed its answer before the SETTLED line of {id}; the line does not count; run coor council settle {id} again"
+            )));
+        }
+    }
     Ok(out)
 }
 
 pub(super) fn close(parsed: &Parsed, broker: &dyn Broker) -> Result<String, CoorError> {
     let id = &parsed.plain[1];
-    let lines = broker.lines()?;
-    let council = find(id, &lines)?;
-    if let Some(err) = not_open(&council, broker.now()) {
-        return Err(err);
+    let council = find(id, broker)?;
+    // A settled council with voters can be stopped: its decision can wait
+    // for a day (#666).
+    if !council.can_stop() {
+        if let Some(err) = not_open(&council, broker.now()) {
+            return Err(err);
+        }
     }
     let line = state::close_line(id);
     broker.send("all", &line)?;

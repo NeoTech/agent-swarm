@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use crate::council_state::{Council, End, ROUND_SECS};
+use crate::council_state::{Answer, Council, End};
 use crate::merge_audit::format_time;
 use crate::message;
 
@@ -29,18 +29,24 @@ pub(super) fn roster(answer: &Value) -> Vec<String> {
 /// How the council ended, or why it is not open.
 pub(super) fn end_text(council: &Council) -> String {
     match &council.end {
-        Some(End::Settled { round, option }) => format!("settled in R{round}: {option}"),
+        Some(End::Settled { round, option }) => match &council.stopped {
+            None => format!("settled in R{round}: {option}"),
+            Some(by) => format!("settled in R{round}: {option}; then stopped by {by}"),
+        },
         Some(End::Unsettled { round, text }) => format!("unsettled after R{round}: {text}"),
         Some(End::Closed { by }) => format!("closed by {by}"),
-        None => "no line for 2 hours (timeout)".into(),
+        None => format!("no line for {} minutes (timeout)", council.idle_secs() / 60),
     }
 }
 
 /// The agents that the round waits for, or the time limit when the seek has no roster.
 pub(super) fn waiting_text(council: &Council) -> String {
     match &council.roster {
-        None => "the 10-minute limit (the seek has no WHO line)".into(),
-        Some(_) => {
+        None if council.vote.is_none() => format!(
+            "the {}-minute limit (the seek has no WHO line)",
+            council.round_secs / 60
+        ),
+        _ => {
             let waiting = council.waiting();
             if waiting.is_empty() {
                 "nobody".into()
@@ -49,6 +55,50 @@ pub(super) fn waiting_text(council: &Council) -> String {
             }
         }
     }
+}
+
+/// The voters and the quorum, or the roster.
+fn members_text(council: &Council) -> String {
+    if let Some(rule) = &council.vote {
+        let missing = if council.voters_complete() {
+            String::new()
+        } else {
+            format!("; the list has {} names only", council.voters.len())
+        };
+        return format!(
+            "voters: {} (quorum {}: {} of {}{missing})\n",
+            council.voters.join(" "),
+            rule.quorum.word(),
+            rule.need(),
+            rule.count
+        );
+    }
+    match &council.roster {
+        Some(names) if names.is_empty() => "roster: none\n".into(),
+        Some(names) => format!("roster: {}\n", names.join(" ")),
+        None => "roster: unknown (no WHO line)\n".into(),
+    }
+}
+
+/// `  <agent> AGREE <option>: <text>`; with voters also the broker time.
+fn answer_text(council: &Council, answer: &Answer) -> String {
+    let option = answer.option.as_deref().map(|o| format!(" {o}"));
+    let why = if answer.text.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", answer.text)
+    };
+    let time = if council.vote.is_some() {
+        format!(" [{}]", format_time(answer.ts))
+    } else {
+        String::new()
+    };
+    format!(
+        "  {} {}{}{why}{time}\n",
+        answer.from,
+        answer.vote.word(),
+        option.unwrap_or_default()
+    )
 }
 
 /// The text of `coor council status`.
@@ -66,45 +116,54 @@ pub(super) fn status(council: &Council, now: i64) -> String {
         format!("ended: {}", end_text(council))
     };
     text.push_str(&format!(
-        "state: {state}\nround: R{} of {} (started {}, ends at {} at the latest, or when each agent of the roster replied)\n",
+        "state: {state}\nround: R{} of {} (started {}, ends at {} at the latest, or when each {} replied)\n",
         council.round,
         council.max_rounds,
         format_time(council.round_start),
-        format_time(council.round_start + ROUND_SECS)
-    ));
-    match &council.roster {
-        Some(names) if names.is_empty() => text.push_str("roster: none\n"),
-        Some(names) => text.push_str(&format!("roster: {}\n", names.join(" "))),
-        None => text.push_str("roster: unknown (no WHO line)\n"),
-    }
-    text.push_str(&format!("replies R{}:\n", council.round));
-    let mut any = false;
-    for answer in council.answers_of(council.round) {
-        any = true;
-        let option = answer
-            .option
-            .as_deref()
-            .map(|o| format!(" {o}"))
-            .unwrap_or_default();
-        let why = if answer.text.is_empty() {
-            String::new()
+        format_time(council.round_start + council.round_secs),
+        if council.vote.is_some() {
+            "voter"
         } else {
-            format!(": {}", answer.text)
-        };
-        text.push_str(&format!(
-            "  {} {}{option}{why}\n",
-            answer.from,
-            answer.vote.word()
-        ));
+            "agent of the roster"
+        }
+    ));
+    text.push_str(&members_text(council));
+    // With voters, status is the record: it shows each round.
+    let first = if council.vote.is_some() {
+        1
+    } else {
+        council.round
+    };
+    for round in first..=council.round {
+        text.push_str(&format!("replies R{round}:\n"));
+        let replies: String = council
+            .answers_of(round)
+            .map(|answer| answer_text(council, answer))
+            .collect();
+        text.push_str(if replies.is_empty() {
+            "  none\n"
+        } else {
+            &replies
+        });
     }
-    if !any {
-        text.push_str("  none\n");
+    let advice: String = council
+        .advice()
+        .map(|answer| answer_text(council, answer))
+        .collect();
+    if !advice.is_empty() {
+        text.push_str(&format!("advice (not a voter, not counted):\n{advice}"));
+    }
+    for line in &council.ignored {
+        text.push_str(&format!("ignored, the votes do not agree: {line}\n"));
     }
     text.push_str(&format!("not replied: {}\n", waiting_text(council)));
     text.push_str(&format!("open objections: {}\n", council.objection_list()));
     text.push_str(&format!("tally: {}\n", council.tally()));
     let outcome = council.outcome();
     let settled = match (&council.end, &outcome) {
+        (Some(End::Settled { option, .. }), _) if council.stopped.is_some() => {
+            format!("no: {option} was stopped")
+        }
         (Some(End::Settled { option, .. }), _) => format!("yes: {option}"),
         (Some(_), _) => "no".into(),
         (None, crate::council_state::Outcome::Settled(option)) if council.round_ended(now) => {

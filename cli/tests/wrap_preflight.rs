@@ -146,10 +146,11 @@ fn review_only_holds_the_start_of_a_tool_with_no_profile() {
     let script = dir.join("start_tool.sh");
     let words = ["wrap", "--tool", "agy", "--", "sh"];
     let paths = [script.to_str().unwrap(), dir.to_str().unwrap()];
-    let mut wrap = coor_command(&home, &[&words[..], &paths[..]].concat())
+    let mut wrap: common::tied::Started = coor_command(&home, &[&words[..], &paths[..]].concat())
         .stdout(Stdio::null())
         .spawn()
-        .unwrap();
+        .unwrap()
+        .into();
     let log = home.join("wrap").join("monitor.log");
     let read = || std::fs::read_to_string(&log).unwrap_or_default();
     wait("the start is held", || read().contains("start held"));

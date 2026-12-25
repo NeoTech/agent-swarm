@@ -500,7 +500,8 @@ coor council reply <id> abstain "<reason>"
 coor council reply <id> withdraw "<option>"                     # ends your own objection
 coor council status <id>
 coor council settle <id> [--ask-to <maintainer agent id>]       # the seeker only
-coor council close <id>                                         # the maintainer session
+coor council close <id>                                         # ends or stops a council
+coor council seek "<question>" --rounds 1 --voters "<id> <id> <id>" --quorum all --minutes 60
 ```
 
 - The id is `<seeker agent id>.<n>`. One open council for each seeker. A
@@ -514,6 +515,14 @@ coor council close <id>                                         # the maintainer
   has one and no objection is open. Otherwise it starts the next round. At
   the last round it sends `UNSETTLED` and the one `ASK:` line to
   `--ask-to`.
+- **A vote of named agents** (`--voters`, 2 to 20 ids): only the answers of
+  the voters count. `--quorum all` (the default) needs an `AGREE` of each
+  voter for one option. `majority` needs more than half of all voters. A
+  silent voter is not an `AGREE`. A voter can answer again in the round: its
+  last answer in time counts. `--minutes` is the time of a round. Each agent
+  can read the votes with `status`, for 14 days. A `close` stops a settled
+  vote too. The vote has no right: what it permits is in the rules of your
+  repository.
 - Keep each line under 200 characters. Put the evidence on GitHub and name
   the PR or issue. Check a settled answer on GitHub before you act on it.
 

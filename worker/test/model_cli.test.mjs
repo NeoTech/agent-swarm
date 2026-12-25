@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStream, startBroker } from "./support/broker.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
+import { closedPort } from "./support/closed_port.mjs";
 
 const CHANNEL = "NeoTech/e2e-model";
 let mf, url, dir;
@@ -70,10 +71,8 @@ function modelServer(port, ids) {
 }
 
 test("a local agent: WAIT with the reason while the endpoint is down, READY when it comes back", { skip }, async () => {
-  // A free port with nothing on it.
-  const probe = await modelServer(0, []);
-  const port = probe.address().port;
-  await new Promise((resolve) => probe.close(resolve));
+  // The port stays closed until the test starts its own server on it (#662).
+  const port = await closedPort();
   const endpoint = `127.0.0.1:${port}`;
   const folder = await home(
     "local-1",
