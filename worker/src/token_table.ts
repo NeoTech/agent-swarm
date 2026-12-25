@@ -205,6 +205,12 @@ export class TokenTable {
     return { ok: true, value: { id, agent: text(row, "agent"), role: role(row), expires, limits: limits(row) } };
   }
 
+  /** True for a token that is revoked, or that the table no longer keeps. */
+  isRevoked(id: string): boolean {
+    const row = this.storage.sql.exec("SELECT revoked_ms FROM tokens WHERE id = ?", id).toArray()[0];
+    return row === undefined || row["revoked_ms"] !== null;
+  }
+
   /** The ids of each kept token of `agent`, live or ended. */
   idsOf(agent: string): string[] {
     return this.storage.sql

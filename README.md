@@ -299,7 +299,7 @@ coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials   # t
 coor token list                                                              # id, agent, role and state of each token
 coor token revoke <token_id>                                                 # refused at once; its streams close
 coor token revoke --agent m5-worker-2                                        # each token of one agent
-coor token revoke --all --confirm NeoTech/Camcraft                           # the kill switch of the channel
+coor token revoke --all --confirm NeoTech/Camcraft                           # the kill switch of the channel: also turns GitHub sign-in off
 ```
 
 Each agent has its own token with a role: `reader`, `sender`, `worker`,
