@@ -12,6 +12,8 @@ Issue: #649. Status: taken alone, the maintainer reviews later.
   a file of an older coor, and a file that a person writes, work with no change.
 - **`coor join` writes the missing entries before it changes `config.toml`.** A
   store of one credential does the same for the others.
+- **`coor wrap` writes them at its start.** Its checks read the file again, and a
+  session keeps its broker when `config.toml` changes (#579).
 - **`coor join` does not use a discovered address for a credential with no known
   broker.** `--worker-url` or `COOR_WORKER_URL` names the broker.
 - **The CLI reads `X-OAuth-Scopes` from `GET /user` of GitHub** before the token
