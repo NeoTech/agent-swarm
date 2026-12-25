@@ -3,20 +3,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker from "../dist/index.js";
-import { ACCOUNT_SHARE, tableUse } from "../dist/account_share.js";
+import { ACCOUNT_SHARE, RESERVE, SMALL_ACCOUNT, tableRoom } from "../dist/account_share.js";
 import { AuditLog } from "../dist/audit.js";
 import { mintToken } from "../dist/auth.js";
 import { CallerWindow, addressKey } from "../dist/caller_window.js";
 import { PUBLIC_HEALTH_LIMIT } from "../dist/health.js";
 import { httpTotals, recordHttp } from "../dist/http_metrics.js";
 import { LoginDesk } from "../dist/login_desk.js";
-import { Profiles } from "../dist/profiles.js";
+import { CLEANUP_ACTOR, Profiles } from "../dist/profiles.js";
 import { defaultLimits } from "../dist/token_rules.js";
 import { TokenTable } from "../dist/token_table.js";
 import { LeaseTable } from "../dist/lease_table.js";
 import { MessageLog } from "../dist/log.js";
 import { ConsoleDesk } from "../dist/console_desk.js";
-import { WriteBudget } from "../dist/write_budget.js";
+import { WriteBudget, endsWork } from "../dist/write_budget.js";
 import { storage } from "./support/sqlite.mjs";
 
 const DAY = 86_400_000;
@@ -164,7 +164,46 @@ test("one GitHub account can use half of the profiles and of the live tokens", a
   assert.deepEqual(await login(1, "agent-1"), { status: 409, code: "token_limit" });
   assert.equal((await login(2, "new")).status, 201);
   assert.equal(profiles.available("agent-of-an-admin", now), true);
-  assert.deepEqual(tableUse(["gh-1", "gh-1.a", "gh-10.a", "gh-x", "other"], "gh-1.b"), { own: 2, total: 5 });
+});
+
+/** `count` agents of one GitHub account. */
+const agentsOf = (account, count) => Array.from({ length: count }, (_, i) => `gh-${account}.agent-${i}`);
+
+test("two full accounts leave places for small accounts and for the agents of an admin", () => {
+  const max = 512;
+  const table = [];
+  // Each account takes what it can get.
+  const fill = (account) => {
+    let count = 0;
+    while (tableRoom(table, `gh-${account}.new`, max) === "room") table.push(`gh-${account}.agent-${count++}`);
+    return count;
+  };
+  assert.equal(fill(1), ACCOUNT_SHARE);
+  assert.equal(fill(2), max - RESERVE - ACCOUNT_SHARE);
+  assert.equal(tableRoom(table, "gh-1.new", max), "account");
+  assert.equal(tableRoom(table, "gh-2.new", max), "reserve");
+  assert.equal(tableRoom(table, "worker", max), "room");
+  // The reserve has space for eight more accounts, and then the table is full.
+  for (let account = 3; account <= 10; account++) assert.equal(fill(account), SMALL_ACCOUNT);
+  assert.equal(table.length, max);
+  assert.equal(tableRoom(table, "gh-11", max), "channel");
+  assert.equal(tableRoom(table, "worker", max), "channel");
+  // Only `gh-<id>` names an account.
+  assert.equal(tableRoom([...agentsOf(1, ACCOUNT_SHARE)], "gh-10.a", max), "room");
+  assert.equal(tableRoom([...agentsOf(1, ACCOUNT_SHARE)], "gh-x", max), "room");
+});
+
+test("a channel that two accounts filled in an older version takes other accounts at once", async () => {
+  const now = Date.now();
+  const { insert, profile, login, profiles, tokens } = await fixture(now);
+  [...agentsOf(1, 256), ...agentsOf(2, 256)].forEach((agent, i) => {
+    insert(agent, id(i));
+    profile(agent, "in use");
+  });
+  assert.equal((await login(3, "new")).status, 201);
+  assert.equal(profiles.available("worker", now), true);
+  const input = { agent: "worker", role: "worker", ttl_days: 1, limits: defaultLimits("worker") };
+  assert.equal(tokens.issue(id(9000), "1".repeat(64), input, "admin secret", now).ok, true);
 });
 
 test("a channel that one account filled in an older version takes other accounts at once", async () => {
@@ -198,6 +237,62 @@ test("at a limit, a profile that only an ended login made gives its place", asyn
   profile("gh-1.ended");
   assert.equal((await login(1, "newer")).status, 201);
   assert.equal(count(), 15);
+});
+
+test("the cleanup at a limit keeps an owner that an admin set, and each removal has an audit entry", async () => {
+  const now = Date.now();
+  const { insert, profile, login, profiles, audit, store } = await fixture(now);
+  agentsOf(1, ACCOUNT_SHARE).forEach((agent, i) => {
+    insert(agent, id(i), i < 250 ? now + DAY : now - 1);
+    profile(agent);
+  });
+  const admin = { agent: "", actor: "admin secret", role: "admin", token: null, expires: null, limits: null };
+  const change = { agent_id: "gh-1.agent-250", owner: "Person" };
+  assert.equal(profiles.serve("POST", change, null, admin, false, now, audit).status, 200);
+  profiles.assign("gh-1.agent-251", "Person", now);
+  assert.equal((await login(1, "new")).status, 201);
+  assert.equal(profiles.metadata("gh-1.agent-250").owner, "person");
+  assert.equal(profiles.metadata("gh-1.agent-251").owner, "person");
+  const removed = audit.entries({ op: "profile_remove" }, now);
+  assert.deepEqual(
+    removed.map((entry) => entry.target).sort(),
+    [252, 253, 254, 255].map((i) => `gh-1.agent-${i}`),
+  );
+  assert.ok(removed.every((entry) => entry.who === CLEANUP_ACTOR));
+
+  // A table of an older version has no mark for such an owner: the audit history has it.
+  const agent = "gh-9.kept";
+  store.sql.exec("ALTER TABLE agent_profiles DROP COLUMN owner_set");
+  store.sql.exec("INSERT INTO agent_profiles (agent, owner) VALUES (?, 'person'), ('gh-9.login', 'person')", agent);
+  audit.record("admin secret", "profile_set", agent, "contact, owner", now);
+  audit.record("github:person", "profile_set", "gh-9.login", "owner", now);
+  new Profiles(store);
+  const marked = store.sql.exec("SELECT agent FROM agent_profiles WHERE owner_set = 1 ORDER BY agent").toArray();
+  assert.deepEqual(
+    marked.map((row) => row.agent),
+    ["gh-1.agent-250", agent],
+  );
+});
+
+test("only a call that stops work or removes access is always accepted", () => {
+  for (const [path, stop, go] of [
+    ["/workflow/hold", { input: { hold: true } }, { input: { hold: false } }],
+    ["/bridge/lease", { input: { op: "release" } }, { input: { op: "take" } }],
+    ["/access/requests", { input: { action: "revoke" } }, { input: { action: "approve" } }],
+    ["/access/requests", { input: { action: "deny" } }, {}],
+    ["/login/config", { login: "off" }, { login: "on" }],
+    ["/console/allow", { allow: false }, { allow: true }],
+    ["/runners/admin", { value: { op: "revoke" } }, { value: { op: "approve" } }],
+    ["/runners/admin", { value: { op: "config", set: { creator: null } } }, { value: { op: "config", set: {} } }],
+    ["/runners", { value: { op: "unenrol" } }, { value: { op: "enrol" } }],
+    ["/runners", { value: { op: "remove" } }, { value: { op: "request" } }],
+  ]) {
+    assert.equal(endsWork(path, stop), true, path);
+    assert.equal(endsWork(path, go), false, path);
+  }
+  assert.equal(endsWork("/workflow/train_stop", {}), true);
+  assert.equal(endsWork("/send", { input: { op: "release" } }), false);
+  assert.equal(endsWork("/login/config", null), false);
 });
 
 test("an admin removes a profile, and the agent keeps its token", async () => {

@@ -1284,12 +1284,15 @@ Owner is a GitHub login. A profile has at most 16 distinct group names.
 Groups use 1 to 32 lowercase letters, digits or hyphens and start with a
 letter. The broker refuses unknown fields, control characters, secrets and
 oversized input. Each channel permits 512 profiles, and one GitHub account
-256 of them. Issue, login and edit paths enforce these limits before they
-create a profile or token.
+256 of them. The last 128 places are for small accounts and for agents of no
+account ([protocol](protocol.md), section 13). Issue, login and edit paths
+enforce these limits before they create a profile or token.
 
 At a limit, the broker first deletes the profiles that only a GitHub login
-made: the agent has no live token, no display name, and no contact, purpose or
-group. The next login of such an agent makes the profile again.
+made: the agent has no live token, no display name, no contact, purpose or
+group, and no owner that an admin set. The next login of such an agent makes the
+profile again. Each removal has a `profile_remove` audit entry of the actor
+`broker (profile limit)`.
 
 `DELETE profiles?agent_id=<agent>` removes one profile
 (`coor admin profile remove <agent>`). It needs the same credential as

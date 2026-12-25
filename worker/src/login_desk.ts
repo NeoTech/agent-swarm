@@ -6,7 +6,16 @@ import { CallerWindow } from "./caller_window.js";
 import { parseChannelName } from "./channel.js";
 import { githubLogin, record } from "./github_login.js";
 import { errorResponse, refusalResponse } from "./protocol.js";
-import { HASH_RE, LOGIN_AGENT, TOKEN_ID_RE, defaultLimits, isLoginAlias, isTokenAgent } from "./token_rules.js";
+import { AUTH_HEADER } from "./forward.js";
+import {
+  HASH_RE,
+  LOGIN_AGENT,
+  TOKEN_ID_RE,
+  decodeCredential,
+  defaultLimits,
+  isLoginAlias,
+  isTokenAgent,
+} from "./token_rules.js";
 import type { TokenTable } from "./token_table.js";
 import { CONSOLE_IDLE_DAYS, type ConsoleSessions } from "./console_sessions.js";
 import { isSeal } from "./console_seal.js";
@@ -20,6 +29,8 @@ const REPLACED = "replaced by a new sign-in of the same account";
 
 /** The logins of one GitHub account in one minute. The limit of one account does not change the others. */
 export const LOGINS_PER_MINUTE = 20;
+/** The header of a policy answer with the GitHub account of the live coor token that a login refreshes. */
+export const ACCOUNT_HEADER = "x-coor-account";
 
 export class LoginDesk {
   private readonly logins = new CallerWindow(LOGINS_PER_MINUTE, 60_000);
@@ -58,7 +69,8 @@ export class LoginDesk {
   /** Answers a login route of the channel object, or gives `undefined` for a different route. */
   async serve(path: string, request: Request, storage: DurableObjectStorage): Promise<Response | undefined> {
     if (!["/login/status", "/login/admit", "/login/issue"].includes(path)) return undefined;
-    const value: unknown = path === "/login/issue" ? await request.json() : null;
+    const value: unknown =
+      path === "/login/issue" ? await request.json() : decodeCredential(request.headers.get(AUTH_HEADER) ?? "");
     // The token row and its audit entry commit together. The log line follows the commit.
     const answer = storage.transactionSync(() => this.handle(path, value, Date.now()));
     if (answer.auditLine !== undefined) console.log(answer.auditLine);
@@ -71,12 +83,23 @@ export class LoginDesk {
     return response instanceof Response ? { response } : response;
   }
 
+  /** The GitHub account id of a live token of a login, or undefined. */
+  private holder(credential: unknown, now: number): string | undefined {
+    const { id, hash } = record(credential);
+    if (typeof id !== "string" || !TOKEN_ID_RE.test(id) || typeof hash !== "string" || !HASH_RE.test(hash)) return;
+    const token = this.tokens.check(id, hash, now);
+    return token.ok && LOGIN_AGENT.test(token.value.agent) ? /^gh-(\d+)/.exec(token.value.agent)?.[1] : undefined;
+  }
+
   private answer(path: string, value: unknown, now: number): Response | { response: Response; auditLine: string } {
     // The columns minute and attempts of an older version have no use now.
     const policy = this.sql.exec("SELECT enabled FROM login_policy WHERE id = 1").toArray()[0];
     if (policy?.["enabled"] !== 1) return errorResponse(403, "login_disabled", "GitHub login is off for this channel");
     // A Worker of an older version asks `admit` before the GitHub check.
-    if (path === "/login/status" || path === "/login/admit") return new Response(null, { status: 204 });
+    if (path === "/login/status" || path === "/login/admit") {
+      const holder = this.holder(value, now);
+      return new Response(null, { status: 204, headers: holder === undefined ? {} : { [ACCOUNT_HEADER]: holder } });
+    }
     const {
       channel,
       account,

@@ -31,7 +31,7 @@ import { failedRequest } from "./stored_text.js";
 import { openStream } from "./stream_open.js";
 import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
-import { WriteBudget } from "./write_budget.js";
+import { WriteBudget, endsWork } from "./write_budget.js";
 import { WorkflowDesk } from "./workflow_desk.js";
 import { runAlarmWork, scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue } from "./workflow_service.js";
@@ -119,7 +119,7 @@ export class Channel implements DurableObject {
       const admitted = this.gate.admit(header, action, now, ownRevoke);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
-      const over = this.writes.refuse(caller, request.method, url.pathname, now);
+      const over = this.writes.refuse(caller, request.method, url.pathname, now, endsWork(url.pathname, command));
       if (over !== null) return over;
       if (url.pathname === "/inbox") {
         if (request.method !== "GET" && request.method !== "POST")

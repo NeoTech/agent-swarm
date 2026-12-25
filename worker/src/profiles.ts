@@ -1,5 +1,5 @@
 // Agent metadata in Cloudflare Durable Objects SQLite; verified GitHub login identity per GitHub REST API and issue #119.
-import { ACCOUNT_SHARE, tableUse } from "./account_share.js";
+import { tableRoom } from "./account_share.js";
 import { Aliases } from "./aliases.js";
 import { AuditLog } from "./audit.js";
 import type { LogStorage } from "./log.js";
@@ -9,6 +9,8 @@ import { type Caller, isTokenAgent } from "./token_rules.js";
 
 /** The most profiles of one channel. */
 const MAX_PROFILES = 512;
+/** The actor of the audit entry of a profile that the broker removes at a limit. */
+export const CLEANUP_ACTOR = "broker (profile limit)";
 
 export const profileLimit = (): Response =>
   errorResponse(
@@ -19,8 +21,10 @@ export const profileLimit = (): Response =>
 
 export class Profiles {
   private readonly aliases: Aliases;
+  private readonly audit: AuditLog;
   constructor(private readonly storage: LogStorage) {
     this.aliases = new Aliases(storage);
+    this.audit = new AuditLog(storage);
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS agent_profiles (agent TEXT PRIMARY KEY, owner TEXT, contact TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', groups_json TEXT NOT NULL DEFAULT '[]')",
     );
@@ -28,6 +32,7 @@ export class Profiles {
       "CREATE TABLE IF NOT EXISTS profile_identities (token_id TEXT PRIMARY KEY, account INTEGER NOT NULL, login TEXT NOT NULL)",
     );
     storage.sql.exec("CREATE TABLE IF NOT EXISTS profile_migrations (id INTEGER PRIMARY KEY)");
+    storage.transactionSync(() => this.addOwnerSet());
     storage.transactionSync(() => {
       if (storage.sql.exec("SELECT id FROM profile_migrations WHERE id = 119").toArray().length) return;
       // Seed only agents that exist at upgrade. New installations do not acquire a default owner.
@@ -36,11 +41,25 @@ export class Profiles {
         Date.now(),
         Date.now() - 14 * 24 * 60 * 60_000,
       );
-      const audit = new AuditLog(storage);
       for (const row of storage.sql.exec("SELECT agent FROM agent_profiles").toArray())
-        console.log(audit.record("migration:119", "profile_set", String(row["agent"]), "owner", Date.now()));
+        console.log(this.audit.record("migration:119", "profile_set", String(row["agent"]), "owner", Date.now()));
       storage.sql.exec("INSERT INTO profile_migrations VALUES (119)");
     });
+  }
+  /**
+   * The column `owner_set` is 1 for an owner that an admin set. For a table
+   * of an older version, the audit history says which owners these are.
+   */
+  private addOwnerSet(): void {
+    const sql = this.storage.sql;
+    const columns = sql.exec("PRAGMA table_info(agent_profiles)").toArray();
+    if (columns.some((column) => column["name"] === "owner_set")) return;
+    sql.exec("ALTER TABLE agent_profiles ADD COLUMN owner_set INTEGER NOT NULL DEFAULT 0");
+    for (const { who, target, why } of this.audit.entries({ op: "profile_set" }, Date.now())) {
+      if (typeof target !== "string" || /^(?:github|migration):/.test(String(who))) continue;
+      if (String(why).split(", ").includes("owner"))
+        sql.exec("UPDATE agent_profiles SET owner_set = 1 WHERE agent = ?", target);
+    }
   }
   metadata(agent: string): object {
     const row = this.storage.sql
@@ -70,25 +89,28 @@ export class Profiles {
   }
   private fits(agent: string): boolean {
     const rows = this.storage.sql.exec("SELECT agent FROM agent_profiles").toArray();
-    const { own, total } = tableUse(
-      rows.map((row) => String(row["agent"])),
-      agent,
-    );
-    return own < ACCOUNT_SHARE && total < MAX_PROFILES;
+    const agents = rows.map((row) => String(row["agent"]));
+    return tableRoom(agents, agent, MAX_PROFILES) === "room";
   }
   /**
    * True if the agent has a profile or can get one. At a limit, the profiles
    * that only a GitHub login made go first: the agent has no live token, no
-   * name and no text. The next login of such an agent makes its profile again.
+   * name, no text and no owner that an admin set. The next login of such an
+   * agent makes its profile again. Each removal has an audit entry.
    */
   available(agent: string, now = Date.now()): boolean {
     const sql = this.storage.sql;
     if (sql.exec("SELECT agent FROM agent_profiles WHERE agent = ?", agent).toArray().length > 0) return true;
     if (this.fits(agent)) return true;
-    sql.exec(
-      "DELETE FROM agent_profiles WHERE agent GLOB 'gh-[1-9]*' AND contact = '' AND purpose = '' AND groups_json = '[]' AND agent NOT IN (SELECT agent FROM tokens WHERE revoked_ms IS NULL AND expires_ms > ?) AND agent NOT IN (SELECT agent FROM agent_aliases)",
+    const ended = sql.exec(
+      "SELECT agent FROM agent_profiles WHERE owner_set = 0 AND agent GLOB 'gh-[1-9]*' AND contact = '' AND purpose = '' AND groups_json = '[]' AND agent NOT IN (SELECT agent FROM tokens WHERE revoked_ms IS NULL AND expires_ms > ?) AND agent NOT IN (SELECT agent FROM agent_aliases)",
       now,
     );
+    for (const row of ended.toArray()) {
+      const name = String(row["agent"]);
+      sql.exec("DELETE FROM agent_profiles WHERE agent = ?", name);
+      console.log(this.audit.record(CLEANUP_ACTOR, "profile_remove", name, "the login of the agent ended", now));
+    }
     return this.fits(agent);
   }
   /** An admin removes a profile. The tokens and the display name of the agent do not change. */
@@ -109,7 +131,7 @@ export class Profiles {
       this.storage.sql.exec("SELECT owner FROM agent_profiles WHERE agent = ?", agent).toArray()[0]?.["owner"] !==
       owner.toLowerCase();
     this.storage.sql.exec(
-      "INSERT INTO agent_profiles (agent, owner) VALUES (?, ?) ON CONFLICT(agent) DO UPDATE SET owner=excluded.owner",
+      "INSERT INTO agent_profiles (agent, owner, owner_set) VALUES (?, ?, 1) ON CONFLICT(agent) DO UPDATE SET owner=excluded.owner, owner_set=1",
       agent,
       owner.toLowerCase(),
     );
@@ -216,6 +238,8 @@ export class Profiles {
             input.agent_id,
           );
       }
+      if (input.owner !== undefined)
+        sql.exec("UPDATE agent_profiles SET owner_set = 1 WHERE agent = ?", input.agent_id);
       if (input.groups !== undefined)
         sql.exec(
           "UPDATE agent_profiles SET groups_json = ? WHERE agent = ?",

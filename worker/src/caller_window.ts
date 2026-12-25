@@ -47,6 +47,12 @@ export class CallerWindow {
     }
     this.rows.set(key, { start: now, count: 1 });
   }
+
+  /** Take back one counted call of the key. */
+  giveBack(key: string, now: number): void {
+    const row = this.rows.get(key);
+    if (row !== undefined && this.open(row.start, now) && row.count > 0) row.count -= 1;
+  }
 }
 
 /**

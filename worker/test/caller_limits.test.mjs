@@ -14,10 +14,14 @@ import { fakeToken, issueToken, newAdminSecret, startTokenBroker } from "./suppo
 const random = () => randomBytes(24).toString("hex");
 const HTTPS = "https://localhost/v1/channels/NeoTech";
 
-/** A broker with GitHub sign-in on for one channel. `accounts` maps a GitHub token to an account id. */
+/**
+ * A broker with GitHub sign-in on for one channel. `accounts` maps a GitHub token to an account id.
+ * `github` counts the token checks; it can set the answer time, the accounts with no access and an outage.
+ */
 async function signInBroker(t, options = {}) {
   const secret = newAdminSecret();
   const accounts = new Map();
+  const github = { checks: 0, delay: 0, noAccess: new Set(), down: false };
   const mf = await startBroker({
     devAuth: false,
     bindings: {
@@ -26,8 +30,14 @@ async function signInBroker(t, options = {}) {
       COOR_GITHUB_CLIENT_SECRET: random(),
     },
     outboundService: async (request) => {
-      if (!new URL(request.url).pathname.startsWith("/applications/"))
+      if (!new URL(request.url).pathname.startsWith("/applications/")) {
+        const token = request.headers.get("Authorization").replace("Bearer ", "");
+        if (github.noAccess.has(accounts.get(token))) return new Response(null, { status: 404 });
         return Response.json({ full_name: "neotech/one", private: false, permissions: { pull: true, push: true } });
+      }
+      github.checks++;
+      await new Promise((done) => setTimeout(done, github.delay));
+      if (github.down) return new Response(null, { status: 503 });
       const id = accounts.get((await request.json()).access_token);
       return id === undefined
         ? new Response(null, { status: 404 })
@@ -62,7 +72,7 @@ async function signInBroker(t, options = {}) {
     });
     return { status: answer.status, retryAfter: Number(answer.headers.get("Retry-After")), body: await answer.json() };
   };
-  return { mf, secret, account, login };
+  return { mf, secret, account, login, github };
 }
 
 test("a sign-in that GitHub refuses counts for its address only", async (t) => {
@@ -90,6 +100,55 @@ test("the sign-in limit is for one GitHub account, not for the channel", async (
   );
   assert.ok(answers.at(-1).retryAfter > 0);
   assert.equal((await login(account(2), "192.0.2.1")).status, 201);
+});
+
+test("the GitHub checks of an account with no access count for the account at each address", async (t) => {
+  const { account, login, github } = await signInBroker(t);
+  github.noAccess.add(1);
+  const token = account(1);
+  const answers = [];
+  for (const address of ["192.0.2.1", "192.0.2.2"])
+    for (let i = 0; i < 25; i++) answers.push((await login(token, address)).status);
+  assert.equal(github.checks, 20);
+  assert.deepEqual([answers[0], answers[19], answers[20], answers.at(-1)], [403, 403, 429, 429]);
+  // The addresses stay open for a different account.
+  assert.equal((await login(account(2), "192.0.2.1")).status, 201);
+  assert.equal((await login(account(2), "192.0.2.2")).status, 201);
+});
+
+test("logins in progress count before the call to GitHub", async (t) => {
+  const { account, login, github } = await signInBroker(t);
+  github.delay = 300;
+  const answers = await Promise.all(Array.from({ length: 60 }, () => login(`gho_${random()}`, "192.0.2.9")));
+  assert.equal(github.checks, 20);
+  assert.equal(answers.filter((answer) => answer.status === 429).length, 40);
+  assert.equal((await login(account(1), "192.0.2.1")).status, 201);
+});
+
+test("logins without an answer of GitHub have a limit, and good logins give their place back", async (t) => {
+  const { account, login, github } = await signInBroker(t);
+  // The first login of each agent of a fleet of 60 at one address, each with its own account.
+  for (let i = 1; i <= 60; i++) assert.equal((await login(account(i), "192.0.2.1")).status, 201);
+  assert.equal(github.checks, 60);
+  github.checks = 0;
+  github.down = true;
+  const answers = [];
+  for (let i = 0; i < 25; i++) answers.push(await login(`gho_${random()}`, "192.0.2.1"));
+  assert.equal(github.checks, 20);
+  assert.deepEqual([answers[19].status, answers[20].status], [502, 429]);
+  assert.ok(answers[20].retryAfter <= 60);
+});
+
+test("a refresh with a live token counts for its account, not for its address", async (t) => {
+  const { account, login, github } = await signInBroker(t);
+  const first = await login(account(1), "192.0.2.1", { agent: "one" });
+  for (let i = 0; i < 20; i++) await login(`gho_${random()}`, "192.0.2.9");
+  assert.equal((await login(account(1), "192.0.2.9")).status, 429);
+  const previous = first.body.token;
+  assert.equal((await login(account(1), "192.0.2.9", { previous })).status, 201);
+  github.checks = 0;
+  for (let i = 0; i < 25; i++) await login(`gho_${random()}`, `192.0.2.${i + 20}`, { previous });
+  assert.ok(github.checks <= 20, `${github.checks} checks`);
 });
 
 /** The tables of each stored object. A file with no table is an object that stored nothing. */
@@ -202,6 +261,52 @@ test("each call that writes counts for the token, and a release always works", a
     headers: { Authorization: `Bearer ${busy.token}` },
   });
   assert.equal(revoked.status, 200);
+});
+
+test("a caller at its limit can still stop work and remove access", async (t) => {
+  const { mf, secret } = await startTokenBroker();
+  t.after(() => mf.dispose());
+  const base = "http://localhost/v1/channels/NeoTech/stops";
+  const admin = await issueToken(mf, secret, "boss", "admin", {}, { base });
+  const bridge = await issueToken(mf, secret, "bridge", "bridge", {}, { base });
+  const call = async (token, path, body, method = "POST") => {
+    const answer = await mf.dispatchFetch(`${base}/${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const text = await answer.text();
+    return [answer.status, text];
+  };
+  const code = async (...args) => (await call(...args))[0];
+  assert.equal(await code(admin.token, "login/config", { login: "on" }, "PUT"), 200);
+  assert.equal(await code(admin.token, "login/console", { login: "person", allow: true }), 200);
+  const lease = { key: "issue:7", holder: "github:person" };
+  const [taken, text] = await call(bridge.token, "bridge/leases", { op: "take", ...lease });
+  assert.equal(taken, 201, text);
+  // Each token uses its limit with a call that writes.
+  let last = 0;
+  for (let i = 0; i < 700 && last !== 429; i++)
+    last = await code(admin.token, "status", { state: "session", text: `step ${i}` });
+  assert.equal(last, 429);
+  last = 0;
+  for (let i = 0; i < 700 && last !== 429; i++) last = await code(bridge.token, "bridge/leases", { op: "take", ...lease });
+  assert.equal(last, 429);
+
+  assert.equal(await code(bridge.token, "bridge/leases", { op: "release", ...lease, reason: "closed" }), 200);
+  const hold = (on, reason) => code(admin.token, "queue", { op: "hold", kind: "merge", hold: on, reason });
+  assert.equal(await hold(true, "stop the merges"), 200);
+  assert.equal(await hold(true, "one more reason"), 429);
+  assert.equal(await hold(false, "go on"), 429);
+  const stop = { op: "train_stop", kind: "merge", base: "main", train: 1, reason: "stop" };
+  assert.equal((await call(admin.token, "queue", stop))[1].includes("rate_limited"), false);
+  assert.equal(await code(admin.token, "login/config", { login: "off" }, "PUT"), 200);
+  assert.equal(await code(admin.token, "login/config", { login: "on" }, "PUT"), 429);
+  assert.equal(await code(admin.token, "login/console", { login: "person", allow: false }), 200);
+  assert.equal(await code(admin.token, "login/console", { login: "person", allow: true }), 429);
+  // No account asked for access and no runner host is there, so the broker reads the call and finds nothing.
+  assert.equal(await code(admin.token, "login/access", { action: "revoke", login: "person" }), 404);
+  assert.equal(await code(admin.token, "runners", { op: "revoke", host: "builder", reason: "stop" }), 404);
 });
 
 test("a busy minute of 60 agents on one channel stays far below each limit", async (t) => {

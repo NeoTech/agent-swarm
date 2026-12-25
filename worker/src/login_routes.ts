@@ -2,26 +2,22 @@
 
 import { hashToken, mintToken } from "./auth.js";
 import { readJsonText } from "./body.js";
-import { CallerWindow, addressKey } from "./caller_window.js";
+import { addressKey } from "./caller_window.js";
 import { REFRESH_TOKEN_RE, grantText, seal, sealKey } from "./console_seal.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { type LoginEnv, record, verifyGitHub } from "./github_login.js";
+import { ACCOUNT_HEADER } from "./login_desk.js";
+import { LoginLimits, type LoginResult } from "./login_limits.js";
 import { type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
 import { type Credential, TOKEN_RE, isLoginAlias } from "./token_rules.js";
 
 const noStore = { "Cache-Control": "no-store" };
 
-const MINUTE_MS = 60_000;
-/** The sign-ins of one address in one minute. Many agents can have one address, so it is far above a fleet. */
-const signIns = new CallerWindow(240, MINUTE_MS);
-/** The sign-ins of one address that GitHub or the account limit refused, in ten minutes. */
-const refusals = new CallerWindow(20, 10 * MINUTE_MS);
+const limits = new LoginLimits();
 
-/** The refusal of an address that is at one of its limits, or null. These limits are of the address only, not of the channel. */
-function addressRefusal(address: string, now: number): Response | null {
-  const wait = Math.max(signIns.wait(address, now), refusals.wait(address, now));
-  if (wait === 0) return null;
-  const response = errorResponse(429, "rate_limited", "too many GitHub logins from this address");
+/** The refusal of a caller that is at one of its limits. No limit here is for the channel. */
+function limited(wait: number): Response {
+  const response = errorResponse(429, "rate_limited", "too many GitHub logins from this address or account");
   response.headers.set("Retry-After", String(wait));
   return response;
 }
@@ -65,7 +61,8 @@ export async function loginRoute(
     return errorResponse(403, "login_disabled", "GitHub login is not enabled");
 
   // It only reads the policy of the channel. The channel counts nothing before GitHub accepted the token.
-  const policy = () => stub.fetch(`${OBJECT_ORIGIN}/login/status`);
+  const policy = (refreshed?: Credential) =>
+    stub.fetch(`${OBJECT_ORIGIN}/login/status`, refreshed === undefined ? {} : { headers: authHeader(refreshed) });
   if (request.method === "GET") {
     const allowed = await policy();
     if (allowed.status !== 204) return allowed;
@@ -88,19 +85,33 @@ export async function loginRoute(
   const renewal = request.headers.get("X-Coor-GitHub-Refresh");
   if (renewal !== null && !REFRESH_TOKEN_RE.test(renewal))
     return errorResponse(400, "bad_request", "the X-Coor-GitHub-Refresh header is not a GitHub refresh token");
+  const refresh =
+    previous !== null && previousId !== undefined ? { id: previousId, hash: await hashToken(previous) } : undefined;
   const address = addressKey(request);
-  const limited = addressRefusal(address, Date.now());
-  if (limited !== null) return limited;
-  signIns.count(address, Date.now());
-  const allowed = await policy();
+  const visit = limits.visit(address, Date.now());
+  if (visit > 0) return limited(visit);
+  const allowed = await policy(refresh === undefined ? undefined : { kind: "token", ...refresh });
   if (allowed.status !== 204) return allowed;
 
-  const verified = await verifyGitHub(clientId, secret, bearer, channel);
-  if (!verified.ok) {
-    // Only a token that GitHub does not know: an outage or a missing permission does not count.
-    if (verified.refusal.status === 401) refusals.count(address, Date.now());
-    return refusalResponse(verified.refusal);
+  // The check counts before the call to GitHub, so the logins in progress count too.
+  const holder = allowed.headers.get(ACCOUNT_HEADER);
+  const check = limits.start(
+    address,
+    await hashToken(bearer),
+    holder === null ? undefined : Number(holder),
+    Date.now(),
+  );
+  if (typeof check === "number") return limited(check);
+  let result: LoginResult = "unanswered";
+  let verified: Awaited<ReturnType<typeof verifyGitHub>>;
+  try {
+    verified = await verifyGitHub(clientId, secret, bearer, channel, (id) => check.account(id));
+    if (verified.ok) result = "accepted";
+    else if (verified.refusal.status === 401 || verified.refusal.status === 403) result = "refused";
+  } finally {
+    check.end(result);
   }
+  if (!verified.ok) return refusalResponse(verified.refusal);
   const { id: account, login, permission } = verified.value;
   const { id, hash, token } = await mintToken();
   // A console session keeps its GitHub grant sealed with a key from the new token, for the permission check (#154).
@@ -109,14 +120,11 @@ export async function loginRoute(
     input.value.role === "console" || previous !== null
       ? await seal(grantText(bearer, renewal), await sealKey(token), id)
       : undefined;
-  const refresh =
-    previous !== null && previousId !== undefined ? { id: previousId, hash: await hashToken(previous) } : undefined;
   const answer = await stub.fetch(`${OBJECT_ORIGIN}/login/issue`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ channel, account, ...input.value, login, permission, id, hash, refresh, sealed }),
   });
-  if (answer.status === 429) refusals.count(address, Date.now());
   if (answer.status !== 201) return answer;
   const stored: unknown = await answer.json();
   return Response.json({ ...record(stored), token }, { status: 201, headers: noStore });
