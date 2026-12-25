@@ -2,13 +2,25 @@
 
 import { hashToken, mintToken } from "./auth.js";
 import { readJsonText } from "./body.js";
+import { addressKey } from "./caller_window.js";
 import { REFRESH_TOKEN_RE, grantText, seal, sealKey } from "./console_seal.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { type LoginEnv, record, verifyGitHub } from "./github_login.js";
+import { ACCOUNT_HEADER } from "./login_desk.js";
+import { LoginLimits, type LoginResult } from "./login_limits.js";
 import { type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
 import { type Credential, TOKEN_RE, isLoginAlias } from "./token_rules.js";
 
 const noStore = { "Cache-Control": "no-store" };
+
+const limits = new LoginLimits();
+
+/** The refusal of a caller that is at one of its limits. No limit here is for the channel. */
+function limited(wait: number): Response {
+  const response = errorResponse(429, "rate_limited", "too many GitHub logins from this address or account");
+  response.headers.set("Retry-After", String(wait));
+  return response;
+}
 
 interface LoginInput {
   agent?: string;
@@ -48,8 +60,11 @@ export async function loginRoute(
   if (!clientId || !/^[A-Za-z0-9_][A-Za-z0-9_.]{0,99}$/.test(clientId) || !secret)
     return errorResponse(403, "login_disabled", "GitHub login is not enabled");
 
+  // It only reads the policy of the channel. The channel counts nothing before GitHub accepted the token.
+  const policy = (refreshed?: Credential) =>
+    stub.fetch(`${OBJECT_ORIGIN}/login/status`, refreshed === undefined ? {} : { headers: authHeader(refreshed) });
   if (request.method === "GET") {
-    const allowed = await stub.fetch(`${OBJECT_ORIGIN}/login/status`);
+    const allowed = await policy();
     if (allowed.status !== 204) return allowed;
     return Response.json({ client_id: clientId }, { headers: noStore });
   }
@@ -70,10 +85,32 @@ export async function loginRoute(
   const renewal = request.headers.get("X-Coor-GitHub-Refresh");
   if (renewal !== null && !REFRESH_TOKEN_RE.test(renewal))
     return errorResponse(400, "bad_request", "the X-Coor-GitHub-Refresh header is not a GitHub refresh token");
-  const allowed = await stub.fetch(`${OBJECT_ORIGIN}/login/admit`, { method: "POST" });
+  const refresh =
+    previous !== null && previousId !== undefined ? { id: previousId, hash: await hashToken(previous) } : undefined;
+  const address = addressKey(request);
+  const visit = limits.visit(address, Date.now());
+  if (visit > 0) return limited(visit);
+  const allowed = await policy(refresh === undefined ? undefined : { kind: "token", ...refresh });
   if (allowed.status !== 204) return allowed;
 
-  const verified = await verifyGitHub(clientId, secret, bearer, channel);
+  // The check counts before the call to GitHub, so the logins in progress count too.
+  const holder = allowed.headers.get(ACCOUNT_HEADER);
+  const check = limits.start(
+    address,
+    await hashToken(bearer),
+    holder === null ? undefined : Number(holder),
+    Date.now(),
+  );
+  if (typeof check === "number") return limited(check);
+  let result: LoginResult = "unanswered";
+  let verified: Awaited<ReturnType<typeof verifyGitHub>>;
+  try {
+    verified = await verifyGitHub(clientId, secret, bearer, channel, (id) => check.account(id));
+    if (verified.ok) result = "accepted";
+    else if (verified.refusal.status === 401 || verified.refusal.status === 403) result = "refused";
+  } finally {
+    check.end(result);
+  }
   if (!verified.ok) return refusalResponse(verified.refusal);
   const { id: account, login, permission } = verified.value;
   const { id, hash, token } = await mintToken();
@@ -83,8 +120,6 @@ export async function loginRoute(
     input.value.role === "console" || previous !== null
       ? await seal(grantText(bearer, renewal), await sealKey(token), id)
       : undefined;
-  const refresh =
-    previous !== null && previousId !== undefined ? { id: previousId, hash: await hashToken(previous) } : undefined;
   const answer = await stub.fetch(`${OBJECT_ORIGIN}/login/issue`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

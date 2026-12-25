@@ -1,6 +1,7 @@
 // Renewal of the GitHub sign-in of a console session with its refresh token (GitHub docs, "Refreshing user access tokens"; RFC 6749 section 6; Durable Objects SQLite storage); NeoTech/agent-swarm#381.
 
 import type { AuditLog } from "./audit.js";
+import { CallerWindow } from "./caller_window.js";
 import { ACCESS_TOKEN_RE, type Grant, REFRESH_TOKEN_RE, grantText, sealer } from "./console_seal.js";
 import type { ConsoleSessions } from "./console_sessions.js";
 import { CHECK_ACTOR } from "./console_suspend.js";
@@ -192,6 +193,10 @@ async function renewGrant(
   return renewed;
 }
 
+/** The renewals that one session can ask for in one minute: each one can make GitHub calls. */
+const RENEWALS_PER_MINUTE = 10;
+const asks = new CallerWindow(RENEWALS_PER_MINUTE, 60_000);
+
 const signIn = (why: string) => errorResponse(409, "sign_in_needed", why);
 
 /**
@@ -215,6 +220,14 @@ export async function serveRenewal(
   };
   const before = live();
   if (before !== null) return before;
+  const wait = asks.wait(credential.id, now);
+  if (wait > 0) {
+    const text = `this console session can renew ${RENEWALS_PER_MINUTE} times in one minute`;
+    const response = errorResponse(429, "rate_limited", text);
+    response.headers.set("Retry-After", String(wait));
+    return response;
+  }
+  asks.count(credential.id, now);
   const outcome = await sessions.renewNow(credential, now);
   const after = live();
   if (after !== null) return after;

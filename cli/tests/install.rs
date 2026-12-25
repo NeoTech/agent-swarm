@@ -129,6 +129,17 @@ fn the_first_install_uploads_the_modules_the_binding_the_migration_and_the_secre
         std::fs::read_to_string(fx.home.join("config.toml")).unwrap(),
         format!("worker_url = \"{url}\"\n")
     );
+    // As `coor join` writes it: owner-only, and no partial file stays (#652).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let meta = std::fs::metadata(fx.home.join("config.toml")).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    }
+    let names = std::fs::read_dir(&fx.home).unwrap();
+    assert!(names
+        .map(|entry| entry.unwrap().file_name())
+        .all(|name| !name.to_string_lossy().starts_with("config.toml.")));
 }
 
 #[test]

@@ -3,9 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use crate::preflight_tool::Tool;
+use crate::session_folders::{self, Outside};
 use crate::tool_session;
 
 use super::env_file::{self as keys, AgentEnv};
+use super::layout::Layout;
 
 /// The heading of the owner's text in the startup prompt.
 pub const FOCUS_HEADING: &str = "## Standing instructions of the owner (FOCUS_FILE)";
@@ -82,6 +84,39 @@ pub fn load(env: &AgentEnv, root: &Path, tool: Tool) -> Result<Extras, String> {
     })
 }
 
+/// [`load`], and for codex the folders of the session: each file and program
+/// that the loop uses is outside them, and they exist. `program` is the coor
+/// executable of the loop.
+pub fn ready(
+    env: &AgentEnv,
+    layout: &Layout,
+    tool: Tool,
+    vars: &dyn Fn(&str) -> Option<String>,
+    program: Option<&Path>,
+) -> Result<Extras, String> {
+    let extras = load(env, &layout.root, tool)?;
+    if tool != Tool::Codex {
+        return Ok(extras);
+    }
+    let clone = PathBuf::from(value(env, keys::CLONE).unwrap_or(""));
+    let login = tool_session::login_folder(&clone, value(env, keys::TOOL_CONFIG_DIR).unwrap_or(""));
+    let own = |name: &str| {
+        let mut set = extras.tool_env.iter().rev();
+        set.find(|(key, _)| key == name).map(|(_, v)| v.clone())
+    };
+    let tmpdir = own("TMPDIR").or_else(|| vars("TMPDIR"));
+    let outside = Outside {
+        login: PathBuf::from(login),
+        tool_env: extras.tool_env_file.clone(),
+        paths: vars("PATH").into_iter().chain(own("PATH")).collect(),
+        program: program.map(Path::to_path_buf),
+        temporary: session_folders::temporary(&clone, tmpdir.as_deref()),
+    };
+    session_folders::check(&clone, &layout.root, &outside, vars).map_err(|err| err.to_string())?;
+    session_folders::prepare(&layout.root, vars).map_err(|err| err.to_string())?;
+    Ok(extras)
+}
+
 type ToolEnv = Option<(PathBuf, Vec<(String, String)>)>;
 
 fn load_tool_env(env: &AgentEnv, root: &Path, tool: Tool) -> Result<ToolEnv, String> {
@@ -156,7 +191,7 @@ fn reserved(tool: Tool, key: &str) -> Option<&'static str> {
         return Some("is the login folder of the tool: set TOOL_CONFIG_DIR in agent.env");
     }
     // The codex sandbox may write only the cargo and sccache folders of the
-    // loop environment (`tool_session::codex_roots`).
+    // loop environment (`session_folders::writable`).
     if tool == Tool::Codex && matches!(key, "CARGO_HOME" | "SCCACHE_DIR") {
         return Some(
             "sets a folder outside the codex sandbox: set it in the environment of the loop",
@@ -256,11 +291,14 @@ pub fn report(env: &AgentEnv, root: &Path, tool: Tool) -> Vec<(String, bool)> {
 
 #[cfg(unix)]
 impl super::run::Loop<'_> {
-    /// The first preflight step of a round: read both files again. A missing
-    /// or bad file is a WAIT with its reason in the log, not a skip.
+    /// The first preflight step of a round: read both files again and check
+    /// the folders of the session. A missing or bad file is a WAIT with its
+    /// reason in the log, not a skip.
     /// `Err(seconds)` to wait, as [`Self::preflight`].
     pub fn files_ready(&mut self) -> Result<Extras, u64> {
-        load(&self.agent_env, &self.layout.root, self.tool).map_err(|why| {
+        // The path of the start: after an install `current_exe` can name a deleted file.
+        let program = self.update.exe.as_deref();
+        ready(&self.agent_env, &self.layout, self.tool, self.env, program).map_err(|why| {
             let wait = self.limit(keys::IDLE_SLEEP_S);
             self.log
                 .line(&format!("preflight WAIT {why}: next try in {wait} s"));

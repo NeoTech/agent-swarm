@@ -278,3 +278,33 @@ fn a_failed_answer_after_an_install_still_restarts_and_keeps_the_order_open() {
     assert_eq!(installed.len(), 1);
     assert!(!state_file(&home).exists(), "a later run answers the order");
 }
+
+/// #652: the agent loop tries an order again only after exit code 6.
+#[test]
+fn only_an_error_that_can_pass_gives_exit_code_6() {
+    let broker = Broker::start();
+    let home = broker.home(AGENT);
+    let install = |_: &str| panic!("installed after an error");
+    // No message has this seq: a new run gives the same error.
+    let err = run(&["999".to_string()], &env_for(&home), &install).unwrap_err();
+    assert_eq!(err.exit_code(), 2, "{err}");
+    let seq = push_order(&broker, "all", Some("admin"));
+    let lock =
+        std::fs::File::create(home.join(format!("update-order-neotech.camcraft-{AGENT}.lock")))
+            .unwrap();
+    lock.lock().unwrap();
+    let (code, _) = order_run(&home, seq, Ok(()));
+    assert_eq!(code, 6, "a different run is active");
+    drop(lock);
+    // Nothing listens on this address of the loopback interface.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = closed.local_addr().unwrap().to_string();
+    drop(closed);
+    for name in ["config.toml", "credentials"] {
+        let path = home.join(name);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replace(&broker.addr.to_string(), &address)).unwrap();
+    }
+    let (code, _) = order_run(&home, seq, Ok(()));
+    assert_eq!(code, 6, "no broker");
+}

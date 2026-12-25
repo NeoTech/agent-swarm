@@ -19,8 +19,13 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new() -> Fixture {
+        Fixture::in_folder(&std::env::temp_dir())
+    }
+
+    /// The fixture in a new folder of `parent`.
+    pub fn in_folder(parent: &Path) -> Fixture {
         let broker = Broker::start();
-        let tmp = std::env::temp_dir().join(format!("coor-agent-{}", unique()));
+        let tmp = parent.join(format!("coor-agent-{}", unique()));
         let real = tmp.join("real-home");
         std::fs::create_dir_all(&real).unwrap();
         let link = tmp.join("link-home");

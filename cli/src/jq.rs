@@ -10,13 +10,14 @@ use crate::args::Words;
 use crate::error::CoorError;
 
 /// The help lines of the flag. Each command with the flag adds them to its usage text.
-pub const JQ_USAGE: &str = "  --jq <expression>  filter the JSON output with a jq expression, as 'gh --jq' does:\n                     a string prints without quotes (quoted and escaped when it\n                     has a control character), other values print as one line of\n                     JSON. No jq program is necessary. A bad expression stops the\n                     command before it sends a request (exit 2); a filter that\n                     fails on the answer exits 1\n";
+pub const JQ_USAGE: &str = "  --jq <expression>  filter the JSON output with a jq expression, as 'gh --jq' does:\n                     a string prints without quotes (quoted and escaped when it\n                     has a control or text direction character), other values\n                     print as one line of JSON. No jq program is necessary. A bad expression stops the\n                     command before it sends a request (exit 2); a filter that\n                     fails on the answer exits 1\n";
 
-/// A raw string result is data from a channel member: when it holds a control character (new
-/// line, ESC, C1, U+2028 or U+2029) it prints as a quoted string with escapes, so one result is
-/// always one line and cannot move the cursor or fake a message line.
+/// A raw string result is data from a channel member: when it holds a new line, a tab or a
+/// character that `shown` escapes (a control or text direction character) it prints as a quoted
+/// string with escapes, so one result is always one line and cannot move the cursor or fake a
+/// message line.
 fn safe_string(text: &str) -> String {
-    let odd = |c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}';
+    let odd = |c: char| c == '\n' || c == '\t' || crate::shown::is_hidden(c);
     if !text.chars().any(odd) {
         return text.to_owned();
     }
@@ -52,8 +53,8 @@ pub const MONITOR_JQ_USAGE: &str = "  --jq <expression>
                   apply a jq expression to the JSON of each message and print
                   each result on its own line, as 'gh --jq' does: a string
                   prints without quotes (quoted and escaped when it has a
-                  control character), other values print as one line of
-                  JSON. A message with no result prints nothing, and the
+                  control or text direction character), other values print as
+                  one line of JSON. A message with no result prints nothing, and the
                   position still moves, and --once waits for the first
                   printed result. No jq program is necessary. A bad
                   expression stops the command before it opens a stream (exit

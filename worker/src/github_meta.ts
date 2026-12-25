@@ -1,5 +1,5 @@
 // Same-origin lease metadata for the web console (issue #394): GitHub REST "Get an issue" and rate-limit docs, WHATWG Fetch, Cloudflare Workers fetch.
-import { isKnownChannel } from "./channel_directory.js";
+import { isAgentChannel } from "./channel_directory.js";
 import type { Env } from "./index.js";
 import { errorResponse } from "./protocol.js";
 import { readLimited } from "./latest_release.js";
@@ -114,7 +114,8 @@ export class MetaCache {
     try {
       const answer = await this.deps.fetch(`https://api.github.com/repos/${target}`, {
         headers,
-        redirect: "error",
+        // The Workers runtime has no mode "error". An answer that points to a different place is not `ok`: a failed lookup.
+        redirect: "manual",
         signal: AbortSignal.timeout(5000),
       });
       const now = this.deps.now();
@@ -176,7 +177,7 @@ export async function githubMeta(
   env: GithubMetaEnv,
   cache: MetaCache = shared,
   now: () => number = Date.now,
-  known: (key: string) => Promise<boolean> = (key) => isKnownChannel(env as Env, key),
+  known: (key: string) => Promise<boolean> = (key) => isAgentChannel(env as Env, key),
 ): Promise<Response> {
   const caller = await webCredential(request, env);
   if (caller instanceof Response) return caller;
@@ -186,9 +187,9 @@ export async function githubMeta(
   const match = TARGET.exec(url.pathname);
   if (match === null || match[2] === "." || match[2] === "..")
     return errorResponse(400, "bad_request", "the target must be /console/github/<owner>/<repo>/issues/<n>");
-  // Only the repositories of known channels: a console user cannot make the broker read any repository.
+  // Only the repositories of the channels that an agent uses.
   if (!(await known(`${match[1]}/${match[2]}`.toLowerCase())))
-    return errorResponse(404, "not_found", "the repository is not a channel of this broker");
+    return errorResponse(404, "not_found", "no agent uses a channel of this repository");
   const entry = await cache.read(
     `${match[1]}/${match[2]}/issues/${match[3]}`.toLowerCase(),
     env.COOR_GITHUB_TOKEN || undefined,

@@ -177,7 +177,7 @@ test("revoke and the agent limit see each agent name of the account, and only th
   assert.equal((await send(mf, { kind: "msg", to: "all", body: "x" }, { token: other.body.token })).status, 201);
 });
 
-test("a login keeps one row: a rename deletes the stale row of the old owner, and a live approval conflicts", async (t) => {
+test("a login names one row: after a rename the row of the old owner stays, and a live approval conflicts", async (t) => {
   const { secret, account, exchange, access } = await outsideBroker(t);
   const stale = account("Taken", 30);
   assert.equal((await exchange(stale, {})).status, 202);
@@ -190,7 +190,10 @@ test("a login keeps one row: a rename deletes the stale row of the old owner, an
   const rows = (await access(secret)).body.requests;
   assert.deepEqual(
     rows.map((row) => [row.login, row.github_id, row.state]),
-    [["Taken", 31, "approved"]],
+    [
+      ["id--30", 30, "pending"],
+      ["Taken", 31, "approved"],
+    ],
   );
   // The admin can still act on the login.
   assert.equal((await access(secret, { action: "revoke", login: "Taken" })).status, 200);
@@ -200,5 +203,5 @@ test("a login keeps one row: a rename deletes the stale row of the old owner, an
   const refused = await exchange(thief, {});
   assert.equal(refused.status, 409);
   assert.equal(refused.body.error.code, "access_conflict");
-  assert.equal((await access(secret)).body.requests.length, 1);
+  assert.equal((await access(secret)).body.requests.length, 2);
 });

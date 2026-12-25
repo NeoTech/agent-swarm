@@ -31,8 +31,8 @@ settings and no network. A person reads the table in the README.
 - Each command takes `--help`. That text is the exact syntax of your build.
 - `--jq <expression>` filters the JSON output of a command that only reads,
   as `gh --jq` does. No `jq` program is necessary. A string result prints
-  without quotes (quoted and escaped when it has a control character), other
-  values print as one line of JSON. A bad expression exits `2` before any
+  without quotes (quoted and escaped when it has a control or text direction
+  character), other values print as one line of JSON. A bad expression exits `2` before any
   request; a filter that fails on the data exits `1` and prints nothing. It
   implies `--json`. A command that prints one JSON line for each item (monitor,
   inbox, `admin audit`, `admin profile show|list`, `token list`) runs it on
@@ -145,7 +145,8 @@ heartbeats.
     coor lease list [--jq <expression>]
 
 - `<key>`: an issue number (`1422` or `issue:1422`), `review`, `file:<path>`
-  or `coordinator:main`.
+  or `coordinator:main`. Two letter cases of one path are one file. For a build
+  slot use `coor queue build take`.
 - `--kind`: `work` (default), `research`, `review` or `fixup`.
 - `--modules`: paths that the work changes, divided by `,`. An overlap with the
   lease of another agent gives a warning.
@@ -749,7 +750,7 @@ The group also has `access`, `console`, `notes`, `cloudflare` and `login`: run
 
     coor admin audit [--since <time>] [--agent <id>] [--op <operation>] [--limit <n>] [--json] [--jq <expression>]
     coor admin alias set <agent-id> <name> | remove <agent-id> | list
-    coor admin profile set|show|list   (show and list take --jq <expression>)
+    coor admin profile set|show|list|remove   (show and list take --jq <expression>)
 
 ## coor install
 

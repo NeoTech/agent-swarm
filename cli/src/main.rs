@@ -27,7 +27,7 @@ fn env(key: &str) -> Option<String> {
 
 /// Print a text to stdout. A closed stdout is not a reason to panic.
 fn show(text: &str) -> ExitCode {
-    let mut out = std::io::stdout().lock();
+    let mut out = coor::shown::stdout();
     match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
@@ -58,8 +58,8 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
         let settings = settings.remove(0);
         let token =
             credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
-        let mut out = std::io::stdout().lock();
-        let mut diag = std::io::stderr();
+        let mut out = coor::shown::stdout();
+        let mut diag = coor::shown::stderr();
         monitor::run(&settings, &token, &options, &mut out, &mut diag)?;
     } else {
         return multi_monitor::run(settings, &options);
@@ -84,14 +84,14 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = coor::shown::stdout();
     if parsed.flush {
         coor::outbox::flush(&settings, &token, &mut out)?;
     } else {
         send::run(&settings, &token, &options, &mut out)?;
         if parsed.direct {
             // Issue #463: the send continues; only a note says that no wrap types the line.
-            send::direct_note(&settings, &token, &options.to, &mut std::io::stderr());
+            send::direct_note(&settings, &token, &options.to, &mut coor::shown::stderr());
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -123,8 +123,8 @@ fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
-    let mut out = std::io::stdout().lock();
-    let mut diag = std::io::stderr();
+    let mut out = coor::shown::stdout();
+    let mut diag = coor::shown::stderr();
     lease::run(
         &settings,
         &token,
@@ -183,8 +183,8 @@ fn run_next(words: &[String]) -> Result<ExitCode, CoorError> {
         attempts: 3,
         retry_wait: std::time::Duration::from_millis(500),
     };
-    let mut out = std::io::stdout().lock();
-    let mut diag = std::io::stderr();
+    let mut out = coor::shown::stdout();
+    let mut diag = coor::shown::stderr();
     if let Some(jq) = coor::jq::compile_option(parsed.jq.as_deref())? {
         // #393: filter the line of the dry run; its exit code (5: no free issue) stays.
         let mut line = Vec::new();
@@ -234,8 +234,8 @@ fn install_release(tag: &str) -> Result<(), CoorError> {
 fn with_io(
     run: impl FnOnce(&mut dyn Read, &mut dyn Write, &mut dyn Write) -> Result<u8, CoorError>,
 ) -> Result<ExitCode, CoorError> {
-    let (mut stdin, mut stdout) = (std::io::stdin().lock(), std::io::stdout().lock());
-    run(&mut stdin, &mut stdout, &mut std::io::stderr()).map(ExitCode::from)
+    let (mut stdin, mut stdout) = (std::io::stdin().lock(), coor::shown::stdout());
+    run(&mut stdin, &mut stdout, &mut coor::shown::stderr()).map(ExitCode::from)
 }
 
 /// Run a subcommand and turn its error into one stderr line and an exit code.
@@ -278,7 +278,7 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         Subcommand::Join => finish(name, with_io(|i, o, e| join::run(&args, &env, i, o, e))),
         Subcommand::Login => finish(
             name,
-            login::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+            login::run(&args, &env, &mut coor::shown::stderr()).map(|text| show(&text)),
         ),
         Subcommand::SelfUpdate => finish(
             name,
@@ -293,7 +293,7 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         Subcommand::Who => finish(name, who::run(&args, &env).map(|text| show(&text))),
         Subcommand::Whoami => finish(
             name,
-            coor::whoami::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+            coor::whoami::run(&args, &env, &mut coor::shown::stderr()).map(|text| show(&text)),
         ),
         Subcommand::Notes => finish(name, coor::notes::run(&args, &env).map(|text| show(&text))),
         Subcommand::Process => finish(
@@ -319,11 +319,11 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         Subcommand::Repo => finish(name, with_io(|_, o, _| repo_prune::run(&args, &env, o))),
         Subcommand::Doctor => finish(
             name,
-            doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+            doctor::run(&args, &env, &mut coor::shown::stderr()).map(|text| show(&text)),
         ),
         Subcommand::Inbox => finish(
             name,
-            coor::inbox::run(&args, &env, &mut std::io::stdout()).map(|()| ExitCode::SUCCESS),
+            coor::inbox::run(&args, &env, &mut coor::shown::stdout()).map(|()| ExitCode::SUCCESS),
         ),
         Subcommand::Console => {
             #[cfg(feature = "console")]
@@ -362,7 +362,7 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         ),
         Subcommand::Profile => finish(
             name,
-            coor::profile::run(&args, &env, &mut std::io::stdout().lock(), false)
+            coor::profile::run(&args, &env, &mut coor::shown::stdout(), false)
                 .map(|()| ExitCode::SUCCESS),
         ),
         Subcommand::Admin => finish(name, with_io(|i, o, e| run_admin(&args, i, o, e))),
@@ -371,8 +371,8 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
             coor::bridge::run(
                 &args,
                 &env,
-                &mut std::io::stdout().lock(),
-                &mut std::io::stderr(),
+                &mut coor::shown::stdout(),
+                &mut coor::shown::stderr(),
             )
             .map(|()| ExitCode::SUCCESS),
         ),
@@ -381,7 +381,7 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         }
         Subcommand::Model => finish(
             name,
-            coor::model::run(&args, &env, &mut std::io::stdout().lock()).map(ExitCode::from),
+            coor::model::run(&args, &env, &mut coor::shown::stdout()).map(ExitCode::from),
         ),
         Subcommand::UpdateOrder => finish(
             name,

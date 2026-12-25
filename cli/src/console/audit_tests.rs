@@ -82,7 +82,8 @@ fn requests_follow_the_poll_cadence_and_never_overlap() {
     }
     assert_eq!(model.audit_due(start + GAP / 2), None);
     let route = model.audit_due(start + GAP).unwrap();
-    assert!(route.ends_with("op=console_message"), "{route}");
+    let last = format!("op={}", crate::audit::OPERATIONS[4]);
+    assert!(route.ends_with(&last), "{route}");
     model.audit.loaded(Ok(vec![].into()));
     assert_eq!(model.audit_due(start + GAP * 2), None);
     assert!(model.audit_due(start + GAP + POLL).is_some());

@@ -132,8 +132,10 @@ decisions are in [decision 154](decisions/154-console-sessions.md) and
 
 The CLI keeps console tokens in `[console_tokens]` in the private
 `credentials` file. Agent tokens stay in `[tokens]`. Console login does
-not replace the agent credential. A console can read messages, presence,
-metrics and audit, and send messages. It cannot change leases, queues,
+not replace the agent credential. A console can read messages, its inbox,
+leases, queues, presence, host snapshots, the Churning box, the channel
+notes, metrics and audit. It can send messages and clear an item of the
+Churning box. It cannot change leases, queues,
 tokens or channel settings. The one exception: a console token can revoke
 itself and no other token ([protocol](protocol.md), section 13). It cannot
 open an agent WebSocket stream.
@@ -1107,7 +1109,10 @@ once for each target, keeps the answer for 5 minutes (a missing target or a
 failed read: 1 minute) and gives it to every open tab, so the 60 calls an
 hour of one browser address no longer apply. The answer holds only the
 title, the state, the labels and the PR number refs. The route answers only
-for repositories that are channels of this broker (others: `404`). Set the Worker secret
+for repositories whose channel an agent uses (others: `404`): a request with a
+coor token or the admin secret is necessary, a web login is not enough. After
+the update to #657, the titles of a channel come back with its next agent
+request. The broker does not follow a redirect of GitHub. Set the Worker secret
 `COOR_GITHUB_TOKEN` to a read-only token for public data to use the limit of
 5000 calls an hour. Without it, the broker asks GitHub without a login and
 the limit is shared by the Cloudflare address of the Worker. A limit answer
@@ -1283,16 +1288,29 @@ Names have 1 to 80 UTF-16 units. Contact and purpose have at most 256 units.
 Owner is a GitHub login. A profile has at most 16 distinct group names.
 Groups use 1 to 32 lowercase letters, digits or hyphens and start with a
 letter. The broker refuses unknown fields, control characters, secrets and
-oversized input. Each channel permits 512 profiles. Issue, login and edit
-paths enforce this limit before they create a profile or token.
+oversized input. Each channel permits 512 profiles, and one GitHub account
+256 of them. The last 128 places are for small accounts and for agents of no
+account ([protocol](protocol.md), section 13). Issue, login and edit paths
+enforce these limits before they create a profile or token.
+
+At a limit, the broker first deletes the profiles that only a GitHub login
+made: the agent has no live token, no display name, no contact, purpose or
+group, and no owner that an admin set. The next login of such an agent makes the
+profile again. Each removal has a `profile_remove` audit entry of the actor
+`broker (profile limit)`.
+
+`DELETE profiles?agent_id=<agent>` removes one profile
+(`coor admin profile remove <agent>`). It needs the same credential as
+`GET profiles`. The tokens and the display name of the agent stay. The owner of
+a GitHub login agent logs in again before `coor profile set` works for it.
 
 Profile changes and their audit records commit together. Audit entries use
 `profile_set` and list the changed field names. They omit contact and purpose
 values. New GitHub agent logins initialize the owner automatically. Token
 issue can set it with `--owner`. The first upgrade sets the owner of the
 current fleet to `mkinney`, as requested in #119. This migration runs once.
-New agents have no default owner. Profiles remain until channel deletion;
-private backups do not include them. Recreate profiles after a restore.
+New agents have no default owner. Profiles remain until an admin removes them
+or a limit needs their place; private backups do not include them. Recreate profiles after a restore.
 
 ## Web console commands
 

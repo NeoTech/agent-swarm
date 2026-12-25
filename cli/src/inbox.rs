@@ -118,7 +118,7 @@ pub fn deliver_with(
         // only filter results, so the diagnostic goes to stderr.
         let gap = serde_json::json!({"inbox_gap": page["gap"]});
         if jq.is_some() {
-            eprintln!("coor inbox: {gap}");
+            eprintln!("coor inbox: {}", crate::shown::shown(&gap.to_string()));
         } else {
             writeln!(out, "{gap}")
                 .map_err(|_| CoorError::Io("cannot print the inbox gap".into()))?;

@@ -195,6 +195,8 @@ test("a console snapshot reports the latest release and does not wait for the lo
   const password = randomBytes(32).toString("base64url");
   const lookups = [];
   const mf = await startBroker({
+    // A dev version: a release broker makes no lookup, and the build of a tagged commit is a release (#652).
+    version: "0.1.1-dev.1+0000000",
     bindings: { COOR_WEB_CONSOLE_VIEW: "viewer:" + createHash("sha256").update(password).digest("hex") },
     releases: (request) => {
       lookups.push({ path: new URL(request.url).pathname, agent: request.headers.get("User-Agent") });

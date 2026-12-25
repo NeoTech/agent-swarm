@@ -95,7 +95,7 @@ pub(crate) fn settle_to_stderr(token: &Token) {
     if let Some(report) = settle(token) {
         use std::io::Write;
         // If stderr fails too, no place is left for the report.
-        let _ = writeln!(std::io::stderr(), "coor: {report}");
+        let _ = writeln!(crate::shown::stderr(), "coor: {report}");
     }
 }
 

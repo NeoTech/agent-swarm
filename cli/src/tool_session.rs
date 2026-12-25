@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::CoorError;
 use crate::preflight_tool::Tool;
+use crate::session_folders;
 
 /// The deny rules of each claude and grok session: no privilege change, no
 /// history rewrite, no merge or close (the review rules decide those), and
@@ -166,33 +167,6 @@ fn text(path: &Path) -> Result<String, CoorError> {
         .ok_or_else(|| CoorError::Config(format!("{} is not a UTF-8 path", path.display())))
 }
 
-/// The folders that a codex sandbox may write besides the clone: the cargo
-/// and sccache folders, the `.git` of the clone and the agent folder (real paths).
-pub fn codex_roots(input: &Input) -> Result<Vec<PathBuf>, CoorError> {
-    let home = crate::agent::layout::user_home(input.env)?;
-    let var = |key: &str| {
-        (input.env)(key)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    let cargo = var("CARGO_HOME").unwrap_or_else(|| home.join(".cargo"));
-    let default_cache = if cfg!(target_os = "macos") {
-        home.join("Library/Caches/Mozilla.sccache")
-    } else {
-        home.join(".cache/sccache")
-    };
-    let sccache = var("SCCACHE_DIR").unwrap_or(default_cache);
-    [
-        cargo,
-        sccache,
-        input.clone.join(".git"),
-        input.root.to_path_buf(),
-    ]
-    .iter()
-    .map(|p| crate::agent::layout::real_path(p))
-    .collect()
-}
-
 /// The session command of a tool.
 pub fn plan(input: &Input) -> Result<Plan, CoorError> {
     let mut notes = Vec::new();
@@ -221,7 +195,7 @@ pub fn plan(input: &Input) -> Result<Plan, CoorError> {
         }
         Tool::Codex => {
             set_env.push(("CODEX_HOME".into(), input.config_dir.into()));
-            let roots: Vec<String> = codex_roots(input)?
+            let roots: Vec<String> = session_folders::writable(input.clone, input.root, input.env)?
                 .iter()
                 .map(|p| {
                     text(p)

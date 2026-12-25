@@ -359,7 +359,8 @@ keys. With `--check`, a model that the tool does not take or a missing or
 bad file is a setting problem, and the exit is 1.
 
 `--tool-config-dir <dir>` sets `TOOL_CONFIG_DIR` to the real path of `<dir>`.
-A relative `TOOL_CONFIG_DIR` that you write by hand starts in the clone, where
+A relative `TOOL_CONFIG_DIR` that you write by hand (for codex, a folder
+outside the clone, see [codex](#codex)) starts in the clone, where
 the session runs.
 It replaces the value in `agent.env`, also for a tool that did not change. The
 usage check of the preflight reads that login: `init` gives the folder to the
@@ -475,7 +476,7 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
 - **The tools.** See [the tool lists of a session](#the-tool-lists-of-a-session)
   for each list and limit. `claude -p` (CLAUDE_CONFIG_DIR, acceptEdits with allow and
   deny lists), `codex exec -C <clone> -s workspace-write` (CODEX_HOME,
-  writable cargo, sccache, `.git` and agent folders, `-o` result file),
+  [its writable folders](#codex), `-o` result file),
   `grok -p` (no API key, `--always-approve` with the deny list, web off) and
   `agy -p` (no API key; resumed in the same conversation up to 8 times until
   the answer has a `RESULT:` line; a Claude or GPT `MODEL` needs
@@ -534,6 +535,20 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   `DAILY_MAX` sessions in one UTC day pause until the next day. After 5
   sessions in a row that end in less than 90 s with no `RESULT:` line, the
   loop writes the reason to `STOP`.
+- **Update order.** The loop keeps the `seq` of an `update` order for `all`
+  or for this agent in `update-order.seq`. When no session is in progress,
+  also in a pause, in the sleep between two rounds and in a preflight wait,
+  it runs `coor update-order <seq>`
+  ([protocol section 4](protocol.md#the-update-order)). The lines of the
+  command go to `loop.log`. After an error that can pass (exit code 6, for
+  example no broker) the loop tries again in 60 s, and the rounds go on. After
+  each other error the order ends with a log line; run the command by hand
+  when the cause is repaired. When the `coor` file has a different version,
+  also when a different agent or a person installed it, the loop releases its
+  leases and starts the new build in the same process with the same options.
+  The new build starts a round with no sleep first. `--rounds` then counts
+  from 0. `remote_update = false` in `coor/config.toml` of the agent folder
+  turns the update off.
 - **Stop.** SIGTERM, SIGHUP or Ctrl-C ends the session and each process of
   it (its own process group), releases the leases, and ends the loop with
   exit 0. When the loop ends without that step (SIGKILL, a crash), a
@@ -726,9 +741,23 @@ Bash(coor repo:*)
 `-s workspace-write` and `approval_policy="never"` (no question to a person),
 and with `sandbox_workspace_write.network_access=true`. The sandbox writes
 only the clone and the folders of `sandbox_workspace_write.writable_roots`:
-the cargo folder (`CARGO_HOME` or `~/.cargo`), the sccache folder
-(`SCCACHE_DIR` or the default of sccache), the `.git` folder of the clone and
-the agent folder.
+`registry`, `git` and the lock files `.package-cache` and
+`.package-cache-mutate` of the cargo folder (`CARGO_HOME` or `~/.cargo`), the
+sccache folder (`SCCACHE_DIR` or the default of sccache), the `.git` folder of
+the clone, and `coor/outbox` and `coor/state` of the agent folder (#641). The
+loop makes these two folders and the lock files. The other files of the agent
+folder are not open for a write: a session makes a worktree in the clone or in
+the temporary folder, and it cannot run `cargo install` into the cargo folder.
+
+Before each round, the loop checks that `agent.env`, `coor/config.toml`, the
+login folder, `TOOL_ENV_FILE`, the coor program and each folder of `PATH` are
+outside the folders that the session writes. The temporary folders `/tmp` and
+`TMPDIR` count too. The clone, `CARGO_HOME` and `SCCACHE_DIR` must be outside
+the other folders of the session, for example not in `/tmp`, and the two cache
+folders not in the clone. If one is inside, `coor agent run`
+does not start (exit 2), or a running loop logs `preflight WAIT` with the
+reason and starts no session. `.git`, `coor/outbox` and `coor/state` must be
+folders, not links.
 
 ### grok
 

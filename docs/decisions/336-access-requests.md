@@ -50,7 +50,8 @@ path was a token that an admin issues by hand and hands over (#336).
 - **Login reuse.** One login keeps one row. A request or a rename to a
   login that a different account id holds deletes that row, unless it is a
   live approval: then a request gets HTTP 409 `access_conflict`, and a
-  renamed account keeps its old login in the row.
+  renamed account keeps its old login in the row. Replaced by
+  [decision 657](657-one-text-form.md): the row stays with its account id.
 - **Agent names.** The token role decides what is a console session, not
   the name: `gh-<id>.consolex` is an agent. It counts for `--agents` and
   `revoke` ends it.

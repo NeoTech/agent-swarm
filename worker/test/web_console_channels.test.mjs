@@ -79,13 +79,17 @@ test("discovery records successful channel use, sorts names and excludes refused
     const answer = await mf.dispatchFetch(route, { headers });
     assert.deepEqual(await answer.json(), { channels: ["alpha/repo", "zulu/repo"] });
   }
-  // Old channel objects enter the list when the operator opens them by hand.
+  // A web login reads and sends: the channel enters the list when a token uses it (#657).
   const sent = await mf.dispatchFetch(`${origin}/v1/channels/Message/Repo/messages`, {
     method: "POST",
     headers: { ...roles[0], "Content-Type": "application/json" },
     body: JSON.stringify({ to: "worker", body: "Check the build.", nonce: "discovery-send" }),
   });
   assert.equal(sent.status, 201);
+  assert.deepEqual(await (await mf.dispatchFetch(route, { headers: roles[1] })).json(), {
+    channels: ["alpha/repo", "zulu/repo"],
+  });
+  assert.equal((await call("message/repo/tokens")).status, 200);
   assert.deepEqual(await (await mf.dispatchFetch(route, { headers: roles[1] })).json(), {
     channels: ["alpha/repo", "message/repo", "zulu/repo"],
   });

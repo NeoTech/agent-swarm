@@ -195,10 +195,10 @@ All files are under the settings folder. The folder is, in this order:
 - `config.toml` can be missing if the three needed values come from flags or
   from the variables `COOR_WORKER_URL`, `COOR_CHANNEL` and `COOR_AGENT_ID`.
   A flag overrides a variable, and a variable overrides the file.
-- There is no outbox file. `coor send` does not queue a message on disk. It
-  retries a failed send three times in the same run (see section 6) and
-  then gives the retry key (`nonce`) in the error. The caller sends again
-  with `--nonce`.
+- `outbox/` has one private file for each send that the broker did not
+  confirm. `coor send` retries a failed send three times in the same run (see
+  section 6) and then gives the retry key (`nonce`) in the error. `coor
+  monitor`, `coor send --flush` or a send with `--nonce` sends it again.
 - Two agents on one machine need two settings folders (`--home`), because
   each monitor takes the lock of the cursor.
 
