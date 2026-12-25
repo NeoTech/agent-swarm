@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Changed: a headless codex session writes only the folders that it needs
+  (#641).** The folders of `coor agent run` for codex are the clone and its
+  `.git`, `registry`, `git` and the lock files of the cargo folder, the sccache
+  folder, and `coor/outbox` and `coor/state` of the agent folder. Before, they
+  were the full agent folder and the full cargo folder.
+  - The loop makes `coor/state` and moves `digest-mine.json` and the
+    `watch-*.txt` files there. No step by a person is necessary.
+  - The agent folder, the login folder, `TOOL_ENV_FILE`, the coor program and
+    each folder of `PATH` must be outside the folders of the session. `/tmp` and
+    `TMPDIR` count too. The clone, `CARGO_HOME` and `SCCACHE_DIR` must be outside
+    the other folders of the session. If one is inside, the loop names it and
+    starts no session.
+  - A session makes a worktree in the clone or in the temporary folder, not
+    next to the clone.
+  - Update the `coor` that the sessions find on `PATH` together with the loop.
+- **Changed: a release download is staged next to its destination (#641).**
+  `scripts/install.sh` and `coor self-update` use a new folder with mode 700
+  there, not the temporary folder. `coor install --release` uses one in the
+  settings folder.
 - **Changed (CLI): a credential goes only to the broker that it was made for
   (#649).** Update the CLI. No broker update is necessary.
   - `coor login` and `coor join` write the broker address of a credential into

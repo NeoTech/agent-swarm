@@ -187,7 +187,9 @@ pub(crate) fn execute(
     let downloaded;
     let mut selected = args.clone();
     if let Some(tag) = &args.release {
-        downloaded = crate::release::TempDir::new()?;
+        // In the settings folder, not in the temporary folder.
+        crate::cursor::create_private_dir(home)?;
+        downloaded = crate::release::TempDir::in_folder(home)?;
         let bundle = downloaded.path.join("bundle");
         crate::release::install_asset(tag, &bundle, crate::release::Asset::Worker)?;
         selected.bundle = bundle.to_string_lossy().into_owned();

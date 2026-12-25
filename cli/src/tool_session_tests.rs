@@ -61,12 +61,17 @@ fn each_tool_runs_headless_with_its_profile() {
         .find(|a| a.contains("writable_roots"))
         .unwrap();
     for part in [
-        "\"/h/.cargo\"",
+        "\"/h/.cargo/registry\"",
+        "\"/h/.cargo/git\"",
         "\"/a/bot/repo/.git\"",
-        "\"/a/bot\"",
+        "\"/a/bot/coor/outbox\"",
+        "\"/a/bot/coor/state\"",
         "sccache",
     ] {
         assert!(roots.contains(part), "{part} not in {roots}");
+    }
+    for part in ["\"/h/.cargo\"", "\"/a/bot\"", "\"/a/bot/coor\""] {
+        assert!(!roots.contains(part), "{part} in {roots}");
     }
     assert_eq!(codex.args.last().unwrap(), "do one unit");
     assert_eq!(codex.capture, Capture::ResultFlag);

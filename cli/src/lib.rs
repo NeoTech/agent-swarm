@@ -179,6 +179,7 @@ pub mod runner;
 pub mod secret_forms;
 mod secret_permissions;
 pub mod send;
+pub mod session_folders;
 pub mod session_guard;
 pub mod settings;
 pub mod skill;
