@@ -1,7 +1,7 @@
 //! The five actions of `coor council` (NeoTech/agent-swarm#413): seek, reply, status, settle and close, with the refusals of the issue and of "The Council" in NeoTech/Camcraft docs/process/roles.md.
 
 use super::{usage, view, Broker, Parsed, WINDOW};
-use crate::council_state::{self as state, Council, Outcome, Quorum, Vote, VoteRule};
+use crate::council_state::{self as state, Council, End, Outcome, Quorum, Vote, VoteRule};
 use crate::error::CoorError;
 use crate::message;
 
@@ -148,6 +148,14 @@ pub(super) fn seek(parsed: &Parsed, broker: &dyn Broker) -> Result<String, CoorE
             state::fit(long, 40)
         )));
     }
+    // After the SEEK line the council is open, also when the next line fails.
+    let half_sent = |cause: CoorError| CoorError::HalfSent {
+        done: format!(
+            "the council {id} is open, but its list of agents can be incomplete; \
+             run coor council close {id} before you seek again"
+        ),
+        cause: Box::new(cause),
+    };
     let open: Vec<Council> = ids
         .iter()
         .filter_map(|id| Council::from_log(id, &lines))
@@ -162,7 +170,7 @@ pub(super) fn seek(parsed: &Parsed, broker: &dyn Broker) -> Result<String, CoorE
         }
         broker.send("all", &line)?;
         for names in state::voter_lines(&id, &voters) {
-            broker.send(&me, &names)?;
+            broker.send(&me, &names).map_err(half_sent)?;
         }
         return Ok(format!("{id}\n"));
     }
@@ -182,7 +190,7 @@ pub(super) fn seek(parsed: &Parsed, broker: &dyn Broker) -> Result<String, CoorE
     let roster: Vec<String> = broker.roster()?.into_iter().filter(|a| *a != me).collect();
     broker.send("all", &line)?;
     for who in state::who_lines(&id, &roster) {
-        broker.send(&me, &who)?;
+        broker.send(&me, &who).map_err(half_sent)?;
     }
     Ok(format!("{id}\n"))
 }
@@ -214,19 +222,18 @@ pub(super) fn reply(parsed: &Parsed, broker: &dyn Broker) -> Result<String, Coor
             )))
         }
     };
+    let mut withdrawn = None;
     let line = match word {
         "withdraw" => {
             let option = pick(text)?;
-            let own = council
-                .open_objections()
-                .iter()
-                .any(|a| a.from == me && a.option.as_deref() == Some(option.as_str()));
-            if !own {
+            if !council.objects(&me, &option) {
                 return Err(refused(format!(
                     "you have no open objection on '{option}' in {id}"
                 )));
             }
-            state::withdraw_line(id, council.round, &option)
+            let line = state::withdraw_line(id, council.round, &option);
+            withdrawn = Some(option);
+            line
         }
         "agree" | "object" | "abstain" => {
             if council.vote.is_none() && council.answered(&me) {
@@ -290,6 +297,13 @@ pub(super) fn reply(parsed: &Parsed, broker: &dyn Broker) -> Result<String, Coor
             "{line}\nnote: you are not a voter of {id}; the reply is advice and does not count\n"
         ));
     }
+    // The count uses the broker time; the check before the send had the local clock.
+    if !after.has_line_of(&me, &council, withdrawn.as_deref()) {
+        return Ok(format!(
+            "{line}\nnote: the time of round R{} was over when your reply reached the broker; the reply does not count; run coor council status {id}\n",
+            council.round
+        ));
+    }
     Ok(format!("{line}\n"))
 }
 
@@ -350,14 +364,23 @@ pub(super) fn settle(parsed: &Parsed, broker: &dyn Broker) -> Result<String, Coo
         out.push_str(&line);
         out.push('\n');
     }
-    // An answer that reached the broker first can change the count.
-    if council.vote.is_some() && matches!(outcome, Outcome::Settled(_)) {
-        let after = find(id, broker)?;
-        if after.end.is_none() {
-            return Err(CoorError::NoWork(format!(
-                "a voter changed its answer before the SETTLED line of {id}; the line does not count; run coor council settle {id} again"
-            )));
-        }
+    // A CLOSE or an answer that reached the broker first can make the line void.
+    let after = find(id, broker)?;
+    if matches!(after.end, Some(End::Closed { .. })) || after.stopped.is_some() {
+        let asked = match outcome {
+            Outcome::Settled(_) => "",
+            _ if council.round < council.max_rounds => "",
+            _ => "; the ASK: line was sent",
+        };
+        return Err(refused(format!(
+            "the line of settle does not stand; the council {id} is {}{asked}",
+            view::end_text(&after)
+        )));
+    }
+    if after.end.is_none() && matches!(outcome, Outcome::Settled(_)) {
+        return Err(CoorError::NoWork(format!(
+            "a voter changed its answer before the SETTLED line of {id}; the line does not count; run coor council settle {id} again"
+        )));
     }
     Ok(out)
 }

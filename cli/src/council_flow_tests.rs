@@ -357,6 +357,8 @@ fn skill_reference_and_notes_name_the_council() {
     assert!(note.lines().all(|l| l.chars().count() <= 80), "{note}");
 }
 
+#[path = "council_late_tests.rs"]
+mod late;
 #[path = "council_review_tests.rs"]
 mod review;
 #[path = "council_vote_flow_tests.rs"]

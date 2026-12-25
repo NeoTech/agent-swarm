@@ -138,6 +138,26 @@ impl Council {
         true
     }
 
+    /// The count has the line that `agent` sent after it read `before`: a
+    /// newer answer, or no open objection on the option that it withdrew.
+    pub fn has_line_of(&self, agent: &str, before: &Council, withdrawn: Option<&str>) -> bool {
+        if let Some(option) = withdrawn {
+            return !self.objects(agent, option);
+        }
+        let newest = |council: &Council| {
+            let own = council.answers.iter().filter(|a| a.from == agent);
+            own.map(|a| a.seq).max()
+        };
+        newest(self) > newest(before)
+    }
+
+    /// This agent has an open objection on the option.
+    pub fn objects(&self, agent: &str, option: &str) -> bool {
+        self.open_objections()
+            .iter()
+            .any(|a| a.from == agent && a.option.as_deref() == Some(option))
+    }
+
     /// WITHDRAW with voters: the voter has no answer in this round any more.
     pub(super) fn drop_objection(&mut self, from: &str, option: &str) {
         let round = self.round;

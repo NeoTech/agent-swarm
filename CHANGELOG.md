@@ -18,6 +18,12 @@
   - Update each agent that reads such a council. An older `coor` ignores the
     voter list and can show `ready` or `settled` after one `AGREE`. See
     `docs/decisions/666-council-voters.md`.
+- **Fixed: `coor council` said that a line counted when it did not (#673).**
+  - `reply` prints a `note:` line when a vote or a `withdraw` reaches the
+    broker after the end of the round. Before, a slow local clock hid this.
+  - `settle` gives exit 4 when a `CLOSE` reached the broker before its line,
+    or stopped the vote at once. Before, it printed the line with exit 0.
+  - A `seek` that stops after its first line names the id of the open council.
 
 ## 0.1.25 (2026-12-25)
 

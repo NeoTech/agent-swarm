@@ -510,7 +510,8 @@ coor council seek "<question>" --rounds 1 --voters "<id> <id> <id>" --quorum all
 - A round ends when each agent that `coor who` showed at the seek replied,
   or after 10 minutes. `settle` gives exit 5 before that. A reply counts
   only for the round that is current when it reaches the broker: `reply`
-  prints a `note:` line when the council moved on first.
+  prints a `note:` line when the council moved on first or the time of the
+  vote was over. The exit code is 0 then too: read the note.
 - `settle` sends `SETTLED` when one option has an `AGREE`, no other option
   has one and no objection is open. Otherwise it starts the next round. At
   the last round it sends `UNSETTLED` and the one `ASK:` line to

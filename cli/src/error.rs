@@ -50,6 +50,9 @@ pub enum CoorError {
     /// `coor send` got no answer that confirms the message. The broker can
     /// have it in the log. A send with the same `nonce` makes no duplicate.
     Unconfirmed { nonce: String, cause: String },
+    /// A command of more than one message stopped after the first one.
+    /// `done` says what is in the log now and what to do.
+    HalfSent { done: String, cause: Box<CoorError> },
     /// An outside service other than the broker and Cloudflare (the GitHub
     /// release lookup) answered with an error. The text names the cause and
     /// what to do. It is not a connection failure (issue #454).
@@ -75,6 +78,7 @@ impl CoorError {
             CoorError::Refused {
                 status: 502..=504, ..
             } => 6,
+            CoorError::HalfSent { cause, .. } => cause.exit_code(),
             _ => EXIT_FAILURE,
         }
     }
@@ -96,7 +100,9 @@ impl CoorError {
             | CoorError::Version(_)
             | CoorError::NotHolder(_)
             | CoorError::NoWork(_)
-            | CoorError::Unsupported(_) => false,
+            | CoorError::Unsupported(_)
+            // A repeat of the command would send the first message again.
+            | CoorError::HalfSent { .. } => false,
         }
     }
 }
@@ -118,6 +124,8 @@ impl fmt::Display for CoorError {
                 "the broker did not confirm the message, and it can be in the log; \
                  to send it again with no duplicate, add --nonce {nonce}; cause: {cause}"
             ),
+            // What to do comes first: the limit of the line can cut the cause.
+            CoorError::HalfSent { done, cause } => format!("{done}; cause: {cause}"),
             CoorError::Cloudflare {
                 status,
                 code,
