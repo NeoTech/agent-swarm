@@ -60,8 +60,9 @@ export class BuildLimits {
 
   /**
    * The hosts with their limits now. The newest snapshot of a host steps the limit once, when it is newer than the one
-   * that set the stored limit. Snapshots between two calls count once. A stale snapshot keeps the last limit. The
-   * broker clock decides on stale and on newer. `waited` says whether an agent in the waiting line can use the host.
+   * that set the stored limit. Snapshots between two calls count once. A stale snapshot does not step the limit,
+   * but the lowest limit and the maximum also apply then. The broker clock decides on stale and on newer. `waited` says
+   * whether an agent in the waiting line can use the host.
    */
   resolve(groups: readonly HostGroup[], waited: (host: string) => boolean): BuildHost[] {
     return this.storage.transactionSync(() =>
