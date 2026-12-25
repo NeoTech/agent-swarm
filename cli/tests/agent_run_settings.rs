@@ -201,7 +201,7 @@ mod unix {
     /// session, so the loop starts that session.
     #[test]
     fn a_new_codex_folder_gets_its_first_session() {
-        let agent = codex_with_preflight();
+        let agent = Agent::with_preflight("codex");
         let mut child = agent.spawn(&["--rounds", "1"], "ok");
         agent.wait_log("the usage of codex is not known yet", 30);
         agent.wait_log("done: 1 sessions", 30);
@@ -209,24 +209,12 @@ mod unix {
         assert_eq!(agent.calls().len(), 1);
     }
 
-    /// A codex agent with preflight on and no host limits.
-    fn codex_with_preflight() -> Agent {
-        let agent = Agent::new("codex", &[("PREFLIGHT", "on")]);
-        let config = agent.root().join("coor/config.toml");
-        let mut text = std::fs::read_to_string(&config).unwrap();
-        text.push_str(
-            "\n[preflight]\nmin_disk_gb = 0\nmax_load = 1e9\nmin_memory_mb = 0\nmax_swap_percent = 100\n",
-        );
-        std::fs::write(&config, text).unwrap();
-        agent
-    }
-
     /// Issue #579: the session runs in the clone, so a relative
     /// TOOL_CONFIG_DIR is the folder in the clone for the usage check too.
     /// An empty folder of that name in the launch folder does not count.
     #[test]
     fn a_relative_login_folder_is_checked_in_the_clone() {
-        let agent = codex_with_preflight();
+        let agent = Agent::with_preflight("codex");
         let env = AgentEnv::read(&agent.root().join("agent.env"))
             .unwrap()
             .unwrap();

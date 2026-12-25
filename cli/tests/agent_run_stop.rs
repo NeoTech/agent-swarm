@@ -146,7 +146,7 @@ mod unix {
 
     #[test]
     fn a_pause_file_that_comes_during_the_preflight_starts_no_session() {
-        let agent = Agent::new("claude", &[("PREFLIGHT", "on")]);
+        let agent = Agent::with_preflight("claude");
         let pause = agent.root().join("PAUSE");
         let once = agent.f.tmp.join("usage-ran");
         // The usage command of the first preflight writes PAUSE (a pacer
@@ -157,13 +157,10 @@ mod unix {
             once = once.display(),
             pause = pause.display()
         );
-        let config = agent.root().join("coor/config.toml");
-        let mut text = std::fs::read_to_string(&config).unwrap();
-        text.push_str(&format!(
+        agent.add_config(&format!(
             "\n[preflight.usage.claude]\nformat = \"used-lines\"\nunknown_action = \"full\"\ncommand = [\"/bin/sh\", \"-c\", {}]\n",
             serde_json::to_string(&script).unwrap()
         ));
-        std::fs::write(&config, text).unwrap();
         let mut child = agent.spawn(&["--rounds", "1"], "ok");
         agent.wait_log("pause: the PAUSE file: pacer (", 30);
         no_session_for(&agent, 1500);
