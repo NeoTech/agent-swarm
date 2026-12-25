@@ -107,7 +107,7 @@ impl Log {
             .append(true)
             .open(&self.path)
             .and_then(|mut file| file.write_all(line.as_bytes()));
-        let mut err = std::io::stderr();
+        let mut err = crate::shown::stderr();
         let _ = write!(err, "coor agent: {line}");
         if let Err(why) = written {
             let _ = writeln!(

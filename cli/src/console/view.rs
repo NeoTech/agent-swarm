@@ -16,7 +16,10 @@ use ratatui::{
 use serde_json::Value;
 
 pub(super) fn safe(value: &str) -> String {
-    value.chars().filter(|c| !c.is_control()).collect()
+    value
+        .chars()
+        .filter(|&c| !c.is_control() && !crate::shown::is_hidden(c))
+        .collect()
 }
 pub(super) fn field(value: &Value, key: &str) -> String {
     value[key]

@@ -10,6 +10,7 @@ use crate::channel::Channel;
 use crate::error::CoorError;
 use crate::install::version;
 use crate::release_target::{from_health, Target};
+use crate::shown::shown;
 use crate::{credentials, http, pin, settings};
 
 /// The new release is installed: restart the listener and the monitor.
@@ -279,7 +280,7 @@ fn parse(args: &[String]) -> Result<Option<(u64, settings::Overrides)>, CoorErro
 
 /// One line on stderr: the log of the listener.
 fn log(text: &str) {
-    eprintln!("coor update-order: {text}");
+    eprintln!("coor update-order: {}", shown(text));
 }
 
 /// Run the command. `install` puts a release tag over this executable.
@@ -351,12 +352,12 @@ pub fn run(
     };
     // One retry key for each order: a second run gives the stored answer, not a new message.
     let answer = json!({"to": "all", "kind": "msg", "body": body, "nonce": format!("update-order-{seq}"), "reply_to": seq});
-    let mut shown = body.clone();
+    let mut answered = body.clone();
     match client.post_json("messages", &answer) {
         Ok(stored) => {
             // A retry gets the stored answer of an earlier run: show that text.
             if let Some(text) = stored["body"].as_str() {
-                shown = text.to_string();
+                answered = text.to_string();
             }
             // After an install the loop must still restart: log a state error, do not fail.
             if let Err(err) = write_handled(&state, seq) {
@@ -366,7 +367,7 @@ pub fn run(
         // The order stays open, so a later run answers it. An installed release stays installed.
         Err(err) => log(&format!("cannot send the answer: {err}")),
     }
-    println!("{shown}");
+    println!("{}", shown(&answered));
     Ok(code)
 }
 

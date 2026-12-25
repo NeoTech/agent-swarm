@@ -1,6 +1,7 @@
 // Lease table on SQLite: at most one holder for each key, expiry from the broker clock only, the 90-minute review limit (docs/protocol.md, sections 7 to 9); Cloudflare Durable Objects SQLite storage API docs.
 
 import { parseSlotKey } from "./build_rules.js";
+import { keyForm } from "./file_key.js";
 import { Metrics } from "./metrics.js";
 import type { LogStorage } from "./log.js";
 import { filePrNumber, issueNumber, overlappingModules } from "./lease_rules.js";
@@ -83,6 +84,12 @@ export class LeaseTable {
       const expired = this.expire(now);
       return { expired, leases: this.rows("SELECT * FROM leases ORDER BY key") };
     });
+  }
+
+  /** True if `holder` has the live lease of exactly this key. */
+  holds(key: string, holder: string, now: number): boolean {
+    const query = "SELECT 1 FROM leases WHERE key = ? AND holder = ? AND expires_ms > ?";
+    return this.storage.sql.exec(query, key, holder, now).toArray().length > 0;
   }
 
   /** Take a free key, or renew the lease that the caller already holds. */
@@ -168,10 +175,12 @@ export class LeaseTable {
 
   /**
    * Mutual exclusion between a PR driver lease (`file:pr/<N>`) and an issue
-   * lease (`issue:<N>`) or any lease linked to pull request `<N>` of another holder.
+   * lease (`issue:<N>`) or any lease linked to pull request `<N>` of another holder,
+   * and between two spellings of one `file:` key (`keyForm`). A build slot has one spelling.
    */
   private conflicts(holder: string, key: string, pr: number | null): LeaseRow[] {
-    const filePr = filePrNumber(key);
+    const form = keyForm(key);
+    const filePr = filePrNumber(form);
     const issue = issueNumber(key);
     const linked =
       filePr === null
@@ -182,20 +191,33 @@ export class LeaseTable {
             `issue:${filePr}`,
             filePr,
           );
-    const drivers = [issue, pr]
-      .filter((n) => n !== null)
-      .flatMap((n) => this.rows("SELECT * FROM leases WHERE holder <> ? AND key = ?", holder, `file:pr/${n}`));
-    return [...linked, ...drivers];
+    const forms = [issue, pr].filter((n) => n !== null).map((n) => `file:pr/${n}`);
+    if (form.startsWith("file:") && parseSlotKey(key) === null) forms.push(form);
+    if (forms.length === 0) return linked;
+    const files = this.storage.sql
+      .exec("SELECT key FROM leases WHERE holder <> ? AND key LIKE 'file:%' ORDER BY key", holder)
+      .toArray()
+      .map((row) => String(row["key"]))
+      .filter((other) => parseSlotKey(other) === null && forms.includes(keyForm(other)))
+      .flatMap((other) => this.rows("SELECT * FROM leases WHERE key = ?", other));
+    return [...linked, ...files];
   }
 
   /**
    * The older lease that stops a renewal of `held`. A broker of an older version could store two leases that
-   * exclude each other: the first one taken stays, and the other one ends at its expiry.
+   * exclude each other: the first one taken stays, and the other one ends at its expiry. The same is true for the
+   * build slots of one holder: an agent has one slot (docs/protocol.md, section 30).
    */
   private older(held: LeaseRow, link: number | null = held.pr): LeaseRow | undefined {
     const stored = new Set(this.conflicts(held.holder, held.key, held.pr).map((other) => other.key));
     const before = (other: LeaseRow): boolean =>
       other.taken_ms < held.taken_ms || (other.taken_ms === held.taken_ms && other.key < held.key);
+    const slots =
+      parseSlotKey(held.key) === null
+        ? []
+        : this.rows("SELECT * FROM leases WHERE holder = ? AND key LIKE 'file:build/%' ORDER BY key", held.holder);
+    const slot = slots.find((other) => parseSlotKey(other.key) !== null && before(other));
+    if (slot !== undefined) return slot;
     // A conflict that the lease has already is a stored pair: the older lease stays. A conflict of a new link refuses it.
     return this.conflicts(held.holder, held.key, link).find((other) => !stored.has(other.key) || before(other));
   }
@@ -256,7 +278,7 @@ export class LeaseTable {
       const inLane = new Map<string, number>();
       for (const lease of live) {
         if (lease.lane !== null) inLane.set(lease.lane, (inLane.get(lease.lane) ?? 0) + 1);
-        const pr = filePrNumber(lease.key);
+        const pr = filePrNumber(keyForm(lease.key));
         if (pr !== null) prHolders.set(pr, lease.holder);
       }
       const leased: number[] = [];

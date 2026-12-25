@@ -317,7 +317,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     match action {
         Action::Take(take) => {
             let answer = take_slot(&client, &take, &std::thread::sleep, &mut |line| {
-                eprintln!("{}", token.scrub(line))
+                eprintln!("{}", crate::shown::shown(&token.scrub(line)))
             })?;
             if take.json {
                 return print(&answer, &token);

@@ -27,6 +27,15 @@ function live(desk: LeaseDesk, limits: BuildLimits, groups: readonly HostGroup[]
   return { hosts: limits.resolve(groups), held, messages: listed.messages };
 }
 
+/** The slots of one agent, the first one taken first: that is the one that a heartbeat renews (lease_table.ts). */
+function slotsOf(state: Live, holder: string): LeaseInfo[] {
+  const taken = (l: LeaseInfo): number => (l.taken_at === undefined ? 0 : Date.parse(l.taken_at));
+  return [...state.held.values()]
+    .flatMap((slots) => [...slots.values()])
+    .filter((l) => l.holder === holder)
+    .sort((a, b) => taken(a) - taken(b) || (a.key < b.key ? -1 : 1));
+}
+
 const used = (state: Live, host: string): number => state.held.get(host)?.size ?? 0;
 const room = (state: Live, h: BuildHost): number => h.limit - used(state, h.host);
 
@@ -99,7 +108,7 @@ export function buildTake(
     body: { error: { code, message }, hosts: summary(state) },
     messages: state.messages,
   });
-  const own = [...state.held.values()].flatMap((slots) => [...slots.values()]).find((l) => l.holder === holder);
+  const own = slotsOf(state, holder)[0];
   if (own !== undefined) {
     if (input.host !== null && parseSlotKey(own.key)?.host !== input.host)
       return refuseWith(409, "build_held", `you hold ${own.key}: release it first`);
@@ -152,13 +161,15 @@ export function buildRelease(
   const left = queue.leave(holder);
   // A line-only leave never frees a slot: a client that leaves after a refusal must not free a slot that it holds.
   if (lineOnly) return { status: 200, body: { released: null, left_queue: left }, messages: state.messages };
-  const own = [...state.held.values()].flatMap((slots) => [...slots.values()]).find((l) => l.holder === holder);
+  const [own, ...more] = slotsOf(state, holder);
   if (own === undefined) return { status: 200, body: { released: null, left_queue: left }, messages: state.messages };
   const answer = desk.release(channel, holder, own.key, now);
+  // An agent has one slot. With an older broker it could have more: they end with it.
+  const rest = more.flatMap((slot) => desk.release(channel, holder, slot.key, now).messages);
   return {
     ...answer,
     body: answer.status === 200 ? { released: own.key, left_queue: left } : answer.body,
-    messages: [...state.messages, ...answer.messages],
+    messages: [...state.messages, ...answer.messages, ...rest],
   };
 }
 

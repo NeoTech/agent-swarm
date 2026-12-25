@@ -48,6 +48,11 @@ export class LeaseDesk {
     return this.table.nextExpiry();
   }
 
+  /** True if `holder` has the live lease of exactly this key. */
+  holds(key: string, holder: string, now: number): boolean {
+    return this.table.holds(key, holder, now);
+  }
+
   /**
    * Run one lease call. The lease change and its messages are written together or not at all.
    *

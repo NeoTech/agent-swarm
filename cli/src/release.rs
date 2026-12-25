@@ -184,7 +184,7 @@ pub fn self_update(
         Some(tag) => tag,
         None => {
             use crate::release_target::{note, resolve, Target};
-            let diag = &mut std::io::stderr();
+            let diag = &mut crate::shown::stderr();
             match resolve(env, diag)? {
                 Target::Broker(tag) => {
                     note(diag, &format!("the broker runs {tag}"))?;
@@ -201,11 +201,11 @@ pub fn self_update(
     let tag = match choose(crate::VERSION, tag, asked, force, pin.as_deref())? {
         Choice::Install { tag, note } => {
             if let Some(text) = note {
-                crate::release_target::note(&mut std::io::stderr(), &text)?;
+                crate::release_target::note(&mut crate::shown::stderr(), &text)?;
             }
             tag
         }
-        Choice::Hold(why) => return crate::release_target::note(&mut std::io::stderr(), &why),
+        Choice::Hold(why) => return crate::release_target::note(&mut crate::shown::stderr(), &why),
     };
     check_upgrade(crate::VERSION, &tag, force)?;
     let executable =

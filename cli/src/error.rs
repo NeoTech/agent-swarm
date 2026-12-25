@@ -146,7 +146,13 @@ impl std::error::Error for CoorError {}
 pub fn one_line(text: &str) -> String {
     let mut out: String = text
         .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| {
+            if c.is_control() || crate::shown::is_hidden(c) {
+                ' '
+            } else {
+                c
+            }
+        })
         .take(300)
         .collect();
     if text.chars().count() > 300 {

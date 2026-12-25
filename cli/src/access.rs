@@ -24,6 +24,8 @@ the account ends at the latest with the approval. deny refuses a pending
 request; the account cannot ask again until an admin approves it. revoke
 ends an approval and revokes each live token of the account. Only the
 admin secret or an admin token can decide; a channel-admin token can list.
+In place of the login, id--<GitHub id> names the account by its id. If two
+accounts used one login, approve needs the id.
 list prints: login, GitHub id, state, role, agents, expires at, agent of
 the request, decided by.
 ";
