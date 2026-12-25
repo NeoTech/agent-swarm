@@ -4,10 +4,11 @@ import type { LogStorage, MessageLog } from "./log.js";
 import { COORDINATOR_KEY, type TakeInput } from "./lease_rules.js";
 import type { AuditLog } from "./audit.js";
 import { LeaseCycles } from "./lease_churn.js";
-import { info, linkNote, linkText, names, refusal } from "./lease_text.js";
+import { endForms, expiredText, info, linkNote, linkText, names, refusal, releasedText } from "./lease_text.js";
 import { type LeaseRow, LeaseTable, type LeaseTimes } from "./lease_table.js";
 import type { NextInput } from "./next_rules.js";
 import { BROKER_AGENT, type Envelope, type LeaseInfo, MAX_LEASES, OVERLAP_EVENT } from "./protocol.js";
+import { appendFirst, checkStorable } from "./stored_text.js";
 
 /** The HTTP answer of a lease call, and the new messages that the channel must send to its readers. */
 export interface DeskAnswer {
@@ -60,27 +61,36 @@ export class LeaseDesk {
    * changes. If a runtime refuses a nested call, those tests fail: then keep
    * this outer transaction and make the inner calls plain functions.
    */
-  private call(channel: string | null, now: number, work: (write: Writer) => Omit<DeskAnswer, "messages">): DeskAnswer {
+  private call(
+    channel: string | null,
+    now: number,
+    work: (write: Writer, end: EndWriter) => Omit<DeskAnswer, "messages">,
+  ): DeskAnswer {
     return this.storage.transactionSync(() => {
       const messages: Envelope[] = [];
+      const name = (): string => {
+        const known = channel ?? this.log.channelName();
+        if (known === null) throw new Error("lease desk: a lease has no channel name");
+        return known;
+      };
       const write: Writer = (from, to, body, extra) => {
-        const name = channel ?? this.log.channelName();
-        if (name === null) throw new Error("lease desk: a lease has no channel name");
-        const stored = this.log.append({ channel: name, from, to, body, nonce: null, ...extra }, now);
+        const stored = this.log.append({ channel: name(), from, to, body, nonce: null, ...extra }, now);
         messages.push(stored.message);
       };
-      const answer = work(write);
+      // The end of a lease is final: a text that the log does not store never keeps the lease (`endForms`).
+      const end: EndWriter = (from, body, lease) => {
+        const message = { channel: name(), from, to: "all", nonce: null, kind: "lease" as const };
+        const forms = endForms(body, lease).map((form) => ({ ...message, ...form }));
+        const stored = appendFirst(this.log, forms, now);
+        if (stored !== null) messages.push(stored);
+      };
+      const answer = work(write, end);
       return { ...answer, messages };
     });
   }
 
-  private writeExpired(write: Writer, expired: LeaseRow[]): void {
-    for (const lease of expired) {
-      write(BROKER_AGENT, "all", `the lease ${lease.key} of ${lease.holder} expired`, {
-        kind: "lease",
-        lease: info(lease, "expire"),
-      });
-    }
+  private writeExpired(end: EndWriter, expired: LeaseRow[]): void {
+    for (const lease of expired) end(BROKER_AGENT, expiredText(lease.key, lease.holder), info(lease, "expire"));
   }
 
   /**
@@ -98,12 +108,12 @@ export class LeaseDesk {
   ): DeskAnswer {
     const from = by?.actor ?? holder;
     const counted = by?.counts ?? ((other: string) => other === holder);
-    return this.call(channel, now, (write) => {
+    return this.call(channel, now, (write, end) => {
       // A confirmation of a start never takes a key (#589): it gets the answer of the table, not the limit.
       if (maxHeld !== null && input.started !== true) {
         // The count and the take are in one transaction.
         const live = this.table.list(now);
-        this.writeExpired(write, live.expired);
+        this.writeExpired(end, live.expired);
         const mine = live.leases.filter((lease) => counted(lease.holder) && lease.key !== COORDINATOR_KEY);
         // A key that has a holder gets the usual answer of the take: a renewal, or `lease_held`.
         // The coordinator lease is outside the limit: the coordinator also works issues (NeoTech/agent-swarm#192).
@@ -119,7 +129,7 @@ export class LeaseDesk {
         }
       }
       const outcome = this.table.take({ ...input, holder, exactLink: by?.exactLink === true }, now);
-      this.writeExpired(write, outcome.expired);
+      this.writeExpired(end, outcome.expired);
       if (outcome.status === "full") {
         return { status: 413, body: refusal("too_large", `the channel has ${MAX_LEASES} live leases`) };
       }
@@ -148,6 +158,9 @@ export class LeaseDesk {
         write(from, "all", `${holder} linked ${lease.key} to ${linkText(lease)}`, { kind: "lease", lease: linked });
         return { status: 200, body: linked };
       }
+      // The key is checked in the form in which the end of the lease stores it. A renewal has no check: an older broker
+      // can have a key that this refuses.
+      checkStorable(expiredText(lease.key, holder), releasedText(lease.key, holder));
       const taken = info(
         lease,
         "take",
@@ -192,11 +205,11 @@ export class LeaseDesk {
    * the limit, so a retry after a lost answer never takes a second issue.
    */
   next(channel: string, holder: string, input: NextInput, now: number, maxHeld: number | null = null): DeskAnswer {
-    return this.call(channel, now, (write) => {
+    return this.call(channel, now, (write, end) => {
       if (maxHeld !== null) {
         // The count and the pick are in one transaction.
         const live = this.table.list(now);
-        this.writeExpired(write, live.expired);
+        this.writeExpired(end, live.expired);
         const mine = live.leases.filter((lease) => lease.holder === holder && lease.key !== COORDINATOR_KEY);
         if (mine.length >= maxHeld && !mine.some((lease) => lease.pick === input.nonce)) {
           return {
@@ -206,7 +219,7 @@ export class LeaseDesk {
         }
       }
       const outcome = this.table.next({ ...input, holder }, now);
-      this.writeExpired(write, outcome.expired);
+      this.writeExpired(end, outcome.expired);
       if (outcome.status === "full") {
         return { status: 413, body: refusal("too_large", `the channel has ${MAX_LEASES} live leases`) };
       }
@@ -251,7 +264,7 @@ export class LeaseDesk {
     const from = by?.actor ?? caller;
     const own = by?.reason ?? reason;
     const note = own == null ? "" : ` (${own})`;
-    return this.call(channel, now, (write) => {
+    return this.call(channel, now, (write, end) => {
       const outcome = this.table.release(
         key,
         caller,
@@ -259,7 +272,7 @@ export class LeaseDesk {
         force === null ? false : force.needsReason && force.reason === null ? "needs_reason" : true,
         leaseId,
       );
-      this.writeExpired(write, outcome.expired);
+      this.writeExpired(end, outcome.expired);
       if (outcome.status === "needs_reason") {
         const text = `${outcome.lease.holder} holds ${key}: a forced release by a coordinator needs a reason ("?reason=<text>")`;
         return { status: 400, body: refusal("bad_request", text, outcome.lease) };
@@ -299,21 +312,17 @@ export class LeaseDesk {
           )
         : undefined;
       const how = why === null ? "(forced release)" : `(forced release: ${why})`;
-      write(
-        from,
-        "all",
-        forced ? `${caller} released ${key} of ${outcome.lease.holder} ${how}` : `${caller} released ${key}${note}`,
-        { kind: "lease", lease: released },
-      );
+      const text = releasedText(key, caller);
+      end(from, forced ? `${text} of ${outcome.lease.holder} ${how}` : `${text}${note}`, released);
       return { status: 200, body: released, auditLine };
     });
   }
 
   /** Renew each lease of the caller. `channel` is null on the WebSocket: then the log gives the name. */
   heartbeat(channel: string | null, caller: string, now: number): DeskAnswer {
-    return this.call(channel, now, (write) => {
+    return this.call(channel, now, (write, end) => {
       const result = this.table.heartbeat(caller, now);
-      this.writeExpired(write, result.expired);
+      this.writeExpired(end, result.expired);
       return {
         status: 200,
         body: { leases: result.leases.map((lease) => info(lease, "take")), now: new Date(now).toISOString() },
@@ -322,9 +331,9 @@ export class LeaseDesk {
   }
 
   list(channel: string | null, now: number): DeskAnswer {
-    return this.call(channel, now, (write) => {
+    return this.call(channel, now, (write, end) => {
       const result = this.table.list(now);
-      this.writeExpired(write, result.expired);
+      this.writeExpired(end, result.expired);
       return {
         status: 200,
         body: { leases: result.leases.map((lease) => info(lease, "take")), now: new Date(now).toISOString() },
@@ -334,8 +343,8 @@ export class LeaseDesk {
 
   /** Delete the expired leases and write one `expire` message for each. The alarm calls this. */
   expire(now: number): Envelope[] {
-    return this.call(null, now, (write) => {
-      this.writeExpired(write, this.table.expire(now));
+    return this.call(null, now, (write, end) => {
+      this.writeExpired(end, this.table.expire(now));
       return { status: 200, body: null };
     }).messages;
   }
@@ -357,3 +366,6 @@ type Writer = (
   body: string,
   extra: { kind: "lease"; lease: LeaseInfo } | { kind: "event"; event: string },
 ) => void;
+
+/** Write the message that a lease ended. It never fails because of a text. */
+type EndWriter = (from: string, body: string, lease: LeaseInfo) => void;

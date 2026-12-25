@@ -27,6 +27,7 @@ import { SEEN_PATH } from "./token_leaks.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
 import { RUNNERS_ADMIN_PATH, RUNNERS_PATH, RunnerService } from "./runner_service.js";
+import { failedRequest } from "./stored_text.js";
 import { openStream } from "./stream_open.js";
 import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
@@ -264,8 +265,7 @@ export class Channel implements DurableObject {
         return response;
       }
     } catch (error) {
-      console.error("coor: channel request failed:", error instanceof Error ? error.name : "unknown error");
-      return errorResponse(500, "internal", "the broker could not complete the request");
+      return failedRequest(error);
     }
     return errorResponse(404, "not_found", "unknown route");
   }
