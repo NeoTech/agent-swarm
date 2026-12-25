@@ -9,44 +9,76 @@
     reported a failed connection and connected again after about 1 second. A
     HOLD in this time could come too late to stop the start of a session.
   - A TLS connection (`https://`) did not have this fault.
-- **Changed: the kill switch also turns GitHub sign-in off (#642).** Update the
-  broker. No CLI update is necessary.
-  - `coor token revoke --all` revokes each token as before. Now it also turns
-    the sign-in off for the channel and ends each approval of an outside
-    account. The answer has `"login": "off"` and `access_ended`, and the log
-    line says so. A pending request and the console allow-list stay.
+
+## 0.1.23 (2026-12-24)
+
+Read the [upgrade notes](#upgrade-notes-0123) before you upgrade: the first
+start of the new broker can turn GitHub sign-in off for a channel. The fixes are
+in the broker, so please update the broker. This release has no new command and
+no new option.
+
+- **Changed (broker): the revoke-all step also turns the GitHub sign-in off and
+  ends approved outside accounts (#642, PR #645).**
+  - `coor token revoke --all` revokes each token of the channel as before. The
+    answer now also has `"login": "off"` and `access_ended`, the logins of the
+    ended approvals. A pending request and the console allow-list stay.
   - To open the channel again, issue new tokens with the admin secret, run
     `coor admin login on <owner/repo>`, and approve the outside accounts again.
     The steps are in [Revoke](docs/tokens.md#revoke).
-  - **Look at this before you update.** If the kept history of a channel (30 days)
-    has a kill switch from an older broker, the first start of
-    the new broker completes it one time: the sign-in goes off, and each
-    approval that is older than the kill switch ends with its tokens. Other
-    tokens stay. If the channel must have the sign-in, turn it on again with
-    `coor admin login on <owner/repo>`.
-- **Fixed (broker): a revoke ends an open stream for good (#642).** After the
-  close code `4401` the stream gets no frame and renews no lease, also when the
-  client does not answer the close.
-- **Fixed (broker): a restore has limits for its numbers and times (#642).**
+- **Fixed (broker): a revoke ends an open stream for good (#642, PR #645).**
+  After the close code `4401` the stream gets no frame and renews no lease, also
+  when the client does not answer the close.
+- **Fixed (broker): a restored backup has limits for its numbers and times
+  (#642, PR #645).**
   - The last sequence and the serials of the queue leave room for 10^12 more
     messages or entries. The last message time is at most 5 minutes after the
     export time. The times of a merge train are within the train rules. A
-    snapshot past a limit gets `operation_refused`.
-  - A channel that an older broker restored past these limits works again
-    after the update. Its messages can get new numbers from 1000000000001. A
-    monitor that then stops with `400` needs one start with `--from 0`.
-- **Fixed: names that agents choose are checked in the form in which the
-  broker stores them (#639).** Update the broker. No CLI update is necessary.
-  - A lease key is checked in the text of the messages that end the lease, and
-    a job name in the text of its notice. A name that the log does not store
-    gets `400 bad_request`, and nothing is stored.
-  - One record with such a text no longer stops the others. Leases expire, each
-    stalled job gets its notice, and the queue goes on. The message of that
-    record has fewer names.
-  - A channel that has such a record from an older broker works again after the
-    update, with no step by a person. A restored backup does too.
-  - A request whose message the log does not store gets `400`, not `500`.
-  - A new agent name or login alias of the token form is refused.
+    snapshot past a limit gets `operation_refused` and changes nothing.
+  - A channel that an older broker restored past these limits works again after
+    the update.
+- **Fixed (broker): lease keys and job names (#639, PR #640).** The broker
+  checks a lease key and a job name in the form in which it stores them; a
+  channel with an older record whose message it could not store works again
+  after the update.
+  - A name that the broker cannot store gets `400 bad_request`, and nothing is
+    stored. Before, some of these requests got `500`. The same rule applies to
+    a new agent name, a login alias and a new queue entry.
+  - One older record no longer stops the others. Leases expire, each stalled
+    job gets its notice, and the queue goes on. The message of that record can
+    have fewer names.
+  - For this fix, no step by a person is necessary after the update. A restored
+    backup works too.
+
+Release workflow and documents only:
+
+- The release workflow stops when the commit of the tag is not on `main` (#643).
+
+### Upgrade notes (0.1.23)
+
+- **Look at this before you update: GitHub sign-in.** If somebody used
+  `coor token revoke --all` on a channel in the last 30 days, the first start of
+  the new broker completes that step one time. The sign-in goes off, and each
+  approval of an outside account that is older than that step ends with its
+  tokens. Other tokens stay. If the channel must have the sign-in, turn it on
+  again with `coor admin login on <owner/repo>`.
+- **Look at this after you update: message numbers.** This is only for a channel
+  that an older broker restored from a backup past the new limits. Its messages
+  can get new numbers from 1000000000001. A monitor that then stops with `400`
+  needs one start with `coor monitor --from 0`.
+- **Order.** Export a snapshot of each channel. Deploy the broker. Run the live
+  test of `coor wrap` on the release binary. Then upgrade each client with
+  `coor self-update`: it installs the version that the broker runs. See
+  [release order](docs/release.md#release-order).
+- **The clients can follow later.** The CLI has only a new version number and a
+  new help text for `coor token revoke --all`. A 0.1.22 CLI works with a 0.1.23
+  broker.
+- **No breaking protocol change.** The protocol stays 1, and the message format
+  does not change. The answer of the revoke-all step has only new fields.
+- **Programs that read lease messages.** Read `lease.op` and `lease.key`, not
+  the body. The message of an older record can have a shorter body.
+- **Large channels.** The broker refuses a snapshot larger than 8 MiB, as
+  before. For such a channel, save the lists that
+  [Back up before the deploy](docs/release.md#back-up-before-the-deploy) names.
 
 ## 0.1.22 (2026-12-24)
 
