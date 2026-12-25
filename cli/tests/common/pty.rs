@@ -36,6 +36,8 @@ pub fn pty(
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
+    // When Python ends, its pseudo-terminal closes, and coor gets SIGHUP.
+    super::tied::tie(&mut cmd);
     let out = cmd.output().unwrap();
     (
         out.status.code(),

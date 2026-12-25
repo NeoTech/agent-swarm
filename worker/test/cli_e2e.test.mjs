@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { checkRoundTrip } from "../scripts/probe.mjs";
+import { spawnTied } from "../scripts/tied.mjs";
 import { heartbeat, startBroker } from "./support/broker.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
 import { waitFor } from "./support/wait.mjs";
@@ -115,7 +116,7 @@ test(
     assert.equal((await coor(one, ["lease", "release", "7"])).code, 4, "nothing to release");
 
     // `coor monitor --all --from 0` prints the lease and warning messages of the channel as the broker wrote them.
-    const monitor = spawn(BIN, ["monitor", "--all", "--from", "0"], {
+    const monitor = spawnTied(BIN, ["monitor", "--all", "--from", "0"], {
       env: { COOR_HOME: two, PATH: process.env.PATH ?? "" },
       stdio: ["ignore", "pipe", "pipe"],
     });

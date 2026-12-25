@@ -23,6 +23,7 @@ pub mod routes;
 pub mod run;
 mod status;
 mod stream;
+pub mod tied;
 pub mod tokens;
 #[cfg(all(unix, feature = "wrap"))]
 pub mod wrap_fake;
