@@ -22,8 +22,8 @@ match, a note on stderr says so. Activity lines can push the security lines
                     UTC time (2026-12-01, 2026-12-01T10:00Z)
   --agent <id>      lines whose actor or target is this agent, and the
                     lines of its tokens
-  --op <operation>  lines of one operation: profile_set, alias_set,
-                    alias_remove, console_login, console_message, command,
+  --op <operation>  lines of one operation: profile_set, profile_remove,
+                    alias_set, alias_remove, console_login, console_message, command,
                     forced_release, merge_hold, token_issue, token_revoke,
                     kill_switch, token_login, console_allow,
                     console_deny, console_suspend, console_resume, console_renew,
@@ -40,8 +40,9 @@ match, a note on stderr says so. Activity lines can push the security lines
 pub const MAX_LIMIT: u32 = 5000;
 
 /// The operations of the audit history (docs/permissions.md, section 5).
-pub const OPERATIONS: [&str; 29] = [
+pub const OPERATIONS: [&str; 30] = [
     "profile_set",
+    "profile_remove",
     "alias_set",
     "alias_remove",
     "console_login",

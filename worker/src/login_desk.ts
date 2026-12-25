@@ -1,7 +1,8 @@
 // Channel login policy, attempt limit and token issuance with Durable Object SQLite (Cloudflare storage docs).
 
-import type { Profiles } from "./profiles.js";
+import { type Profiles, profileLimit } from "./profiles.js";
 import type { AuditLog } from "./audit.js";
+import { CallerWindow } from "./caller_window.js";
 import { parseChannelName } from "./channel.js";
 import { githubLogin, record } from "./github_login.js";
 import { errorResponse, refusalResponse } from "./protocol.js";
@@ -16,7 +17,12 @@ import { type Grant, lowerRole, otherAgents, outsideAccess } from "./access_requ
 /** The reason of the revoke of a console session that a new sign-in of the same account replaces (#303). */
 const REPLACED = "replaced by a new sign-in of the same account";
 
+/** The logins of one GitHub account in one minute. The limit of one account does not change the others. */
+export const LOGINS_PER_MINUTE = 20;
+
 export class LoginDesk {
+  private readonly logins = new CallerWindow(LOGINS_PER_MINUTE, 60_000);
+
   constructor(
     private readonly sql: SqlStorage,
     private readonly tokens: TokenTable,
@@ -67,20 +73,11 @@ export class LoginDesk {
   }
 
   private answer(path: string, value: unknown, now: number): Response | { response: Response; auditLine: string } {
-    const policy = this.sql.exec("SELECT enabled, minute, attempts FROM login_policy WHERE id = 1").toArray()[0];
+    // The columns minute and attempts of an older version have no use now.
+    const policy = this.sql.exec("SELECT enabled FROM login_policy WHERE id = 1").toArray()[0];
     if (policy?.["enabled"] !== 1) return errorResponse(403, "login_disabled", "GitHub login is off for this channel");
-    if (path === "/login/status") return new Response(null, { status: 204 });
-    if (path === "/login/admit") {
-      const minute = Math.floor(now / 60_000);
-      const attempts = policy["minute"] === minute ? Number(policy["attempts"]) : 0;
-      if (attempts >= 20) {
-        const response = errorResponse(429, "rate_limited", "this channel can check 20 GitHub logins per minute");
-        response.headers.set("Retry-After", String(60 - Math.floor((now % 60_000) / 1000)));
-        return response;
-      }
-      this.sql.exec("UPDATE login_policy SET minute = ?, attempts = ? WHERE id = 1", minute, attempts + 1);
-      return new Response(null, { status: 204 });
-    }
+    // A Worker of an older version asks `admit` before the GitHub check.
+    if (path === "/login/status" || path === "/login/admit") return new Response(null, { status: 204 });
     const {
       channel,
       account,
@@ -116,6 +113,14 @@ export class LoginDesk {
       (sealed !== undefined && !isSeal(sealed))
     )
       return bad();
+    const wait = this.logins.wait(String(account), now);
+    if (wait > 0) {
+      const message = `this GitHub account can log in ${LOGINS_PER_MINUTE} times in one minute`;
+      const response = errorResponse(429, "rate_limited", message);
+      response.headers.set("Retry-After", String(wait));
+      return response;
+    }
+    this.logins.count(String(account), now);
 
     const prefix = `gh-${account}`;
     let agent = alias === undefined ? prefix : `${prefix}.${alias}`;
@@ -200,8 +205,7 @@ export class LoginDesk {
         .toArray().length
     )
       return errorResponse(409, "agent_conflict", "this agent name is already in use");
-    if (role !== "console" && this.profiles && !this.profiles.available(agent))
-      return errorResponse(409, "profile_limit", "the channel has too many profiles");
+    if (role !== "console" && this.profiles && !this.profiles.available(agent, now)) return profileLimit();
     // A console session with a sealed GitHub grant has no fixed life: it ends on revoke, on a lost
     // permission, or after 30 days with no request (#154). Without a seal it keeps the old 15 minutes.
     const lasting = role === "console" && sealed !== undefined && this.sessions !== undefined;
@@ -226,7 +230,7 @@ export class LoginDesk {
           })
         : undefined;
     const profileLine =
-      role !== "console" && this.profiles?.login(id, agent, account, login)
+      role !== "console" && this.profiles?.login(id, agent, account, login, now)
         ? this.audit.record(actor, "profile_set", agent, "owner", now)
         : undefined;
     if (role === "console") {

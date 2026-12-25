@@ -71,9 +71,10 @@ version 1.
   - Each Worker isolate keeps the public probe result for 20 seconds.
     Concurrent requests share one probe. The channel route checks the
     object on each request.
-  - Each Worker isolate accepts up to 30 public checks per client IP
-    in a 20-second window. Additional checks get HTTP 429 with
-    `Retry-After` in seconds.
+  - Each Worker isolate accepts up to 2400 public checks for each client
+    address in 20 seconds. The addresses of one IPv6 `/64` network count as
+    one address. Additional checks get HTTP 429 with `Retry-After` in
+    seconds. The number of other addresses has no effect.
   - The successful answer has no secret. A client must permit new fields.
     The Worker sets `Cache-Control: no-store` on readiness results.
 
@@ -802,8 +803,10 @@ NeoTech/Camcraft. It is visible on all machines.
 | live leases of one channel | 1000 |
 | log retention | 14 days |
 | send rate | 60 stored messages in one minute for each token (section 13); HTTP 429 above it |
+| calls that write | 240 in one minute for each token, plus its send rate (section 13); HTTP 429 above it |
 | open streams | 4 for each token (section 13); HTTP 429 above it |
-| live tokens | 8 for each agent, 512 for each channel; HTTP 409 above it |
+| live tokens | 8 for each agent, 256 for each GitHub account, 512 for each channel; HTTP 409 above it |
+| agent profiles | 256 for each GitHub account, 512 for each channel; HTTP 409 above it |
 
 ## 11. Errors
 
@@ -821,14 +824,15 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 404 | `not_found` | unknown route, or no live lease has the key |
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
-| 409 | `token_limit` | the agent or the channel has too many live tokens; a suspended console session counts |
+| 409 | `token_limit` | the agent, the GitHub account or the channel has too many live tokens; a suspended console session counts |
+| 409 | `profile_limit` | the GitHub account or the channel has too many agent profiles |
 | 409 | `lease_changed` | release with a `lease_id` that is not that of the live lease of the key |
 | 409 | `lease_differs` | the caller holds the key with a different kind, module list or review lock `pr` |
 | 409 | `no_candidate` | the dispatcher: each candidate has a lease or is in a full lane |
 | 409 | `lease_limit` | the agent holds as many leases as its token permits |
 | 413 | `too_large` | a limit of section 10 |
 | 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
-| 429 | `rate_limited` | too many public health checks, messages, or open streams |
+| 429 | `rate_limited` | too many public health checks, GitHub logins, messages, calls that write, or open streams |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
 | 503 | `unavailable` | the health check could not read the Durable Object, or an exact release (section 7) came to a channel of an older version |
@@ -901,6 +905,7 @@ lists the optional features of the broker in `features`:
 | `next` | `POST .../next` | 14 |
 | `preflight` | `POST .../preflight` | 25 |
 | `presence` | `GET .../presence` | 16 |
+| `profile-remove` | `DELETE .../profiles?agent_id=<agent>` | 22 |
 | `profiles` | the agent profile routes | 22 |
 | `recovery` | the `backup` and `recovery` routes | Recovery and backup operations |
 | `remote-update` | the `update` order with the broker `authority` stamp | 4 |
@@ -1130,6 +1135,28 @@ or starts `gh` (#251, `cli/src/repo_option_tests.rs`).
 The message rate counts stored messages in a window of one minute of broker
 time. A retry with a known `nonce` (section 6) stores nothing and is not
 counted.
+
+**Calls that write** (#647). Each token can make 240 calls that write in one
+minute, plus its `messages_per_minute`: 300 for a worker with the default
+limits. Each call counts, also one that the broker refuses later: a message,
+a take, a release, a heartbeat, a dispatcher call, a queue change, a status, a
+report, an admin change or a new stream. A read does not count. Above the
+limit, a call gets `429`, `rate_limited`, with `Retry-After`. A release, a
+queue release or cancel, and a token revoke count, but they are never refused.
+The heartbeat frames of a stream have their own window of 240 for each token;
+above it the frame gets an `error` frame. A web console login has 240 calls.
+The counts are in memory. The admin secret has no such limit.
+
+**The share of one GitHub account** (#647). The agents `gh-<id>` and
+`gh-<id>.<suffix>` belong to one account. One account can have at most 256
+live tokens and 256 agent profiles in a channel. An account that has more from
+an older version counts only as 256 for the channel limit, so other accounts
+can log in.
+
+**Channels with no sign-in** (#647). The broker makes the storage of a channel
+only for the admin secret, a web console login or the local test identity. A
+channel with no storage answers `401` to each token and `403`,
+`login_disabled`, to a login. It stores nothing.
 
 A full web console login has no token (#525). The broker limits each login
 to 60 stored messages in one minute for each channel. Each target counts: an
@@ -1488,9 +1515,12 @@ The broker keeps no GitHub token of an agent login. A console sign-in
 refresh token in the header `X-Coor-GitHub-Refresh: ghr_...` (#381). The
 broker seals it with the access token. A bad value gets `400`; each other
 login stores no refresh token. An older broker ignores the header.
-The channel permits 20 checks per minute
-and returns HTTP 429 with
-`Retry-After` when it reaches this limit.
+Each limit of the login is for one caller (#647). One GitHub account can log
+in 20 times in one minute; the broker counts it after GitHub accepted the
+token. Each Worker isolate also accepts 240 logins in one minute from one
+address, and stops an address for up to 10 minutes after 20 refused logins.
+Above a limit the answer is HTTP 429 with `Retry-After`. No limit is for the
+whole channel.
 
 The agent is `gh-<account-id>`, with `.<suffix>` if the request has a suffix.
 A successful response is HTTP 201 with `Cache-Control: no-store`. It has
@@ -2320,7 +2350,8 @@ Profile metadata and its CLI commands are in the
 [console profile contract](console.md#profile-wire-contract). The full web
 console response includes the profile details. The viewer response omits
 them at the broker boundary. Profile groups do not change message delivery
-or permissions. Profile changes use `profile_set` audit records.
+or permissions. Profile changes use `profile_set` audit records, and a removal
+uses `profile_remove`.
 
 ## 23. Person messages and acknowledgements
 

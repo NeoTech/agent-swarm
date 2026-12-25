@@ -2,6 +2,7 @@
 
 import { hashToken, mintToken } from "./auth.js";
 import { readJsonText } from "./body.js";
+import { CallerWindow, addressKey } from "./caller_window.js";
 import { REFRESH_TOKEN_RE, grantText, seal, sealKey } from "./console_seal.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { type LoginEnv, record, verifyGitHub } from "./github_login.js";
@@ -9,6 +10,21 @@ import { type Result, errorResponse, refusalResponse, refuse } from "./protocol.
 import { type Credential, TOKEN_RE, isLoginAlias } from "./token_rules.js";
 
 const noStore = { "Cache-Control": "no-store" };
+
+const MINUTE_MS = 60_000;
+/** The sign-ins of one address in one minute. Many agents can have one address, so it is far above a fleet. */
+const signIns = new CallerWindow(240, MINUTE_MS);
+/** The sign-ins of one address that GitHub or the account limit refused, in ten minutes. */
+const refusals = new CallerWindow(20, 10 * MINUTE_MS);
+
+/** The refusal of an address that is at one of its limits, or null. These limits are of the address only, not of the channel. */
+function addressRefusal(address: string, now: number): Response | null {
+  const wait = Math.max(signIns.wait(address, now), refusals.wait(address, now));
+  if (wait === 0) return null;
+  const response = errorResponse(429, "rate_limited", "too many GitHub logins from this address");
+  response.headers.set("Retry-After", String(wait));
+  return response;
+}
 
 interface LoginInput {
   agent?: string;
@@ -48,8 +64,10 @@ export async function loginRoute(
   if (!clientId || !/^[A-Za-z0-9_][A-Za-z0-9_.]{0,99}$/.test(clientId) || !secret)
     return errorResponse(403, "login_disabled", "GitHub login is not enabled");
 
+  // It only reads the policy of the channel. The channel counts nothing before GitHub accepted the token.
+  const policy = () => stub.fetch(`${OBJECT_ORIGIN}/login/status`);
   if (request.method === "GET") {
-    const allowed = await stub.fetch(`${OBJECT_ORIGIN}/login/status`);
+    const allowed = await policy();
     if (allowed.status !== 204) return allowed;
     return Response.json({ client_id: clientId }, { headers: noStore });
   }
@@ -70,11 +88,19 @@ export async function loginRoute(
   const renewal = request.headers.get("X-Coor-GitHub-Refresh");
   if (renewal !== null && !REFRESH_TOKEN_RE.test(renewal))
     return errorResponse(400, "bad_request", "the X-Coor-GitHub-Refresh header is not a GitHub refresh token");
-  const allowed = await stub.fetch(`${OBJECT_ORIGIN}/login/admit`, { method: "POST" });
+  const address = addressKey(request);
+  const limited = addressRefusal(address, Date.now());
+  if (limited !== null) return limited;
+  signIns.count(address, Date.now());
+  const allowed = await policy();
   if (allowed.status !== 204) return allowed;
 
   const verified = await verifyGitHub(clientId, secret, bearer, channel);
-  if (!verified.ok) return refusalResponse(verified.refusal);
+  if (!verified.ok) {
+    // Only a token that GitHub does not know: an outage or a missing permission does not count.
+    if (verified.refusal.status === 401) refusals.count(address, Date.now());
+    return refusalResponse(verified.refusal);
+  }
   const { id: account, login, permission } = verified.value;
   const { id, hash, token } = await mintToken();
   // A console session keeps its GitHub grant sealed with a key from the new token, for the permission check (#154).
@@ -90,6 +116,7 @@ export async function loginRoute(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ channel, account, ...input.value, login, permission, id, hash, refresh, sealed }),
   });
+  if (answer.status === 429) refusals.count(address, Date.now());
   if (answer.status !== 201) return answer;
   const stored: unknown = await answer.json();
   return Response.json({ ...record(stored), token }, { status: 201, headers: noStore });

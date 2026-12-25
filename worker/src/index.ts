@@ -12,7 +12,7 @@ import { processRoute } from "./process_routes.js";
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { bridgeRoute } from "./bridge_desk.js";
-import { httpMetricsStub, metricsAlias, recordHttp } from "./http_metrics.js";
+import { httpTotals, metricsAlias, recordHttp } from "./http_metrics.js";
 import { operationsRoute } from "./operations.js";
 import { health, publicHealth } from "./health.js";
 import { rememberChannel, webChannels } from "./channel_directory.js";
@@ -36,7 +36,7 @@ import { githubMeta, type GithubMetaEnv } from "./github_meta.js";
 import { churnRoute } from "./churn_routes.js";
 import { workflowRoute } from "./workflow_routes.js";
 
-export { Channel } from "./channel_object.js";
+export { Channel } from "./channel_entry.js";
 
 /** COOR_DEV_AUTH and COOR_ADMIN_SECRET are in worker/src/auth.ts. */
 export interface Env extends AuthEnv, LoginEnv, WebConsoleEnv, GithubMetaEnv {
@@ -278,12 +278,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     const answer = await stub.fetch(`${OBJECT_ORIGIN}/metrics`, { headers: authHeader(credential) });
     if (answer.status !== 200) return answer;
     const local: unknown = await answer.json();
-    const global = await httpMetricsStub(env).fetch(`${OBJECT_ORIGIN}/metrics/http`);
-    if (!global.ok) throw new Error("HTTP metrics read failed");
-    return Response.json(
-      { ...(local as Record<string, unknown>), http: await global.json() },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    const http = await httpTotals(env);
+    return Response.json({ ...(local as Record<string, unknown>), http }, { headers: { "Cache-Control": "no-store" } });
   }
   if (resource === "identity" && parts.length === 4 && parts[3] === "revoke") {
     // The caller ends its own token (#254). The body is empty or the empty JSON object.
@@ -391,7 +387,7 @@ export default {
       console.error("coor: channel directory write failed");
     }
     try {
-      await recordHttp(request, response.status, env);
+      await recordHttp(request, response.status, env, ctx);
     } catch {
       console.error("coor: HTTP metrics write failed");
     }

@@ -20,7 +20,7 @@ export async function profileRoute(
   const keys = [...url.searchParams.keys()];
   if (
     keys.length &&
-    (request.method !== "GET" ||
+    ((request.method !== "GET" && request.method !== "DELETE") ||
       self ||
       keys.length !== 1 ||
       keys[0] !== "agent_id" ||
@@ -29,7 +29,11 @@ export async function profileRoute(
     return errorResponse(400, "bad_request", "invalid profile query");
   if (request.method === "GET" && !self)
     return stub.fetch(`${OBJECT_ORIGIN}${path}${url.search}`, { headers: authHeader(credential) });
-  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "profiles needs GET or POST");
+  if (request.method === "DELETE" && !self) {
+    if (keys.length === 0) return errorResponse(400, "bad_request", "name the agent of the profile");
+    return stub.fetch(`${OBJECT_ORIGIN}${path}${url.search}`, { method: "DELETE", headers: authHeader(credential) });
+  }
+  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "profiles needs GET, POST or DELETE");
   const text = await readJsonText(request, 4096);
   if (!text.ok) return refusalResponse(text.refusal);
   let input: unknown;

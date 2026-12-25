@@ -2,7 +2,6 @@
 
 import { ChannelAdmin } from "./channel_admin.js";
 import { Aliases } from "./aliases.js";
-import { serveDirectory } from "./channel_directory.js";
 import { sendChannel } from "./channel_send.js";
 import { ConsoleDesk, leaseEvent } from "./console_desk.js";
 import { serveChurn } from "./churn_clear.js";
@@ -20,7 +19,7 @@ import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { Operations } from "./operations.js";
 import { ModelTally } from "./agent_model.js";
-import { metricsWithHosts, serveHost } from "./channel_host.js";
+import { metricsWithHosts, serveHost, serveModel } from "./channel_host.js";
 import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { SEEN_PATH } from "./token_leaks.js";
@@ -31,7 +30,7 @@ import { failedRequest } from "./stored_text.js";
 import { openStream } from "./stream_open.js";
 import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
-import { serveHttpMetrics } from "./http_metrics.js";
+import { WriteBudget } from "./write_budget.js";
 import { WorkflowDesk } from "./workflow_desk.js";
 import { runAlarmWork, scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue } from "./workflow_service.js";
@@ -51,6 +50,7 @@ export class Channel implements DurableObject {
   private readonly workflow: WorkflowDesk;
   private readonly tally: ModelTally;
   private readonly runners: RunnerService;
+  private readonly writes = new WriteBudget();
 
   constructor(
     private readonly state: DurableObjectState,
@@ -76,10 +76,6 @@ export class Channel implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
-      const directory = await serveDirectory(request, this.state.storage.sql);
-      if (directory !== null) return directory;
-      const telemetry = await serveHttpMetrics(request, this.metrics);
-      if (telemetry !== null) return telemetry;
       const login = await this.login.serve(url.pathname, request, this.state.storage);
       if (login !== undefined) return login;
       // The GitHub check of a console session runs once here, before each route that admits a caller (#121).
@@ -100,6 +96,7 @@ export class Channel implements DurableObject {
           this.state.storage,
           this.workflow,
           this.gate,
+          this.writes,
           (message, now) => this.broadcast(message, now),
           () => this.scheduleAlarm(),
         );
@@ -119,6 +116,8 @@ export class Channel implements DurableObject {
       const admitted = this.gate.admit(header, action, now, ownRevoke);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
+      const over = this.writes.refuse(caller, request.method, url.pathname, now);
+      if (over !== null) return over;
       if (url.pathname === "/inbox") {
         if (request.method !== "GET" && request.method !== "POST")
           return errorResponse(405, "method_not_allowed", "inbox needs GET or POST");
@@ -237,13 +236,8 @@ export class Channel implements DurableObject {
       }
       if (url.pathname === "/presence" && request.method === "GET")
         return servePresence(this.state.getWebSockets(), now, this.aliases, this.console);
-      if (url.pathname === "/model" && request.method === "GET")
-        return Response.json(
-          { agents: this.console.preflight.models(), tally: this.tally.rows() },
-          { headers: { "Cache-Control": "no-store" } },
-        );
-      if (url.pathname === "/model/record" && request.method === "POST")
-        return this.tally.record(this.console.preflight.model(caller.agent), command);
+      const model = serveModel(url.pathname, request.method, command, caller, this.console, this.tally);
+      if (model !== null) return model;
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
@@ -339,6 +333,8 @@ export class Channel implements DurableObject {
         return;
       }
       if (parsed.value.op === "heartbeat") {
+        const over = this.writes.frame(state.token, now);
+        if (over !== null) return this.sendRefusal(ws, over);
         ws.serializeAttachment({ ...state, lastSeen: now } satisfies SocketState);
         this.console.seen(state.agent, state.role, now);
         // `coor monitor` sends the heartbeat with each role. A role that cannot hold a lease renews nothing.

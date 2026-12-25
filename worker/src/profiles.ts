@@ -1,10 +1,21 @@
 // Agent metadata in Cloudflare Durable Objects SQLite; verified GitHub login identity per GitHub REST API and issue #119.
+import { ACCOUNT_SHARE, tableUse } from "./account_share.js";
 import { Aliases } from "./aliases.js";
 import { AuditLog } from "./audit.js";
 import type { LogStorage } from "./log.js";
 import { errorResponse } from "./protocol.js";
 import { profileInput } from "./profile_rules.js";
-import type { Caller } from "./token_rules.js";
+import { type Caller, isTokenAgent } from "./token_rules.js";
+
+/** The most profiles of one channel. */
+const MAX_PROFILES = 512;
+
+export const profileLimit = (): Response =>
+  errorResponse(
+    409,
+    "profile_limit",
+    "the channel or the GitHub account has too many profiles: an admin can remove one (coor admin profile remove)",
+  );
 
 export class Profiles {
   private readonly aliases: Aliases;
@@ -44,8 +55,8 @@ export class Profiles {
     };
   }
   /** Trusted issuance only. The profile text never supplies a caller identity. */
-  login(token: string, agent: string, account: number, login: string): boolean {
-    if (!this.available(agent)) throw new Error("profile limit reached");
+  login(token: string, agent: string, account: number, login: string, now = Date.now()): boolean {
+    if (!this.available(agent, now)) throw new Error("profile limit reached");
     const initialized =
       this.storage.sql.exec("SELECT owner FROM agent_profiles WHERE agent = ?", agent).toArray()[0]?.["owner"] == null;
     this.storage.sql.exec("DELETE FROM profile_identities WHERE token_id NOT IN (SELECT id FROM tokens)");
@@ -57,14 +68,43 @@ export class Profiles {
     );
     return initialized;
   }
-  available(agent: string): boolean {
-    return (
-      this.storage.sql.exec("SELECT agent FROM agent_profiles WHERE agent = ?", agent).toArray().length > 0 ||
-      Number(this.storage.sql.exec("SELECT COUNT(*) AS n FROM agent_profiles").toArray()[0]?.["n"]) < 512
+  private fits(agent: string): boolean {
+    const rows = this.storage.sql.exec("SELECT agent FROM agent_profiles").toArray();
+    const { own, total } = tableUse(
+      rows.map((row) => String(row["agent"])),
+      agent,
     );
+    return own < ACCOUNT_SHARE && total < MAX_PROFILES;
   }
-  assign(agent: string, owner: string): boolean {
-    if (!this.available(agent)) throw new Error("profile limit reached");
+  /**
+   * True if the agent has a profile or can get one. At a limit, the profiles
+   * that only a GitHub login made go first: the agent has no live token, no
+   * name and no text. The next login of such an agent makes its profile again.
+   */
+  available(agent: string, now = Date.now()): boolean {
+    const sql = this.storage.sql;
+    if (sql.exec("SELECT agent FROM agent_profiles WHERE agent = ?", agent).toArray().length > 0) return true;
+    if (this.fits(agent)) return true;
+    sql.exec(
+      "DELETE FROM agent_profiles WHERE agent GLOB 'gh-[1-9]*' AND contact = '' AND purpose = '' AND groups_json = '[]' AND agent NOT IN (SELECT agent FROM tokens WHERE revoked_ms IS NULL AND expires_ms > ?) AND agent NOT IN (SELECT agent FROM agent_aliases)",
+      now,
+    );
+    return this.fits(agent);
+  }
+  /** An admin removes a profile. The tokens and the display name of the agent do not change. */
+  private remove(agent: string | null, caller: Caller, now: number, audit: AuditLog): Response {
+    if (!isTokenAgent(agent)) return errorResponse(400, "bad_request", "name the agent of the profile");
+    return this.storage.transactionSync(() => {
+      const sql = this.storage.sql;
+      if (sql.exec("SELECT agent FROM agent_profiles WHERE agent = ?", agent).toArray().length === 0)
+        return errorResponse(404, "not_found", "the channel has no profile of this agent");
+      sql.exec("DELETE FROM agent_profiles WHERE agent = ?", agent);
+      console.log(audit.record(caller.actor, "profile_remove", agent, null, now));
+      return Response.json({ agent_id: agent, removed: true }, { headers: { "Cache-Control": "no-store" } });
+    });
+  }
+  assign(agent: string, owner: string, now = Date.now()): boolean {
+    if (!this.available(agent, now)) throw new Error("profile limit reached");
     const changed =
       this.storage.sql.exec("SELECT owner FROM agent_profiles WHERE agent = ?", agent).toArray()[0]?.["owner"] !==
       owner.toLowerCase();
@@ -128,14 +168,15 @@ export class Profiles {
         agent === null
           ? this.storage.sql
               .exec(
-                "SELECT agent FROM agent_profiles UNION SELECT agent FROM tokens WHERE role != 'console' UNION SELECT agent FROM console_agents ORDER BY agent LIMIT 512",
+                "SELECT agent FROM agent_profiles UNION SELECT agent FROM tokens WHERE role != 'console' UNION SELECT agent FROM console_agents ORDER BY agent LIMIT 1024",
               )
               .toArray()
               .map((row) => String(row["agent"]))
           : [agent];
       return Response.json({ profiles: ids.map((id) => this.detail(id, now)) }, { headers });
     }
-    if (method !== "POST") return errorResponse(405, "method_not_allowed", "profiles needs GET or POST");
+    if (method === "DELETE" && !self) return this.remove(agent, caller, now, audit);
+    if (method !== "POST") return errorResponse(405, "method_not_allowed", "profiles needs GET, POST or DELETE");
     if (!profileInput(input)) return errorResponse(400, "bad_request", "invalid profile");
     if (self) {
       if (Object.keys(input).some((key) => !["agent_id", "contact", "purpose"].includes(key)))
@@ -154,8 +195,7 @@ export class Profiles {
     }
     return this.storage.transactionSync(() => {
       const sql = this.storage.sql;
-      if (!this.available(input.agent_id))
-        return errorResponse(409, "profile_limit", "the channel has too many profiles");
+      if (!this.available(input.agent_id, now)) return profileLimit();
       // The alias step goes first: its refusal (for example `alias_limit`) writes nothing and is the clean answer.
       if (input.name !== undefined) {
         const response = this.aliases.serve(
