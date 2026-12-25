@@ -41,6 +41,9 @@ fn a_late_reply_gets_a_note() {
         fn lines(&self) -> Result<Vec<Line>, CoorError> {
             self.0.lines()
         }
+        fn lines_of(&self, id: &str) -> Result<Vec<Line>, CoorError> {
+            self.0.lines_of(id)
+        }
         fn roster(&self) -> Result<Vec<String>, CoorError> {
             self.0.roster()
         }
