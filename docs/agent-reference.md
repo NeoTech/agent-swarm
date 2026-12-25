@@ -750,7 +750,7 @@ The group also has `access`, `console`, `notes`, `cloudflare` and `login`: run
 
     coor admin audit [--since <time>] [--agent <id>] [--op <operation>] [--limit <n>] [--json] [--jq <expression>]
     coor admin alias set <agent-id> <name> | remove <agent-id> | list
-    coor admin profile set|show|list   (show and list take --jq <expression>)
+    coor admin profile set|show|list|remove   (show and list take --jq <expression>)
 
 ## coor install
 

@@ -48,6 +48,7 @@ const PROBES = {
   next: ["POST", "next"],
   preflight: ["POST", "preflight"],
   presence: ["GET", "presence"],
+  "profile-remove": ["DELETE", "profiles?agent_id=worker"],
   profiles: ["GET", "profiles"],
   recovery: ["GET", "backup/export"],
   "remote-update": ["POST", "messages"],

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker from "../dist/index.js";
+import { PUBLIC_HEALTH_LIMIT } from "../dist/health.js";
 
 test("public health shares one probe per period and limits each IP", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
@@ -34,7 +35,7 @@ test("public health shares one probe per period and limits each IP", async (t) =
       env,
     );
 
-  const burst = await Promise.all(Array.from({ length: 30 }, () => get("192.0.2.1")));
+  const burst = await Promise.all(Array.from({ length: PUBLIC_HEALTH_LIMIT }, () => get("192.0.2.1")));
   assert.equal(calls, 1);
   for (const response of burst) {
     assert.equal(response.status, 200);
@@ -67,5 +68,5 @@ test("public health shares one probe per period and limits each IP", async (t) =
   assert.equal(calls, 3);
   assert.equal(observations.filter((entry) => entry.route === "health" && entry.status === 503).length, 3);
   assert.equal(observations.filter((entry) => entry.status === 429).length, 1);
-  assert.equal(observations.length, 37);
+  assert.equal(observations.length, PUBLIC_HEALTH_LIMIT + 7);
 });

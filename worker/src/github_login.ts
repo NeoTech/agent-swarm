@@ -27,11 +27,13 @@ export function record(value: unknown): Record<string, unknown> {
 const unavailable = () => refuse(502, "github_unavailable", "GitHub could not verify repository access");
 const denied = () => refuse(403, "github_access", "the GitHub account has no verified access to this repository");
 
+/** `onAccount` gets the account of the token before the repository check, so also for a login that is then refused. */
 export async function verifyGitHub(
   clientId: string,
   secret: string,
   token: string,
   channel: string,
+  onAccount?: (id: number) => void,
 ): Promise<Result<GitHubIdentity>> {
   const api = "https://api.github.com";
   const headers = {
@@ -59,6 +61,7 @@ export async function verifyGitHub(
     const { user, expires_at: expiry } = record(authorization);
     const { id, login } = record(user);
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !githubLogin(login)) return unavailable();
+    onAccount?.(id);
 
     // Use the user token so permissions describe this account, not the app.
     // Never follow a repository rename or transfer to a different channel.
