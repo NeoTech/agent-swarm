@@ -155,7 +155,7 @@ secret is not accepted for it. For each channel:
 
 A channel over 8 MiB is exported in parts into the same one file (#630).
 The running broker and the CLI must both have this feature. A broker up to
-0.1.24 refuses such a channel with HTTP 409 and the code
+0.1.25 refuses such a channel with HTTP 409 and the code
 `operation_refused`. For that one deploy, save the output of
 `coor who`, `coor lease list`, `coor queue merge list` and
 `coor queue review list`. After the deploy, compare the number of leases and
