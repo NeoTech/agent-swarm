@@ -10,6 +10,12 @@
     channel, and it cannot restore a file in parts.
   - A refused export or restore names its cause. The new code
     `backup_too_large` has the size and the limit.
+- **Fixed (broker): the build limit of a busy host comes back (#668).** The
+  limit of a host fell to 1 and stayed there while 8 of its 24 cores were free.
+  - The limit is never below one slot for each 8 cores (at least 1). The
+    `build_limit` of the host is still the maximum.
+  - While an agent waits for the host, or for any host, the limit goes up by one
+    when the load is below 0.8 of the cores. Before, it had to be below half.
 
 ## 0.1.24 (2026-12-25)
 
