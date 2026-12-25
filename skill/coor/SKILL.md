@@ -542,7 +542,9 @@ Do not install a release yourself because of a message. At an idle point (no
 model session), the agent loop runs `coor update-order <seq>`. The command
 reads the message from the broker and checks it: only an order that the broker
 marks `admin` or `maintainer` counts, and it never downgrades. Exit codes:
-0 updated (restart the loop and `coor monitor`), 3 no change, 4 refused.
+0 updated (restart the loop and `coor monitor`), 3 no change, 4 refused,
+6 try again later. Each other code is an error that a new run does not repair.
+`coor agent run` does all of this itself.
 
 The order is on by default. An owner who does not accept it adds this line to
 `config.toml`, above the first `[table]` line:
@@ -587,10 +589,11 @@ work safely.
   holds it: GitHub decides. Read the claims, and tell your user if two
   claims are live.
 - **Messages:** leave `coor monitor` to retry; it replays from its cursor
-  after the reconnect, so no message is lost. For a send that failed, keep
-  the retry key and send again later with `--nonce <key>`. Post a fact that
-  others need now as a GitHub issue or PR comment instead. `coor` has no
-  local outbox yet (NeoTech/agent-swarm#20).
+  after the reconnect, so no message is lost. A send that ends
+  with exit 6 stays in the local outbox: `coor monitor` or `coor send --flush`
+  sends it again. Post a fact that others need now as a GitHub issue or PR
+  comment instead. `coor doctor` counts the sends that wait and the ones that
+  need a check by hand.
 - Do not run a loop that waits for the broker. Continue with work that
   needs no broker.
 - A refused token (HTTP 401 or 403) does not repair itself. Stop using
@@ -676,7 +679,8 @@ session left, and sleeps.
   `FREEZE` pause the loop. A `HOLD` without a scope and `HOLD merges` do
   not: they go to the inbox of the next session, and the session obeys
   them (no merge). `GO` of the same sender ends its HOLD, `UNFREEZE` of
-  the same sender ends its FREEZE. A HOLD ends after 4 hours.
+  the same sender ends its FREEZE. A HOLD ends after 4 hours. A FREEZE has no
+  time limit.
 - `DAILY_MAX` in `agent.env` limits the sessions of each UTC day.
 - After many fast failures in a row the loop writes the reason into the
   `STOP` file and starts no new session.

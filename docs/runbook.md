@@ -186,6 +186,10 @@ report this interval. Keep the old disk and backup for inspection.
 A pending send older than 13 days, or one dated after the local clock,
 requires manual recovery. Inspect the retained log before sending it.
 Do not delete or change its nonce merely to bypass the retry refusal.
+It does not stop the other pending sends. `coor doctor` counts the entries
+that wait, that are outside the retry window, that were refused, and that
+are of a different token, channel or broker. After a token renewal, the
+entries of the old token are in the last group: inspect them in the same way.
 
 A definite broker refusal or a confirmation mismatch moves the pending
 file to a `.refused` extension in the private outbox. The command reports

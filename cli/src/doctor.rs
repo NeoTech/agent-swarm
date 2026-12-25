@@ -117,6 +117,15 @@ pub fn run(
     {
         crate::notes::doctor_check(&client, agent, diag)?;
     }
+    // Issue #652: no other command shows the pending sends that a flush leaves. A warning, not a failure.
+    let outbox = match crate::outbox::doctor_note(&settings, &token) {
+        Ok(note) => note,
+        Err(err) => Some(format!("cannot count the pending sends: {err}")),
+    };
+    if let Some(note) = outbox {
+        writeln!(diag, "coor doctor: {note}")
+            .map_err(|err| CoorError::Io(format!("cannot write to stderr: {err}")))?;
+    }
     let mut text = format!(
         "settings=ok\ncredentials=ok\nbroker=ok\nprotocol={PROTOCOL_VERSION}\nrole={role}\n"
     );

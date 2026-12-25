@@ -1,16 +1,20 @@
 //! `coor update-order <seq>`: the listener side of the UPDATE order of NeoTech/agent-swarm#274; rules in docs/protocol.md, section 4 ("The update order").
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
-use crate::channel::Channel;
 use crate::error::CoorError;
 use crate::install::version;
 use crate::release_target::{from_health, Target};
 use crate::{credentials, http, pin, settings};
+
+#[path = "update_order_state.rs"]
+mod state;
+pub use state::state_path;
+use state::{read_handled, take_lock, write_handled};
 
 /// The new release is installed: restart the listener and the monitor.
 pub const EXIT_UPDATED: u8 = 0;
@@ -19,6 +23,9 @@ pub const EXIT_UPDATED: u8 = 0;
 pub const EXIT_NO_CHANGE: u8 = 3;
 /// The order was refused. The reason is on stderr (and in the answer, if any).
 pub const EXIT_REFUSED: u8 = 4;
+/// An error that a new run can repair: the broker is not available, or a
+/// different run of this agent is active. Each other error is final (#652).
+pub const EXIT_TRY_AGAIN: u8 = 6;
 
 /// The command name of the order (docs/protocol.md, section 4).
 pub const UPDATE_COMMAND: &str = "update";
@@ -34,7 +41,8 @@ line) to refuse it. The target is the release that the broker runs, never a
 downgrade, and never above 'pinned_version' of config.toml. The agent answers
 'ACK UPDATE done: v<version>' or 'ACK UPDATE refused: <reason>'.
 Exit codes: 0 updated (restart the listener and the monitor), 3 no change,
-4 refused, other = error.
+4 refused, 6 try again later (no usable broker answer, or a different run is
+active), other = an error that a new run does not repair.
 ";
 
 /// What the listener does with one message.
@@ -155,93 +163,6 @@ pub fn remote_update(home: &Path) -> Result<bool, CoorError> {
     Ok(file.remote_update.unwrap_or(true))
 }
 
-/// The file with the seq of the last answered order of one agent:
-/// `update-order-<owner>.<repo>-<agent>`. Agents that share a home keep apart.
-pub fn state_path(home: &Path, channel: &Channel, agent: &str) -> PathBuf {
-    home.join(format!(
-        "update-order-{}-{agent}",
-        channel.key().replacen('/', ".", 1)
-    ))
-}
-
-fn read_handled(path: &Path) -> Result<u64, CoorError> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => text
-            .trim()
-            .parse()
-            .map_err(|_| CoorError::Config(format!("{} does not hold a seq", path.display()))),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(0),
-        Err(err) => Err(CoorError::Io(format!(
-            "cannot read {}: {err}",
-            path.display()
-        ))),
-    }
-}
-
-/// A file next to `path` with `suffix` added to the full file name. Not
-/// `with_extension`: the state file name has a dot (`<owner>.<repo>`), and
-/// `with_extension` would cut the repo and the agent id from the name.
-fn side_path(path: &Path, suffix: &str) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(suffix);
-    path.with_file_name(name)
-}
-
-/// The temporary file of `write_handled`: `<state file name>.tmp`.
-fn temp_path(state: &Path) -> PathBuf {
-    side_path(state, ".tmp")
-}
-
-/// The held lock of one agent. The drop unlocks before the file closes (#284):
-/// a child process that a different thread starts shares the open file until
-/// its exec (close-on-exec), and the lock belongs to the open file, so a close
-/// alone does not free it while that child exists. The unlock frees it.
-#[derive(Debug)]
-struct UpdateLock(std::fs::File);
-
-impl Drop for UpdateLock {
-    fn drop(&mut self) {
-        if let Err(err) = self.0.unlock() {
-            log(&format!("cannot unlock the update-order lock: {err}"));
-        }
-    }
-}
-
-/// Take the advisory lock `<state file name>.lock` of one agent. A second
-/// run at the same time is refused, so two runs cannot both install. The
-/// operating system frees the lock when the process stops.
-fn take_lock(state: &Path) -> Result<UpdateLock, CoorError> {
-    let path = side_path(state, ".lock");
-    let file = std::fs::File::options()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(|err| CoorError::Io(format!("cannot open {}: {err}", path.display())))?;
-    match file.try_lock() {
-        Ok(()) => Ok(UpdateLock(file)),
-        Err(std::fs::TryLockError::WouldBlock) => Err(CoorError::Config(format!(
-            "a different coor update-order run of this agent holds {}; try again when it stops",
-            path.display()
-        ))),
-        // No lock means no protection. Refuse, do not continue without it.
-        Err(std::fs::TryLockError::Error(err)) => Err(CoorError::Io(format!(
-            "cannot lock {}: {err}",
-            path.display()
-        ))),
-    }
-}
-
-/// Write the seq to a new file, then rename it over the old one, so a crash leaves no partial file.
-/// The temporary file has the agent id in its name, so agents that share a home do not share it.
-fn write_handled(path: &Path, seq: u64) -> Result<(), CoorError> {
-    let fail =
-        |err: std::io::Error| CoorError::Io(format!("cannot write {}: {err}", path.display()));
-    let temp = temp_path(path);
-    std::fs::write(&temp, format!("{seq}\n")).map_err(fail)?;
-    std::fs::rename(&temp, path).map_err(fail)
-}
-
 /// Parse `<seq>` and the settings options. `None` means: print the help.
 fn parse(args: &[String]) -> Result<Option<(u64, settings::Overrides)>, CoorError> {
     let mut flags = settings::Overrides::default();
@@ -288,6 +209,20 @@ pub fn run(
     env: &dyn Fn(&str) -> Option<String>,
     install: &dyn Fn(&str) -> Result<(), CoorError>,
 ) -> Result<u8, CoorError> {
+    match act(args, env, install) {
+        Err(err) if err.is_transient() => {
+            log(&format!("{err}; try again later"));
+            Ok(EXIT_TRY_AGAIN)
+        }
+        done => done,
+    }
+}
+
+fn act(
+    args: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+    install: &dyn Fn(&str) -> Result<(), CoorError>,
+) -> Result<u8, CoorError> {
     let Some((seq, flags)) = parse(args)? else {
         print!("{USAGE}\n{SETTINGS_USAGE}");
         return Ok(0);
@@ -306,7 +241,15 @@ pub fn run(
         .ok_or_else(|| CoorError::Usage(format!("message {seq} is not in the channel log")))?;
     let state = state_path(&settings.home, &settings.channel, &agent);
     // Held to the end of `run`: the state read, the install and the state write.
-    let _lock = take_lock(&state)?;
+    let _lock = match take_lock(&state) {
+        Ok(lock) => lock,
+        // `Config`: a different run holds the lock.
+        Err(CoorError::Config(why)) => {
+            log(&why);
+            return Ok(EXIT_TRY_AGAIN);
+        }
+        Err(err) => return Err(err),
+    };
     let verdict = check_order(
         &message,
         &agent,

@@ -234,14 +234,17 @@ fn launchd(spec: &Spec) -> Result<String, CoorError> {
     let root = xml(&spec.root.display().to_string())?;
     let path = xml(&spec.path)?;
     let log = xml(&spec.log())?;
-    let name = xml(&spec.name)?;
+    // A comment cannot hold `--` (XML 1.0, section 2.5), and a name or a path
+    // can (#652). A text without `--` stays the same, so `check` finds no edit.
+    let comment = |text: &str| text.replace("--", "-&#45;");
+    let (name, shown_root) = (comment(&xml(&spec.name)?), comment(&root));
     Ok(format!(
         "\
 <?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
 <!-- Written by `coor agent service install {name}` (NeoTech/agent-swarm#331).
      `coor agent service check {name}` reports a hand edit; install writes this text again.
-     A pause without a stop: touch {root}/STOP (a running session ends normally).
+     A pause without a stop: touch {shown_root}/STOP (a running session ends normally).
      KeepAlive restarts the loop after a failed exit (not after exit 0).
      AbandonProcessGroup stays false: a stop ends the whole process group. -->
 <plist version=\"1.0\">

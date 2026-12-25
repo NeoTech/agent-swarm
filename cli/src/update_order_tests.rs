@@ -1,6 +1,8 @@
 // Unit tests of the UPDATE order rules of NeoTech/agent-swarm#274 (docs/protocol.md, section 4).
 
+use super::state::temp_path;
 use super::*;
+use crate::channel::Channel;
 use serde_json::json;
 
 fn order(seq: u64, target: &str, authority: Option<&str>) -> Value {

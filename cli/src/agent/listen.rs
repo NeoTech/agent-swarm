@@ -250,7 +250,8 @@ impl Loop<'_> {
             self.set_status(serde_json::json!({"state": "stopped", "text": text}));
             return true;
         }
-        self.paused()
+        // A stop that came after the last check of the loop (#652): the loop ends next.
+        super::signals::requested() || self.paused()
     }
 
     fn save_holds(&self) -> bool {
@@ -273,6 +274,10 @@ impl Loop<'_> {
             self.log.line("monitor: a line that is not JSON is ignored");
             return true;
         };
+        // The loop acts on an update order (#652); it is not for a session.
+        if let Some(seq) = super::update::order_for(&value, &self.me) {
+            return self.keep_update(seq);
+        }
         let Some(msg) = holds::parse(&value, &self.me, now()) else {
             return true;
         };
