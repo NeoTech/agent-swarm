@@ -11,10 +11,19 @@ interface Live {
   hosts: BuildHost[];
   /** The live slot leases of each host, by slot number. */
   held: Map<string, Map<number, LeaseInfo>>;
+  /** The waiting line without the agents that hold a slot. */
+  line: Waiting[];
   messages: Envelope[];
 }
 
-function live(desk: LeaseDesk, limits: BuildLimits, groups: readonly HostGroup[], channel: string, now: number): Live {
+function live(
+  desk: LeaseDesk,
+  limits: BuildLimits,
+  queue: BuildQueue,
+  groups: readonly HostGroup[],
+  channel: string,
+  now: number,
+): Live {
   const listed = desk.list(channel, now);
   const held = new Map<string, Map<number, LeaseInfo>>();
   for (const lease of (listed.body as { leases: LeaseInfo[] }).leases) {
@@ -24,7 +33,11 @@ function live(desk: LeaseDesk, limits: BuildLimits, groups: readonly HostGroup[]
     slots.set(slot.n, lease);
     held.set(slot.host, slots);
   }
-  return { hosts: limits.resolve(groups), held, messages: listed.messages };
+  const holders = new Set([...held.values()].flatMap((slots) => [...slots.values()].map((l) => l.holder)));
+  const line = queue.waiting(now).filter((w) => !holders.has(w.agent));
+  // An agent that waits for any host waits for each host (NeoTech/agent-swarm#668).
+  const waited = (host: string): boolean => line.some((w) => w.host === null || w.host === host);
+  return { hosts: limits.resolve(groups, waited), held, line, messages: listed.messages };
 }
 
 /** The slots of one agent, the first one taken first: that is the one that a heartbeat renews (lease_table.ts). */
@@ -102,7 +115,7 @@ export function buildTake(
   now: number,
   maxHeld: number | null,
 ): DeskAnswer {
-  const state = live(desk, limits, groups, channel, now);
+  const state = live(desk, limits, queue, groups, channel, now);
   const refuseWith = (status: number, code: string, message: string): DeskAnswer => ({
     status,
     body: { error: { code, message }, hosts: summary(state) },
@@ -117,10 +130,8 @@ export function buildTake(
   }
   if (input.host !== null && !state.hosts.some((h) => h.host === input.host))
     return refuseWith(404, "unknown_host", `no host ${input.host} has a snapshot`);
-  const holders = new Set([...state.held.values()].flatMap((slots) => [...slots.values()].map((l) => l.holder)));
-  const line = queue.waiting(now).filter((w) => w.agent === holder || !holders.has(w.agent));
-  const mine = line.findIndex((w) => w.agent === holder);
-  const ahead = mine < 0 ? line : line.slice(0, mine);
+  const mine = state.line.findIndex((w) => w.agent === holder);
+  const ahead = mine < 0 ? state.line : state.line.slice(0, mine);
   const pick = choose(state.hosts, roomBehind(state, ahead), input.host);
   if (pick === undefined) {
     if (!input.wait || state.hosts.length === 0)
@@ -157,7 +168,7 @@ export function buildRelease(
   now: number,
   lineOnly = false,
 ): DeskAnswer {
-  const state = live(desk, limits, groups, channel, now);
+  const state = live(desk, limits, queue, groups, channel, now);
   const left = queue.leave(holder);
   // A line-only leave never frees a slot: a client that leaves after a refusal must not free a slot that it holds.
   if (lineOnly) return { status: 200, body: { released: null, left_queue: left }, messages: state.messages };
@@ -182,7 +193,7 @@ export function buildList(
   channel: string,
   now: number,
 ): DeskAnswer {
-  const state = live(desk, limits, groups, channel, now);
+  const state = live(desk, limits, queue, groups, channel, now);
   const hosts = state.hosts.map((h) => ({
     ...h,
     used: used(state, h.host),
@@ -198,10 +209,6 @@ export function buildList(
         age_s: l.taken_at === undefined ? null : Math.max(0, Math.floor((now - Date.parse(l.taken_at)) / 1000)),
       })),
   }));
-  const holders = new Set([...state.held.values()].flatMap((slots) => [...slots.values()].map((l) => l.holder)));
-  const waiting = queue
-    .waiting(now)
-    .filter((w) => !holders.has(w.agent))
-    .map((w, i) => ({ position: i + 1, agent: w.agent, host: w.host }));
+  const waiting = state.line.map((w, i) => ({ position: i + 1, agent: w.agent, host: w.host }));
   return { status: 200, body: { hosts, waiting, now: new Date(now).toISOString() }, messages: state.messages };
 }

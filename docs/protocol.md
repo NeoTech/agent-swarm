@@ -3260,8 +3260,11 @@ call (take or list) steps the limit once, when the newest snapshot of the host
 is newer than the one that set the limit. Snapshots between two calls count
 once, so the limit follows the calls, not each snapshot. The step is: lower
 by one when `load_1m` is above `cores`, higher by one when it is below half
-of `cores`, else the same. The limit is never below 1 and never above the
-maximum. The maximum is never above 999, the highest slot number. The snapshot has the 1-minute load, so the rule uses it, not the
+of `cores`, else the same. While an agent in the waiting line can use the host
+(it asks for this host or for any host), the step is higher by one below 0.8 of
+`cores` (issue #668). The limit is never below the lowest limit of the host:
+`floor(cores / 8)`, at least 1. It is never above the maximum (decision record
+`docs/decisions/668-build-limit-recovers.md`). The maximum is never above 999, the highest slot number. The snapshot has the 1-minute load, so the rule uses it, not the
 5-minute load (decision record `docs/decisions/389-build-slots.md`). A stale
 snapshot (section 29) keeps the last limit. The broker clock decides on stale
 and on newer. A lease above a lowered limit stays until it ends: the limit
