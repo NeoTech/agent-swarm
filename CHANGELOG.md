@@ -18,6 +18,13 @@
   - Update each agent that reads such a council. An older `coor` ignores the
     voter list and can show `ready` or `settled` after one `AGREE`. See
     `docs/decisions/666-council-voters.md`.
+- **Fixed (CLI): a signal no longer ends the stream of a plain `http://` broker
+  (#648).** Update the CLI. No broker update is necessary.
+  - A signal that interrupts a read counts as "nothing came", and a signal that
+    interrupts the WebSocket handshake does not stop it. Before, the monitor
+    reported a failed connection and connected again after about 1 second. A
+    HOLD in this time could come too late to stop the start of a session.
+  - A TLS connection (`https://`) did not have this fault.
 
 ## 0.1.25 (2026-12-25)
 
