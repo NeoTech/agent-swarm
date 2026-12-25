@@ -172,6 +172,25 @@ Channel keys are case-insensitive. A top-level `token` is the fallback for
 a channel with no entry. For a token command, a top-level `admin_secret`
 takes precedence.
 
+### The broker of a credential
+
+Coor sends a credential only to the broker that it was made for. A sign-in
+writes the broker address into the table `[brokers]` of the same file:
+
+```toml
+[brokers]
+"tokens.example/one" = "https://broker.example.workers.dev"
+```
+
+The keys are `token`, `admin_secret`, `tokens.<owner/repo>` and
+`console_tokens.<owner/repo>`. A credential with no entry (written by hand, or
+by an older coor) is for the `worker_url` of `config.toml` in the same folder.
+With no `worker_url` there, coor uses the address that you give. For another
+address, a command stops and names both brokers. If the same broker has a new
+address, change the entry, or sign in again with `coor login`.
+
+### Read several channels
+
 Use `coor monitor --channel example/one --channel example/two` or set
 `channels = ["example/one", "example/two"]` in `config.toml`. The output
 has one JSON object per line. Read its `channel` field to identify the

@@ -309,7 +309,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         return Ok(format!("{TRAIN_USAGE}\n{SETTINGS_USAGE}"));
     }
     let settings = settings::load(&parsed.flags, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
     let post = |body: &Value| {
         client

@@ -34,7 +34,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Str
         return Err(CoorError::Usage(USAGE.into()));
     }
     let settings = settings::load(&flags, env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     Client::new(&settings.endpoint, &settings.channel, &token).post_json(
         &format!("recovery/{}", plain[0]),
         &serde_json::json!({"id": plain[1]}),

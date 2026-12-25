@@ -128,9 +128,9 @@ pub fn run(
     };
     let settings = settings::load(&options.settings, env)?;
     let token = if admin {
-        credentials::load_admin(&settings.home, &settings.channel)?
+        credentials::load_admin(&settings.home, &settings.channel, &settings.endpoint)?
     } else {
-        credentials::load_channel(&settings.home, &settings.channel)?
+        credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?
     };
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
     if let ("remove", Some(agent)) = (options.action.as_str(), &options.agent) {

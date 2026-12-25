@@ -289,7 +289,7 @@ pub fn run_with(
     };
     let starter = settings::load(&overrides, env)?;
     let worker = worker_url(&starter.home, env)?;
-    let token = crate::agent::token_file::read(&args.token_file, &starter.channel)?;
+    let token = crate::agent::token_file::read(&args.token_file, &starter)?;
     let Identity { agent, role } = (io.identity)(&starter, &token)?;
     if starter.agent_id.as_deref() == Some(agent.as_str()) {
         return Err(CoorError::Config(format!(
@@ -314,7 +314,7 @@ pub fn run_with(
             quote(&agent)
         ),
     )?;
-    credentials::store_channel(&folder.path, &starter.channel, &token)?;
+    credentials::store_channel(&folder.path, &starter.channel, &starter.endpoint, &token)?;
     let mut command = Command::new(&args.program[0]);
     command
         .args(&args.program[1..])

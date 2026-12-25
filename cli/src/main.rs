@@ -56,7 +56,8 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
     };
     if settings.len() == 1 {
         let settings = settings.remove(0);
-        let token = credentials::load_channel(&settings.home, &settings.channel)?;
+        let token =
+            credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
         let mut out = std::io::stdout().lock();
         let mut diag = std::io::stderr();
         monitor::run(&settings, &token, &options, &mut out, &mut diag)?;
@@ -82,7 +83,7 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
         send::check(&options)?;
     }
     let settings = settings::load(&parsed.overrides, &env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let mut out = std::io::stdout().lock();
     if parsed.flush {
         coor::outbox::flush(&settings, &token, &mut out)?;
@@ -121,7 +122,7 @@ fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
         )));
     }
     let settings = settings::load(&parsed.overrides, &env)?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     let mut out = std::io::stdout().lock();
     let mut diag = std::io::stderr();
     lease::run(
@@ -197,7 +198,8 @@ fn run_next(words: &[String]) -> Result<ExitCode, CoorError> {
         // A dry run reads no token and calls no broker.
         next::dry_run(&rules, &options, &mut out, &mut diag)?;
     } else {
-        let token = credentials::load_channel(&settings.home, &settings.channel)?;
+        let token =
+            credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
         next::run(&settings, &token, &rules, &options, &mut out, &mut diag)?;
     }
     Ok(ExitCode::SUCCESS)

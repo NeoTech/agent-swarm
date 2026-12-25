@@ -73,10 +73,11 @@ pub(crate) fn report_to_broker(
     local: &Outcome,
     model: Option<Value>,
 ) -> Result<Outcome, CoorError> {
-    let token = match credentials::load_channel(&settings.home, &settings.channel) {
-        Ok(token) => token,
-        Err(err) => return broker_outcome(Err(err), local),
-    };
+    let token =
+        match credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint) {
+            Ok(token) => token,
+            Err(err) => return broker_outcome(Err(err), local),
+        };
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
     let mut body = local.report();
     let with_model = model.is_some();

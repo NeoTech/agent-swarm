@@ -206,7 +206,7 @@ fn client(
     let settings = settings::load(flags, env)?;
     // An older broker has no model route: the command says so and exits with code 3.
     crate::features::require_on(&settings.endpoint, "models")?;
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)?;
     Ok(http::Client::new(
         &settings.endpoint,
         &settings.channel,

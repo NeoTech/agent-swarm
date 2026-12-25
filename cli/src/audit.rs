@@ -266,13 +266,14 @@ pub fn run(
     options.json |= jq.is_some();
     let settings = settings::load(&flags, env)?;
     // The audit route takes a token of the channel, never the broker admin secret.
-    let token = credentials::load_channel(&settings.home, &settings.channel).map_err(|err| {
-        if credentials::has_only_admin_secret(&settings.home) {
-            admin_secret_error(settings.channel.as_str())
-        } else {
-            err
-        }
-    })?;
+    let token = credentials::load_channel(&settings.home, &settings.channel, &settings.endpoint)
+        .map_err(|err| {
+            if credentials::has_only_admin_secret(&settings.home) {
+                admin_secret_error(settings.channel.as_str())
+            } else {
+                err
+            }
+        })?;
     let answer = http::Client::new(&settings.endpoint, &settings.channel, &token)
         .get_json(&route(&options))?;
     let entries = answer["entries"]

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **Changed (CLI): a credential goes only to the broker that it was made for
+  (#649).** Update the CLI. No broker update is necessary.
+  - `coor login` and `coor join` write the broker address of a credential into
+    the table `[brokers]` of the `credentials` file. A command for another
+    broker stops and names both. See
+    [the broker of a credential](docs/tokens.md#the-broker-of-a-credential).
+  - A file of an older coor works with no change: its credentials are for the
+    `worker_url` of `config.toml` in the same folder. **Look at this before you
+    update:** if you use such a folder with a different `--worker-url` or
+    `COOR_WORKER_URL`, sign in there again or add the entry. An older coor
+    reads the new file.
+  - In a folder with credentials and no broker address, `coor join` needs
+    `--worker-url`.
+- **Changed (CLI): the sign-in shows the broker and the GitHub app, and checks
+  the scopes of the token (#649).** Coor reads the scopes from GitHub before it
+  sends the token to the broker. A token with more scopes than coor asked for is
+  not sent. If you used `--private-repo` before, use it again, or remove the
+  grant of the app in your GitHub settings.
+- **Changed: the installers check the release tag of a build (#649).** With
+  `gh`, `install.sh`, `install.ps1` and `coor self-update` accept only the
+  signature for the release tag of the command. An installer script that is not
+  complete does nothing.
 - **Changed (broker): each caller has its own limits (#647).** Update the
   broker. An older CLI works with the new broker.
   - GitHub login: 20 logins in one minute for each GitHub account. Refused
