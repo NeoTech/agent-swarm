@@ -2,13 +2,14 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::run::coor_command;
+use super::tied::{tie, Started};
 use super::Broker;
 
 const TOOL: &str = include_str!("../../src/wrap/pty_tool.sh");
@@ -72,7 +73,7 @@ pub fn setup(agent: &str, initial_pct: &str) -> (Broker, PathBuf, PathBuf) {
     (broker, home, dir)
 }
 
-pub fn spawn_wrap(home: &Path, dir: &Path) -> Child {
+pub fn spawn_wrap(home: &Path, dir: &Path) -> Started {
     let script = dir.join("start_tool.sh");
     let mut command = coor_command(
         home,
@@ -87,7 +88,7 @@ pub fn spawn_wrap(home: &Path, dir: &Path) -> Child {
         ],
     );
     command.stdout(Stdio::null());
-    command.spawn().unwrap()
+    command.spawn().unwrap().into()
 }
 
 const FAKE_CHANNEL_CLAUDE: &str = r#"#!/bin/sh
@@ -116,13 +117,14 @@ pub fn channel_client() {
         .iter()
         .map(|a| a.as_str().unwrap())
         .collect();
-    let mut child = Command::new(server["command"].as_str().unwrap())
+    let mut command = Command::new(server["command"].as_str().unwrap());
+    command
         .args(&server_args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(std::fs::File::create(dir.join("server.err")).unwrap())
-        .spawn()
-        .unwrap();
+        .stderr(std::fs::File::create(dir.join("server.err")).unwrap());
+    tie(&mut command);
+    let mut child = Started::from(command.spawn().unwrap());
     let mut stdin = child.stdin.take().unwrap();
     let stdout = BufReader::new(child.stdout.take().unwrap());
     let into = dir.clone();
@@ -160,7 +162,7 @@ pub fn channel_client() {
 
 /// Start `coor wrap` with the channel delivery. The test binary must have
 /// the test `fake_claude_channel_client`.
-pub fn spawn_channel_wrap(home: &Path, dir: &Path) -> Child {
+pub fn spawn_channel_wrap(home: &Path, dir: &Path) -> Started {
     let script = dir.join("channel_tool.sh");
     std::fs::write(&script, FAKE_CHANNEL_CLAUDE).unwrap();
     let words = [
@@ -178,4 +180,5 @@ pub fn spawn_channel_wrap(home: &Path, dir: &Path) -> Child {
         .stdout(Stdio::null())
         .spawn()
         .unwrap()
+        .into()
 }

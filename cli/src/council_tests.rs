@@ -17,9 +17,9 @@ const SEEK: &str = "COUNCIL SEEK lead-1.1: Which lock? | options: file; lease | 
 #[test]
 fn built_lines_read_back_and_stay_under_200_characters() {
     let options = vec!["file".to_string(), "lease".to_string()];
-    let seek = seek_line("lead-1.1", "Which lock?", &options, 2).unwrap();
+    let seek = seek_line("lead-1.1", "Which lock?", &options, 2, "").unwrap();
     assert_eq!(seek, SEEK);
-    assert!(seek_line("lead-1.1", &"q".repeat(190), &options, 2).is_err());
+    assert!(seek_line("lead-1.1", &"q".repeat(190), &options, 2, "").is_err());
     let reply = reply_line("lead-1.1", 1, Vote::Object, Some("file"), "see PR #4").unwrap();
     assert_eq!(reply, "COUNCIL lead-1.1 R1 OBJECT file: see PR #4");
     assert!(reply_line("lead-1.1", 1, Vote::Agree, Some("file"), &"x".repeat(200)).is_err());

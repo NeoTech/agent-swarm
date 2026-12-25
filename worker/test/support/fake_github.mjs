@@ -1,7 +1,7 @@
 // Test support for runner enrolment (NeoTech/agent-swarm#304): a fake GitHub on 127.0.0.1 with one public repository of a person, and a start of the coor binary. The token and each runner config are random and open nothing.
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { spawnTied } from "../../scripts/tied.mjs";
 
 const custom = (names) => names.map((name) => ({ id: 1, name, type: "custom" }));
 const WORKFLOW = "on: workflow_dispatch\njobs:\n  a:\n    runs-on: pr-test\n";
@@ -69,7 +69,7 @@ export async function startGitHub(channel) {
 
 /** Start the binary. `done` resolves at its exit; each output also goes to `outputs`. */
 export function runCli(bin, args, env, outputs) {
-  const child = spawn(bin, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawnTied(bin, args, { env, stdio: ["ignore", "pipe", "pipe"] });
   const text = { stdout: "", stderr: "" };
   for (const name of ["stdout", "stderr"])
     child[name].on("data", (chunk) => {

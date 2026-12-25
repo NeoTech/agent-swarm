@@ -2,10 +2,10 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { chmod, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawnTied } from "../scripts/tied.mjs";
 import { startTokenBroker } from "./support/tokens.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
 import { waitFor, waitForLog } from "./support/wait.mjs";
@@ -42,7 +42,7 @@ async function home(agent, credentials) {
 
 /** Start coor with a clean environment. `done` resolves at the exit. The process is killed after 30 s. */
 function start(folder, args) {
-  const child = spawn(BIN, args, {
+  const child = spawnTied(BIN, args, {
     env: { COOR_HOME: folder, PATH: process.env.PATH ?? "" },
     stdio: ["ignore", "pipe", "pipe"],
   });

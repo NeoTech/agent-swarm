@@ -242,12 +242,10 @@ mod unix {
     #[test]
     fn a_preflight_wait_starts_no_session() {
         let agent = Agent::new("codex", &[("PREFLIGHT", "on")]);
-        let config = agent.root().join("coor/config.toml");
-        let mut text = std::fs::read_to_string(&config).unwrap();
-        text.push_str("\n[preflight]\nmin_disk_gb = 1000000000.0\n");
-        std::fs::write(&config, text).unwrap();
+        // The disk check is the first one, so its reason shows at any load (#654).
+        agent.add_config("\n[preflight]\nmin_disk_gb = 1000000000.0\n");
         let mut child = agent.spawn(&[], "ok");
-        agent.wait_log("preflight WAIT", 30);
+        agent.wait_log("preflight WAIT low disk", 30);
         assert!(agent.calls().is_empty());
         term(&child);
         assert!(child.wait().unwrap().success());
@@ -257,7 +255,7 @@ mod unix {
     /// TOOL_CONFIG_DIR, not the default login.
     #[test]
     fn the_preflight_uses_the_login_folder_of_tool_config_dir() {
-        let agent = Agent::new("claude", &[("PREFLIGHT", "on")]);
+        let agent = Agent::with_preflight("claude");
         let seat = agent.f.tmp.join("seat-login");
         std::fs::create_dir_all(&seat).unwrap();
         agent.set_env(&[("TOOL_CONFIG_DIR", seat.to_str().unwrap())]);
@@ -278,10 +276,7 @@ mod unix {
     #[test]
     fn a_preflight_error_logs_the_reason_from_its_stderr() {
         let agent = Agent::new("codex", &[("PREFLIGHT", "on")]);
-        let config = agent.root().join("coor/config.toml");
-        let mut text = std::fs::read_to_string(&config).unwrap();
-        text.push_str("\n[preflight.usage.codex]\ntimeout = 0\n");
-        std::fs::write(&config, text).unwrap();
+        agent.add_config("\n[preflight.usage.codex]\ntimeout = 0\n");
         let mut child = agent.spawn(&[], "ok");
         agent.wait_log("preflight WAIT preflight error", 30);
         agent.wait_log("preflight stderr: coor preflight: ", 5);

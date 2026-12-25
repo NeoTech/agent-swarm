@@ -28,7 +28,9 @@ fn each_line_form_parses() {
         Kind::Seek {
             question: "Which lock?".into(),
             options: vec!["file".into(), "lease".into()],
-            rounds: 2
+            rounds: 2,
+            vote: None,
+            round_secs: ROUND_SECS
         }
     );
     // No options and no rounds: yes; no and 3 rounds.
@@ -38,7 +40,9 @@ fn each_line_form_parses() {
         Kind::Seek {
             question: "Ship it?".into(),
             options: vec!["yes".into(), "no".into()],
-            rounds: 3
+            rounds: 3,
+            vote: None,
+            round_secs: ROUND_SECS
         }
     );
     assert_eq!(parse("COUNCIL SEEK a.1: Q | rounds: 9"), None);

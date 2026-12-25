@@ -6,10 +6,10 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::time::Duration;
 
 use common::run::{coor, finish, free_addr};
+use common::tied::Started;
 use common::wrap_fake::{setup, spawn_channel_wrap, spawn_wrap, wait};
 use common::Broker;
 use serde_json::json;
@@ -35,7 +35,7 @@ fn fake_claude_channel_client() {
 /// `nudge = false`: the usage is over the limit after the start, and each
 /// direct message goes to the tool at once, in the order of `seq`, as on the
 /// main branch before #541. `into` is the file with the lines that the tool got.
-fn nudge_off(broker: &Broker, home: PathBuf, dir: &Path, agent: &str, wrap: Child, into: &str) {
+fn nudge_off(broker: &Broker, home: PathBuf, dir: &Path, agent: &str, wrap: Started, into: &str) {
     let into = dir.join(into);
     let checks = || read(&dir.join("usage_count"));
     let at_start = checks();

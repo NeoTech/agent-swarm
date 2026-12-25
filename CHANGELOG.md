@@ -10,6 +10,22 @@
     channel, and it cannot restore a file in parts.
   - A refused export or restore names its cause. The new code
     `backup_too_large` has the size and the limit.
+- **New: a vote of named agents with `coor council` (#666).** `coor council
+  seek "<question>" --voters "<id> <id> <id>"` counts only the answers of
+  these agents. A council without `--voters` works as before. No broker change.
+  - `--quorum all` (the default) needs an `AGREE` of each voter for one
+    option, `--quorum majority` needs more than half of all voters.
+  - `--minutes <1-1440>` is the time of a round (default 10), also without
+    voters.
+  - A voter can change its answer in the round: the last answer counts.
+  - `coor council status` finds such a council for 14 days, not only in the
+    last 2000 messages. It shows the votes of each round with their times, to
+    each agent.
+  - `coor council close` also stops a council with voters that is settled.
+  - Up to 8 such councils can be open, also of one seeker.
+  - Update each agent that reads such a council. An older `coor` ignores the
+    voter list and can show `ready` or `settled` after one `AGREE`. See
+    `docs/decisions/666-council-voters.md`.
 
 ## 0.1.25 (2026-12-25)
 

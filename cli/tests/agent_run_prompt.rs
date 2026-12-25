@@ -9,12 +9,13 @@ mod unix {
     use std::fs::File;
     use std::os::unix::fs::OpenOptionsExt;
     use std::path::PathBuf;
-    use std::process::{Child, Command};
+    use std::process::Command;
     use std::time::{Duration, Instant};
 
     use coor::agent::env_file::AgentEnv;
 
     use super::common::agent_run::{read, Agent};
+    use super::common::tied::Started;
     use super::common::wait_for;
 
     const ORDER: &str = "ORDER review #9\n";
@@ -22,7 +23,7 @@ mod unix {
     /// A loop that is blocked in the read of `SKILL.md` of its clone.
     struct Blocked {
         agent: Agent,
-        child: Child,
+        child: Started,
         skill: PathBuf,
         /// The read ends when this closes.
         writer: File,
