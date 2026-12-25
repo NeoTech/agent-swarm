@@ -10,17 +10,27 @@ const ALL_HIDDEN = new RegExp(HIDDEN.source, "gu");
 const PR_FORM = /^pr\/0*([0-9]+)$/;
 
 /**
- * The form in which two paths are compared: NFC, small letters, no hidden character, one kind of space and no space
+ * The full case fold of a text: two texts that differ only in letter case have one fold, also when a letter has more
+ * than one capital form (sigma) or a capital form of two letters (sharp s). ECMAScript has no fold function: small,
+ * capital, small joins the same letters as CaseFolding.txt (statuses C and F). Each code point goes alone, because
+ * toLowerCase gives a sigma at the end of a word a different form. The dotless i stays a letter of its own.
+ */
+function caseFold(text: string): string {
+  const fold = (c: string): string => (c === "\u0131" ? c : c.toLowerCase().toUpperCase());
+  const small = (c: string): string => c.toLowerCase();
+  return Array.from(Array.from(text, fold).join(""), small).join("");
+}
+
+/**
+ * The form in which two paths are compared: a full case fold, NFC, no hidden character, one kind of space and no space
  * at the end of a part. Paths with one form are one file for a reader, or on a file system that ignores case.
  */
 export function pathForm(path: string): string {
   // The usual path: a heartbeat compares many of them.
   if (/^[!-~]*$/.test(path)) return path.toLowerCase();
-  return path
+  // NFD first: a letter with a mark folds as the letter and the mark.
+  return caseFold(path.replace(ALL_HIDDEN, "").normalize("NFD"))
     .normalize("NFC")
-    .toLowerCase()
-    .normalize("NFC")
-    .replace(ALL_HIDDEN, "")
     .split("/")
     .map((part) => part.trim().replace(/\s/g, " "))
     .join("/");
@@ -42,7 +52,8 @@ export function newKeyProblem(key: string): string | null {
   const form = keyForm(key);
   if (parseSlotKey(form) !== null)
     return `${form} is a build slot: ask for one with POST .../build (coor queue build take)`;
-  if (HIDDEN.test(path)) return "the path of a file key has a character that is not visible: remove it";
+  if (HIDDEN.test(path))
+    return "the path of a file key has a character that is not visible: remove it. If the name of the file has this character (for example a joiner or a variation selector), the file can have no key";
   if (path.split("/").some((part) => part.trim() !== part))
     return "a part of the path of a file key starts or ends with a space: remove it";
   if (path.normalize("NFC") !== path)

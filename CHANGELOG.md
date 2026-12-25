@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Fixed: access requests, file claims and `--jq` (#659).**
+  - **Access requests.** The broker keeps each earlier login of an account. When
+    a different account asks with one of them, `approve` needs the account id,
+    whatever the order of the sign-ins.
+  - **File claims.** A heartbeat of an agent with many leases is fast again. The
+    comparison of two paths uses a full case fold: `straße.md` and `STRASSE.md`
+    are one file. The refusal of a character that is not visible says that a
+    file with such a name can have no key.
+  - **CLI.** `--jq` prints a string with a text direction character in quotes,
+    as it does for a control character.
 - **Changed: names, output and access requests (#657).** Update the broker and
   the CLI. Each works with an older version of the other.
   - **File claims.** A new `file:` key has one text form: Unicode NFC, no

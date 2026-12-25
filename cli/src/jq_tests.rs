@@ -97,6 +97,21 @@ fn a_string_with_a_control_character_prints_as_one_quoted_line() {
 }
 
 #[test]
+fn a_string_with_a_text_direction_character_prints_in_quotes() {
+    for c in ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}') {
+        let input = json!({ "a": format!("x\"{c}y") });
+        let text = format!("\"x\\\"\\u{:04x}y\"", u32::from(c));
+        assert_eq!(run(".a", &input), [text.as_str()]);
+        // The quoted text is the same JSON value.
+        let back: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, input["a"]);
+    }
+    // A joiner and a direction mark are in normal text: no quotes.
+    let input = json!("a\u{200d}b\u{200f}");
+    assert_eq!(run(".", &input), ["a\u{200d}b\u{200f}"]);
+}
+
+#[test]
 fn an_object_or_array_result_escapes_c1_and_the_unicode_line_breaks() {
     let input = json!({"body": "a\u{85}b\u{2028}c\u{9b}2J\u{2029}d é"});
     let object = run("{b: .body}", &input);

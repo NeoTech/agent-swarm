@@ -1,6 +1,7 @@
 // Lease table on SQLite: at most one holder for each key, expiry from the broker clock only, the 90-minute review limit (docs/protocol.md, sections 7 to 9); Cloudflare Durable Objects SQLite storage API docs.
 
 import { parseSlotKey } from "./build_rules.js";
+import { type FileForms, fileForms } from "./file_forms.js";
 import { keyForm } from "./file_key.js";
 import { Metrics } from "./metrics.js";
 import type { LogStorage } from "./log.js";
@@ -178,7 +179,7 @@ export class LeaseTable {
    * lease (`issue:<N>`) or any lease linked to pull request `<N>` of another holder,
    * and between two spellings of one `file:` key (`keyForm`). A build slot has one spelling.
    */
-  private conflicts(holder: string, key: string, pr: number | null): LeaseRow[] {
+  private conflicts(holder: string, key: string, pr: number | null, others?: FileForms): LeaseRow[] {
     const form = keyForm(key);
     const filePr = filePrNumber(form);
     const issue = issueNumber(key);
@@ -194,11 +195,10 @@ export class LeaseTable {
     const forms = [issue, pr].filter((n) => n !== null).map((n) => `file:pr/${n}`);
     if (form.startsWith("file:") && parseSlotKey(key) === null) forms.push(form);
     if (forms.length === 0) return linked;
-    const files = this.storage.sql
-      .exec("SELECT key FROM leases WHERE holder <> ? AND key LIKE 'file:%' ORDER BY key", holder)
-      .toArray()
-      .map((row) => String(row["key"]))
-      .filter((other) => parseSlotKey(other) === null && forms.includes(keyForm(other)))
+    const known = others ?? fileForms(this.storage.sql, holder);
+    const files = [...new Set(forms)]
+      .flatMap((one) => known.get(one) ?? [])
+      .sort()
       .flatMap((other) => this.rows("SELECT * FROM leases WHERE key = ?", other));
     return [...linked, ...files];
   }
@@ -208,8 +208,9 @@ export class LeaseTable {
    * exclude each other: the first one taken stays, and the other one ends at its expiry. The same is true for the
    * build slots of one holder: an agent has one slot (docs/protocol.md, section 30).
    */
-  private older(held: LeaseRow, link: number | null = held.pr): LeaseRow | undefined {
-    const stored = new Set(this.conflicts(held.holder, held.key, held.pr).map((other) => other.key));
+  private older(held: LeaseRow, link: number | null = held.pr, others?: FileForms): LeaseRow | undefined {
+    const current = this.conflicts(held.holder, held.key, held.pr, others);
+    const stored = new Set(current.map((other) => other.key));
     const before = (other: LeaseRow): boolean =>
       other.taken_ms < held.taken_ms || (other.taken_ms === held.taken_ms && other.key < held.key);
     const slots =
@@ -219,7 +220,8 @@ export class LeaseTable {
     const slot = slots.find((other) => parseSlotKey(other.key) !== null && before(other));
     if (slot !== undefined) return slot;
     // A conflict that the lease has already is a stored pair: the older lease stays. A conflict of a new link refuses it.
-    return this.conflicts(held.holder, held.key, link).find((other) => !stored.has(other.key) || before(other));
+    const wanted = link === held.pr ? current : this.conflicts(held.holder, held.key, link, others);
+    return wanted.find((other) => !stored.has(other.key) || before(other));
   }
 
   /**
@@ -361,8 +363,12 @@ export class LeaseTable {
     return this.storage.transactionSync(() => {
       const expired = this.expire(now);
       let renewed = 0;
-      const leases = this.rows("SELECT * FROM leases WHERE holder = ? ORDER BY key", holder).map((lease) => {
-        if (this.older(lease) !== undefined) {
+      const own = this.rows("SELECT * FROM leases WHERE holder = ? ORDER BY key", holder);
+      if (own.length === 0) return { expired, leases: own };
+      // The loop changes no key and no holder, so the forms stay correct.
+      const others = fileForms(this.storage.sql, holder);
+      const leases = own.map((lease) => {
+        if (this.older(lease, lease.pr, others) !== undefined) {
           this.metrics.count("lease.refused", now);
           return lease;
         }

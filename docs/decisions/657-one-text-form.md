@@ -8,10 +8,15 @@ Issue: #657. Status: taken alone, the maintainer reviews later.
   does not change the key. The CLI of each version compares the key of the
   answer with the key that it sent, so an answer with a different text would be
   an error after a successful take. The refusal names the key to use.
+- **A file name with a joiner or a variation selector has no key.** Such a
+  character can be a correct part of a name, for example in an emoji or in
+  Persian text. A reader does not see it, so two keys can look the same. The
+  refusal says that the file can have no key (#659).
 - **Letter case is a conflict, not a refusal.** `README.md` and `readme.md` are
   both correct paths, but on macOS and Windows they are one file. The first
   holder keeps the file. A repository with two such files loses only the
-  parallel work on the two.
+  parallel work on the two. [Decision 659](659-text-form-follow-up.md) makes the
+  comparison a full case fold.
 - **The rule is for a new lease only.** The holder of a key of an older broker
   renews and releases it as it is stored. Two stored leases of one file follow
   the rule of a stored pull request conflict (#556): the first one stays, the
