@@ -198,7 +198,7 @@ export function isTokenAgent(value: unknown): value is string {
 export const LOGIN_AGENT = /^gh-[1-9]\d*(?:\.|$)/;
 
 export function isLoginAlias(value: unknown): value is string {
-  return isTokenAgent(value) && value.length <= 44 && !/gh[ou]_[a-z0-9_]{20,}/i.test(value);
+  return isTokenAgent(value) && value.length <= 44 && !/gh[ou]_[a-z0-9_]{20,}/i.test(value) && !holdsToken(value);
 }
 
 /** Who the Worker found at the edge. The channel object makes the caller from it. */
@@ -325,7 +325,7 @@ export function parseIssueBody(text: string): Result<IssueInput> {
   if (owner !== undefined && !githubLogin(owner)) return refuse(400, "bad_request", "invalid owner login");
   const reason = input["reason"];
   if (reason !== undefined && !isReason(reason)) return refuse(400, "bad_request", BAD_REASON);
-  if (!isTokenAgent(agent)) {
+  if (!isTokenAgent(agent) || holdsToken(agent)) {
     return refuse(400, "bad_request", 'the field "agent" must be an agent id; "all" and "broker" are not permitted');
   }
   if (!isRole(role) || role === "console") {

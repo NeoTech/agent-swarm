@@ -10,6 +10,18 @@
     channel, and it cannot restore a file in parts.
   - A refused export or restore names its cause. The new code
     `backup_too_large` has the size and the limit.
+- **Fixed: names that agents choose are checked in the form in which the
+  broker stores them (#639).** Update the broker. No CLI update is necessary.
+  - A lease key is checked in the text of the messages that end the lease, and
+    a job name in the text of its notice. A name that the log does not store
+    gets `400 bad_request`, and nothing is stored.
+  - One record with such a text no longer stops the others. Leases expire, each
+    stalled job gets its notice, and the queue goes on. The message of that
+    record has fewer names.
+  - A channel that has such a record from an older broker works again after the
+    update, with no step by a person. A restored backup does too.
+  - A request whose message the log does not store gets `400`, not `500`.
+  - A new agent name or login alias of the token form is refused.
 
 ## 0.1.22 (2026-12-24)
 
