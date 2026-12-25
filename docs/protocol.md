@@ -750,6 +750,14 @@ transaction.
 - Each lease request and each heartbeat also deletes the expired leases
   first (and writes their `expire` messages). Thus a late alarm cannot give a
   double lease, and a late heartbeat cannot make an expired lease live again.
+- A lease key is checked in the form in which it is stored: the text of the
+  `expire` and `release` messages. A take that fails this check is `400` and
+  stores nothing. A lease of an older broker can have such a key. It ends as
+  each other lease, and its message has fewer names: the body is `a lease of
+  <holder> ended (expire)` or `(release)`, and the lease object can be without
+  `branch`, `lane` and `reason` and with empty lists. If the log cannot store
+  the key alone, the lease ends with no message and one diagnostic line. Read
+  `lease.op` and `lease.key`, not the body.
 - The broker does not write a heartbeat into the log. This keeps the log and
   the row writes small (Research 6/7).
 - On the WebSocket the broker can answer a heartbeat or a subscribe with a
@@ -1716,8 +1724,10 @@ it sends it. `next` converts that reservation into a lease. A missed
 reservation ends: the broker removes the entry and sends the directed event
 `reservation_expired` (reason `not taken in its window`) to its agent. The
 broker does not renew it, so the entry of a stopped agent cannot stay in the
-queue (#334). A live agent enqueues again. Reservations count against
-capacity. FIFO order applies within each priority class. A full host or
+queue (#334). A live agent enqueues again. An enqueue whose event the log does
+not store is `400`. For an entry of an older broker or a backup with such
+names, each event has only `kind`, `pr`, `head`, `lease_id`, `reserved_until`
+and `reason`, and the queue goes on. Reservations count against capacity. FIFO order applies within each priority class. A full host or
 agent slot does not block an eligible agent on a different host. No active
 lease is removed when the limit decreases.
 
@@ -2780,7 +2790,9 @@ Three more `op` values:
   `coor monitor` watches. `limit_min` (1 to 10080) is a time limit. A job
   needs one of them or both. Each other field is `400 bad_request`. A name
   with the admin secret or a web console password is `400 bad_request`, for
-  each of the three values. An agent has at most 32 running jobs (`413`).
+  each of the three values. A `job_start` with a name that the notice below
+  cannot hold is `400 bad_request` too. An agent has at most 32 running jobs
+  (`413`).
 - `{"op": "job_progress", "name": "<name>", "age_s": N}` is the age of the
   last growth of the log, as the session `progress` (#387). The broker keeps
   the later of the reported time and the start time. It applies only to a
@@ -2803,7 +2815,9 @@ agent. An older broker sends neither.
 
 **One notice.** When a job becomes stalled, the broker writes one `event`
 message `job_stalled` from `broker` to the owner. The body is one line with no
-path, `the job <name> of <owner> is stalled: <why>`. The mark that the job
+path, `the job <name> of <owner> is stalled: <why>`. A name of an older broker
+that the log does not store is left out: `a job of <owner> is stalled: <why>`.
+Each other job gets its notice as usual. The mark that the job
 has its notice is stored in the same transaction as the message, so a later
 tick, a status request or a retry sends no second one. The alarm is set for
 the time of the next trigger. A new `job_start` of the same name is a new run

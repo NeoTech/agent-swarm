@@ -11,6 +11,7 @@ import {
 import { isAgentId } from "./validate.js";
 import { kindVersion } from "./kinds.js";
 import { Metrics } from "./metrics.js";
+import { UnstorableText } from "./stored_text.js";
 import { holdsToken } from "./token_rules.js";
 
 type SqlValue = string | number | null;
@@ -250,10 +251,8 @@ export class MessageLog {
         extra = input.event;
       }
       // The last guard of the rule "no secret in the log": each text of the stored message, from a client or from the broker.
-      // The Worker refuses such a request with HTTP 400 first, so this error means a path that the Worker does not check.
-      if (holdsToken(channel, input.from, input.to, input.body, input.nonce, extra)) {
-        throw new Error("log storage: a message holds a text of the token form");
-      }
+      // The Worker checks each field of a request first. This check is on the whole stored text; the request gets HTTP 400 (stored_text.ts).
+      if (holdsToken(channel, input.from, input.to, input.body, input.nonce, extra)) throw new UnstorableText();
       const kindV = kindVersion(kind, input.event);
       sql.exec(
         "INSERT INTO messages (seq, ts_ms, sender, recipient, body, nonce, kind, extra, kind_v) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
