@@ -176,8 +176,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "agent/service_unit.rs",
         "<!DOCTYPE plist PUBLIC \\\"-//Apple//DTD PLIST 1.0//EN\\\"",
     ),
-    // The XML namespace of the Task Scheduler entry (#676): a name in a
-    // file, never fetched.
+    // The XML namespace of the Task Scheduler entry (#676): never fetched.
     (
         "agent/service_task.rs",
         "xmlns=\\\"http://schemas.microsoft.com/windows/2004/02/mit/task\\\"",

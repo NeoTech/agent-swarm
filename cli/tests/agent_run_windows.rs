@@ -91,8 +91,13 @@ fn a_round_runs_the_preflight_and_one_session_in_the_clone() {
     assert!(checks.contains("MB available"), "{checks}");
     assert!(checks.contains("GB free"), "{checks}");
     assert!(checks.contains("not measured"), "the load: {checks}");
-    let calls = agent.calls();
-    assert_eq!(calls.len(), 1, "{}", agent.log());
+    // The preflight that init prints asks the tool for its usage too.
+    let (usage, calls): (Vec<String>, Vec<String>) = agent
+        .calls()
+        .into_iter()
+        .partition(|call| call.ends_with("\n-p\n/usage"));
+    assert_eq!(usage.len(), 1, "{usage:?}");
+    assert_eq!(calls.len(), 1, "{calls:?}\n{}", agent.log());
     let call = &calls[0];
     assert!(
         call.contains("stdin=0") && call.contains("\\Camcraft\n"),
