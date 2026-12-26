@@ -3178,12 +3178,12 @@ name or a user name: the pattern cannot stop a name without dots.
 | --- | --- |
 | `host` | the opaque host label |
 | `measured_at` | RFC 3339 time of the measurement (host clock) |
-| `load_1m` | 1-minute load average, or `null` |
+| `load_1m` | 1-minute load average, or `null` (always `null` on Windows) |
 | `cores` | logical cores, 1 to 65536 |
 | `memory_free_mb` | free memory in MB, or `null` |
 | `disk_free_mb` | free disk of the current work folder in MB (10^6 bytes), or `null` |
 | `builds` | running `cargo` and `rustc` processes, or `null` |
-| `build_limit` | `[host] build_limit`, or `null` |
+| `build_limit` | `[host] build_limit`: a whole number from 1, `off` or `load` (section 30), or `null` without a setting. A broker from before #677 refuses the two words |
 | `runner` | the self-hosted GitHub runner: `idle`, `busy`, `none`, or `null` |
 | `usage` | `{tool, percent, resets_at, measured_at}` of the agent's own tool: the highest window (kept for one release for older clients), or `null` |
 | `windows` | each usage window of the agent's own tool (see **Usage windows**): a list of at most 6, `[]` for a local model, or `null` without a reading |
@@ -3285,7 +3285,7 @@ agent with `[host] report = false` answers `METRICS refused: host report
 off`.
 
 **`[host]` table** of `config.toml`: `label` (opaque label), `build_limit`
-(1 or more), `capacity` (a capacity level), `report` (`true` by default).
+(a number from 1, `"off"` or `"load"`; section 30), `capacity` (a capacity level), `report` (`true` by default).
 Another key is a config error.
 
 ## 30. Build slots
@@ -3296,8 +3296,27 @@ a host label of section 29). The lease table keeps one holder for each key,
 so a slot never has two holders. The broker gives slots on a host up to the
 limit of that host. It does not run the build.
 
-**Limit.** The maximum of a host is `build_limit` of its newest snapshot,
-else its `cores`, never below 1. The limit starts at the maximum. Each
+**Setting.** The host decides its limit with `[host] build_limit` (issue #677,
+decision record `docs/decisions/677-host-build-limit.md`):
+
+| `build_limit` | `mode` in the list | Limit |
+| --- | --- | --- |
+| `"off"`, or no setting | `off` | none: a slot is only a record of who builds where |
+| a number from 1 | `fixed` | this number; the load does not change it |
+| `"load"` | `load` | the broker steps it, see **Limit from the load** |
+
+The broker reads the newest snapshot of the host that has a setting. Thus an
+agent with no setting does not end the setting of a different agent on the same
+host. Set the same value in each settings folder of a host.
+
+On a host with `off` a take that names the host is not refused for a full host.
+The refusals `409 build_held` (the agent holds a slot of a different host) and
+`409 lease_limit` (the token limit of section 13) stay. The highest slot number
+is 999: `limit` and `max` have this value, so that an older `coor` can read the
+list.
+
+**Limit from the load.** With `load` the maximum of a host is its `cores`. The
+limit starts at the maximum. Each
 call (take or list) steps the limit once, when the newest snapshot of the host
 is newer than the one that set the limit. Snapshots between two calls count
 once, so the limit follows the calls, not each snapshot. The step is: lower
@@ -3313,6 +3332,11 @@ also apply to the stored limit when the snapshot is stale. The broker clock
 decides on stale and on newer. A lease above a lowered limit stays until it
 ends: the limit only stops new slots.
 
+**No load.** A snapshot with `load_1m: null` does not step the limit. On Windows
+`load_1m` is always `null`: with `load` the limit starts at `cores` and does not
+change, and with `off` the order of the hosts for `any` uses `cores` less the
+used slots. For a limit on such a host, set a number.
+
 **Take.** `POST .../build` with `{}`, `{"any": true}` or `{"host": "<label>"}`,
 and the optional `"wait": true` (role `lease`). Another field, a bad label,
 both `host` and `any`, or a `wait` that is not a boolean: `400`. The holder
@@ -3323,7 +3347,9 @@ is the agent of the token. The token lease limit of section 13 counts a slot.
   slot. If it has more from a broker of an older version, the heartbeat renews
   only the slot that was taken first, and the others end at their expiry.
 - Else the broker takes the lowest free slot number of the named host, or of
-  the host with the most free slots (the label breaks a tie). The answer is
+  the host with the most room (the label breaks a tie). The room is the limit
+  less the used slots. For a host with `off` the broker uses the limit that
+  `load` would give: it orders the hosts and refuses nothing. The answer is
   `201` with the lease object of section 8, and one `lease` message.
 - A host that is named and has no snapshot: `404 unknown_host`.
 - No free slot, no `wait`: `409 build_full` with `hosts: [{host, limit, used}]`.
@@ -3367,13 +3393,14 @@ the limit and refuses one that is later than 3 hours after the take. A
 hot-file lease on a repository path under `build/` (for example
 `file:build/Dockerfile`) is not a slot and has no hard limit.
 
-**List.** `GET .../build` (role `list_leases`) gives `{"hosts": [{host, limit,
+**List.** `GET .../build` (role `list_leases`) gives `{"hosts": [{host, mode, limit,
 max, stale, load_1m, cores, used, slots: [{n, holder, expires_at, taken_at,
 hard_limit, age_s}]}], "waiting":
 [{position, agent, host}], "now"}`. `host` of a waiting entry is null for any host.
 `age_s` is the whole seconds since the take, by the broker clock; `taken_at` and
 `hard_limit` are null for a lease with no such time. `coor queue build list` prints
-`age 2h05m · limit <time>` for each slot. The process of a build is not known to the
+`age 2h05m · limit <time>` for each slot, and `4 used (no limit)` for a host
+with the mode `off`. The process of a build is not known to the
 broker: no `--pid` option exists yet.
 
 **Command.** `coor queue build take [--host <label> | --any] [--wait

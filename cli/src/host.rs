@@ -57,14 +57,34 @@ pub fn save_preflight(
 /// The capacity levels of the snapshot (the `STATUS` levels of a fleet).
 pub const CAPACITY_LEVELS: [&str; 4] = ["none", "review-only", "one-build", "full"];
 
+/// The words of `[host] build_limit` that are not a number (#677).
+pub const BUILD_LIMIT_WORDS: [&str; 2] = ["off", "load"];
+
+/// `[host] build_limit`: a fixed number of slots, `off` (no limit) or `load` (the broker sets it from the load).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum BuildLimit {
+    Slots(u64),
+    Word(String),
+}
+
+impl BuildLimit {
+    fn is_valid(&self) -> bool {
+        match self {
+            Self::Slots(n) => *n > 0,
+            Self::Word(word) => BUILD_LIMIT_WORDS.contains(&word.as_str()),
+        }
+    }
+}
+
 /// The `[host]` table of config.toml.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct HostConfig {
     /// An opaque label: 1 to 32 of a-z, 0-9 and `-`. Never a host name.
     pub label: Option<String>,
-    /// The build slots of this host: the most `cargo` and `rustc` processes at one time.
-    pub build_limit: Option<u64>,
+    /// The limit of the build slots of this host. Without it the broker sets no limit.
+    pub build_limit: Option<BuildLimit>,
     /// The declared capacity level. Without it, the last preflight result gives the level.
     pub capacity: Option<String>,
     /// `false`: `coor monitor` sends no snapshot. A poll still gets a clear answer.
@@ -112,8 +132,10 @@ pub fn load_config(home: &Path) -> Result<HostConfig, CoorError> {
             "label must be 1 to 32 of a-z, 0-9 and - (an opaque label, not a host name)".into(),
         ));
     }
-    if config.build_limit == Some(0) {
-        return Err(bad("build_limit must be 1 or more".into()));
+    if config.build_limit.as_ref().is_some_and(|l| !l.is_valid()) {
+        return Err(bad(
+            "build_limit must be a number from 1, \"off\" or \"load\"".into(),
+        ));
     }
     if let Some(level) = config.capacity.as_deref() {
         if !CAPACITY_LEVELS.contains(&level) {
@@ -333,6 +355,8 @@ pub fn reports(home: &Path) -> Result<bool, CoorError> {
 pub fn summary(view: &Value) -> String {
     let number = |key: &str| match &view[key] {
         Value::Null => "-".to_owned(),
+        // `build_limit` can be a word (#677).
+        Value::String(word) if BUILD_LIMIT_WORDS.contains(&word.as_str()) => word.clone(),
         value => value.to_string(),
     };
     let usage = usage_summary(view);

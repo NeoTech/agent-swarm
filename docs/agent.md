@@ -1107,3 +1107,7 @@ with the same folder, log and state files. These things are different:
 - **Preflight.** `coor preflight` reads the free disk space and the available
   memory. It does not measure the load and the swap: `max_load` and
   `max_swap_percent` have no effect.
+- **Build slots.** The host snapshot has no load on Windows, so `[host]
+  build_limit = "load"` does not follow the load: the limit starts at the core
+  count and does not change. For a limit on Windows, set a number. See
+  [protocol](protocol.md#30-build-slots).

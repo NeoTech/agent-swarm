@@ -50,7 +50,12 @@ function slotsOf(state: Live, holder: string): LeaseInfo[] {
 }
 
 const used = (state: Live, host: string): number => state.held.get(host)?.size ?? 0;
-const room = (state: Live, h: BuildHost): number => h.limit - used(state, h.host);
+
+/** `free`: the slots that the host can still give. `rank`: the slots that it can probably still run; it only orders the hosts, and can be below 0 on a host with no limit. */
+interface Room {
+  free: number;
+  rank: number;
+}
 
 /** The lowest slot number of a host that has no lease. With fewer leases than the limit it is at most the limit. */
 function freeSlot(state: Live, host: string): number {
@@ -76,12 +81,12 @@ function takeSlot(
   return { ...answer, messages: [...before, ...answer.messages] };
 }
 
-/** Choose the host for a wish (a named host, or any) from the free room; the host with most room wins, the label breaks a tie. */
-function choose(hosts: readonly BuildHost[], rooms: Map<string, number>, wish: string | null): BuildHost | undefined {
-  const free = (h: BuildHost): number => rooms.get(h.host) ?? 0;
+/** Choose the host for a wish (a named host, or any) from the hosts with a free slot; the highest rank wins, the label breaks a tie. */
+function choose(hosts: readonly BuildHost[], rooms: Map<string, Room>, wish: string | null): BuildHost | undefined {
+  const of = (h: BuildHost): Room => rooms.get(h.host) ?? { free: 0, rank: 0 };
   return hosts
-    .filter((h) => (wish === null || h.host === wish) && free(h) > 0)
-    .sort((a, b) => free(b) - free(a) || (a.host < b.host ? -1 : 1))[0];
+    .filter((h) => (wish === null || h.host === wish) && of(h).free > 0)
+    .sort((a, b) => of(b).rank - of(a).rank || (a.host < b.host ? -1 : 1))[0];
 }
 
 /**
@@ -89,19 +94,27 @@ function choose(hosts: readonly BuildHost[], rooms: Map<string, number>, wish: s
  * come first served: a slot that frees goes to the head of the line, not to the next caller. An agent that is not in
  * the line is behind all of it.
  */
-function roomBehind(state: Live, ahead: readonly Waiting[]): Map<string, number> {
-  const rooms = new Map(state.hosts.map((h) => [h.host, room(state, h)]));
+function roomBehind(state: Live, ahead: readonly Waiting[]): Map<string, Room> {
+  const rooms = new Map<string, Room>();
+  for (const h of state.hosts) {
+    const taken = used(state, h.host);
+    rooms.set(h.host, { free: h.limit - taken, rank: h.guess - taken });
+  }
   for (const w of ahead) {
     const pick = choose(state.hosts, rooms, w.host);
-    if (pick !== undefined) rooms.set(pick.host, (rooms.get(pick.host) ?? 0) - 1);
+    const room = pick && rooms.get(pick.host);
+    if (room === undefined) continue;
+    room.free -= 1;
+    room.rank -= 1;
   }
   return rooms;
 }
 
 /**
  * Give a build slot. An agent that holds a slot gets it again with a renewed expiry (one slot for each agent). Else
- * the host is the named one, or the host with most free slots (the label breaks a tie). Never two holders of one
- * slot: the lease table owns the key. A slot that frees goes to the head of the waiting line first. A full fleet
+ * the host is the named one, or the host with most room (the label breaks a tie). A host with the setting `off` has
+ * no limit: its slot is a record of who builds where (NeoTech/agent-swarm#677). Never two holders of one slot: the
+ * lease table owns the key. A slot that frees goes to the head of the waiting line first. A full fleet
  * answers `409 build_full` with the limits, or with `wait` a place in the line (`202`); the agent asks again.
  */
 export function buildTake(
@@ -195,7 +208,13 @@ export function buildList(
 ): DeskAnswer {
   const state = live(desk, limits, queue, groups, channel, now);
   const hosts = state.hosts.map((h) => ({
-    ...h,
+    host: h.host,
+    mode: h.mode,
+    limit: h.limit,
+    max: h.max,
+    stale: h.stale,
+    load_1m: h.load_1m,
+    cores: h.cores,
     used: used(state, h.host),
     slots: [...(state.held.get(h.host) ?? [])]
       .sort(([a], [b]) => a - b)

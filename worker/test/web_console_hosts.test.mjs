@@ -193,19 +193,23 @@ test("a field without a value does not show", async () => {
   }
 });
 
-// Review of #443: the broker takes the build limit of the newest snapshot only; the card shows no limit of another agent.
-test("the build limit on a card is the one of the newest snapshot", async () => {
-  const hosts = [
-    {
-      host: "lab-1",
-      agents: [
-        view("worker-one", "lab-1", { age_ms: MIN, builds: 1, build_limit: null }),
-        view("worker-two", "lab-1", { age_ms: 2 * MIN, builds: 1, build_limit: 2 }),
-      ],
-    },
-  ];
-  const ui = await open({ ...base, hosts, host_history: null });
-  assert.equal(part(cards(ui)[0], "host-facts"), "load 1.5/8 · 4.1 GB memory free · 90 GB disk free · builds 1 · runner idle");
+// Issue #677: the broker takes the setting of the newest snapshot that has one; the card shows the same one, and only a number.
+test("the build limit on a card is the newest setting of the machine", async () => {
+  for (const [newest, older, builds] of [
+    [null, 2, "builds 1/2"],
+    [3, 2, "builds 1/3"],
+    ["off", 2, "builds 1"],
+    ["load", 2, "builds 1"],
+    [null, null, "builds 1"],
+  ]) {
+    const agents = [
+      view("worker-one", "lab-1", { age_ms: MIN, build_limit: newest }),
+      view("worker-two", "lab-1", { age_ms: 2 * MIN, build_limit: older }),
+    ];
+    const ui = await open({ ...base, hosts: [{ host: "lab-1", agents }], host_history: null });
+    const facts = `load 1.5/8 · 4.1 GB memory free · 90 GB disk free · ${builds} · runner idle`;
+    assert.equal(part(cards(ui)[0], "host-facts"), facts);
+  }
 });
 
 test("a size is in GB or TB", async () => {

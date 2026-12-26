@@ -27,8 +27,12 @@ remote_update = false
 # first). Never a host name or a user name. Default: h-<8 hex> from the
 # machine ID, kept in <settings folder>/host-label.
 label = "rack-a-01"
-# The build slots of this host: the most cargo and rustc processes at one
-# time. 1 or more. Default: none (not sent).
+# The limit of the build slots of this host (coor queue build):
+# "off":  no limit. A slot is only a record of who builds where;
+# 1 or more: this number of slots;
+# "load": the broker sets the limit from the load of the host. Windows gives no
+#         load: the limit stays at the core count, so set a number there.
+# Default: "off". Set the same value in each settings folder of the host.
 build_limit = 2
 # The declared capacity: "none", "review-only", "one-build" or "full".
 # Default: the result of the last coor preflight of this agent.

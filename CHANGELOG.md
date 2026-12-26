@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Changed: the host decides its build limit (#677).** `[host] build_limit` in
+  `config.toml` is `"off"`, a number or `"load"`. Update the broker first.
+  - **No setting is now `off`: the host has no limit.** A build slot is then
+    only a record of who builds where. Set `build_limit = "load"` to keep the
+    limit that the broker sets from the load.
+  - A number is now the limit. Before, a high load could set a lower one.
+  - `coor queue build take --any` still finds the host with the most room.
+  - `coor queue build list` prints `4 used (no limit)` for a host with `off`.
+    The JSON has a new field `mode`.
+  - On Windows coor does not measure the load, so `"load"` does not follow it:
+    the limit starts at the core count and does not change. Set a number there.
 - **New (CLI): a headless agent runs on Windows (#676).** `coor agent init`,
   `new`, `run` and `service` work on Windows with the same folder, log and state
   files.

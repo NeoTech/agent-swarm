@@ -32,6 +32,21 @@ fn a_fresh_snapshot_shows_label_load_memory_usage_and_age() {
     );
 }
 
+/// Issue #677: `off` and `load` show as words; a different word is dropped.
+#[test]
+fn a_build_limit_word_shows_as_the_limit() {
+    for (limit, shown) in [
+        ("off", "builds 1/off,"),
+        ("load", "builds 1/load,"),
+        ("free text", "builds 1/-,"),
+    ] {
+        let mut view = view("one", 0, &[]);
+        view["build_limit"] = json!(limit);
+        let text = text(&data(&[view]), "one").unwrap();
+        assert!(text.contains(shown), "{text}");
+    }
+}
+
 #[test]
 fn a_stale_snapshot_has_the_stale_mark_in_text_and_grey() {
     let stale = data(&[view("one", 42 * 60_000, &["stale"])]);
