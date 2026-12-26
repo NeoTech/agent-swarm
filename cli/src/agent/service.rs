@@ -1,4 +1,4 @@
-//! `coor agent service install|check|remove` of NeoTech/agent-swarm#331: keep `coor agent run` running as a systemd user unit or a launchd agent; behaviour from the decision record docs/decisions/331-agent-service.md.
+//! `coor agent service install|check|remove` of NeoTech/agent-swarm#331: keep `coor agent run` running as a systemd user unit, a launchd agent or a Task Scheduler entry; behaviour from the decision records docs/decisions/331-agent-service.md and 676-agent-windows.md.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -114,7 +114,7 @@ pub fn run_on(
         }
         return Ok(0);
     }
-    let mut manager = Manager::connect(host.kind, runner)?;
+    let mut manager = Manager::connect(host.kind, agents, runner)?;
     let mut drift = 0;
     let mut failed = 0;
     for name in &names {
@@ -311,7 +311,7 @@ fn check(
     let state = manager.state(name)?;
     if !state.enabled {
         let word = match host.kind {
-            Kind::Systemd => "enabled",
+            Kind::Systemd | Kind::TaskScheduler => "enabled",
             Kind::Launchd => "loaded",
         };
         drift.push(format!("{unit} is not {word}"));
@@ -367,13 +367,14 @@ fn remove(
     )
 }
 
-// The tests run on Unix only (see the file); Windows is refused (below).
+// These tests run on Unix only (see the file), also for the Task Scheduler with
+// a fake `schtasks`; cli/tests/agent_run_windows.rs uses the real one.
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod tests;
 
 #[cfg(all(test, windows))]
 #[test]
-fn the_service_is_refused_on_windows() {
-    assert!(matches!(Kind::host(), Err(CoorError::Usage(_))));
+fn the_service_manager_of_windows_is_the_task_scheduler() {
+    assert_eq!(Kind::host().unwrap(), Kind::TaskScheduler);
 }

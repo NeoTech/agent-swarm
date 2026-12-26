@@ -95,6 +95,13 @@ impl Group {
         self.watchdog.id()
     }
 
+    /// Start `command` as a member of the group.
+    pub fn spawn(&self, command: &mut Command) -> std::io::Result<Child> {
+        use std::os::unix::process::CommandExt;
+        let pgid = i32::try_from(self.id()).map_err(std::io::Error::other)?;
+        command.process_group(pgid).spawn()
+    }
+
     /// End a session whose leader still runs: SIGTERM to the group, then
     /// SIGKILL after `grace`. Each process of the session ends.
     pub fn end(mut self, child: &mut Child, grace: Duration) {

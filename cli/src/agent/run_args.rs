@@ -37,8 +37,8 @@ After 5 fast failures in a row the loop writes the reason to STOP.
   --agents-dir <dir>  The folder of the agent folders (default: ~/agents).
 
 SIGTERM or Ctrl-C ends the running session and its processes, then the loop.
-The log is <agent folder>/loop.log and stderr. coor agent is not supported
-on Windows.
+The log is <agent folder>/loop.log and stderr. On Windows, Ctrl-C ends the
+session at once, with no time to finish.
 ";
 
 /// The parsed options of `coor agent run`.
@@ -48,7 +48,19 @@ pub struct RunArgs {
     pub name: String,
     pub rounds: Option<u64>,
     pub agents_dir: Option<String>,
+    /// Windows: this process is the loop itself, not its parent.
+    pub inner: bool,
+    /// Windows: the file for stdout and stderr of a service loop.
+    pub service_log: Option<String>,
+    /// Windows: the folders that come first on the PATH of a service loop.
+    pub service_path: Option<String>,
 }
+
+/// The option of the loop process that `parent_windows.rs` starts. A parent of
+/// an older version gives it to a newer loop, so it must not change.
+pub const INNER: &str = "inner";
+pub const SERVICE_LOG: &str = "service-log";
+pub const SERVICE_PATH: &str = "service-path";
 
 pub fn parse_run(words: &[String]) -> Result<RunArgs, CoorError> {
     let mut args = RunArgs::default();
@@ -83,6 +95,18 @@ pub fn parse_run(words: &[String]) -> Result<RunArgs, CoorError> {
                 args.rounds = Some(rounds);
             }
             "agents-dir" => args.agents_dir = Some(words.value(&name, inline)?),
+            // Windows only (#676): the words that the parent process and the
+            // Task Scheduler entry give. The help does not name them.
+            INNER if cfg!(windows) => {
+                no_value(&name, &inline)?;
+                args.inner = true;
+            }
+            SERVICE_LOG if cfg!(windows) => {
+                args.service_log = Some(words.value(&name, inline)?);
+            }
+            SERVICE_PATH if cfg!(windows) => {
+                args.service_path = Some(words.value(&name, inline)?);
+            }
             _ => return Err(unknown("agent run", &name)),
         }
     }

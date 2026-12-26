@@ -246,12 +246,7 @@ fn an_access_request_that_waits_is_a_state_and_a_second_run_continues() {
         "{out}"
     );
     assert!(out.contains("doctor: broker ok\ndoctor: token ok"), "{out}");
-    // Windows has no coor agent new: the line names where it runs.
-    let next = if cfg!(windows) {
-        "next: coor agent new <name> --mode wrap|headless (on Linux, macOS or WSL)\n"
-    } else {
-        "next: coor agent new <name> --mode wrap|headless\n"
-    };
+    let next = "next: coor agent new <name> --mode wrap|headless\n";
     assert!(out.ends_with(next), "{out}");
     assert!(!out.contains(TOKEN));
     std::fs::remove_dir_all(user).unwrap();

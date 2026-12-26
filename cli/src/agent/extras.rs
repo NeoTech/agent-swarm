@@ -104,7 +104,8 @@ pub fn ready(
         let mut set = extras.tool_env.iter().rev();
         set.find(|(key, _)| key == name).map(|(_, v)| v.clone())
     };
-    let tmpdir = own("TMPDIR").or_else(|| vars("TMPDIR"));
+    let variable = if cfg!(windows) { "TEMP" } else { "TMPDIR" };
+    let tmpdir = own(variable).or_else(|| vars(variable));
     let outside = Outside {
         login: PathBuf::from(login),
         tool_env: extras.tool_env_file.clone(),
@@ -165,6 +166,18 @@ pub fn read_tool_env(path: &Path, tool: Tool) -> Result<Vec<(String, String)>, S
             return Err(format!(
                 "the file has mode {mode:o}, but it can hold a token: run chmod 600 on it"
             ));
+        }
+    }
+    #[cfg(windows)]
+    {
+        let file =
+            std::fs::File::open(path).map_err(|err| format!("cannot read the file: {err}"))?;
+        if crate::secret_permissions::check(path, &file, &_meta).is_err() {
+            return Err(
+                "the access list of the file can let a different user read it, but it can hold a token: \
+                 run icacls <file> /inheritance:r /grant:r \"%USERNAME%:F\""
+                    .into(),
+            );
         }
     }
     let text =
@@ -289,7 +302,6 @@ pub fn report(env: &AgentEnv, root: &Path, tool: Tool) -> Vec<(String, bool)> {
     vec![model, tool_env, focus]
 }
 
-#[cfg(unix)]
 impl super::run::Loop<'_> {
     /// The first preflight step of a round: read both files again and check
     /// the folders of the session. A missing or bad file is a WAIT with its

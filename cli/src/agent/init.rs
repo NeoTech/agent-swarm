@@ -9,7 +9,7 @@ use crate::preflight_tool::Tool;
 use super::broker;
 use super::env_file::{self as keys, AgentEnv};
 use super::init_args::InitArgs;
-use super::layout::{self, Layout};
+use super::layout::{self, path_text, Layout};
 use super::{start, steps};
 
 /// The default clone base.
@@ -131,12 +131,6 @@ fn tool_config(tool: Tool, env: &dyn Fn(&str) -> Option<String>) -> Result<Strin
         None => layout::user_home(env)?.join(folder),
     };
     path_text(&path)
-}
-
-pub(super) fn path_text(path: &Path) -> Result<String, CoorError> {
-    path.to_str()
-        .map(str::to_string)
-        .ok_or_else(|| CoorError::Config(format!("{} is not a UTF-8 path", path.display())))
 }
 
 /// Make agent.env match. Set keys follow the flags; the user keeps the

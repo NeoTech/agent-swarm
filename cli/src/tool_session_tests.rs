@@ -366,6 +366,24 @@ fn a_missing_program_or_login_is_a_clear_refusal() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// #676: npm gives Windows a batch file, which cannot take a prompt of more
+/// than one line.
+#[cfg(windows)]
+#[test]
+fn a_tool_that_is_only_a_batch_file_is_a_clear_refusal() {
+    let dir = std::env::temp_dir().join(format!("coor-tool-cmd-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.display().to_string();
+    let why = check_tool(Tool::Claude, &path, Some(&path)).unwrap_err();
+    assert!(why.contains("not on PATH"), "{why}");
+    std::fs::write(dir.join("claude.cmd"), "@echo off\r\n").unwrap();
+    let why = check_tool(Tool::Claude, &path, Some(&path)).unwrap_err();
+    assert!(why.contains("batch file"), "{why}");
+    std::fs::write(dir.join("claude.exe"), "").unwrap();
+    assert_eq!(check_tool(Tool::Claude, &path, Some(&path)), Ok(()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #579: a relative login folder is the one in the clone, where the session runs.
 #[test]
 fn a_relative_login_folder_starts_in_the_clone() {

@@ -1,4 +1,4 @@
-//! `coor agent init` of NeoTech/agent-swarm#329 against the local test broker and a local bare git repository.
+//! `coor agent init` of NeoTech/agent-swarm#329 against the local test broker and a local bare git repository (Unix; agent_run_windows.rs has the Windows tests).
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -286,17 +286,4 @@ mod unix {
             second.stdout
         );
     }
-}
-
-#[cfg(windows)]
-#[test]
-fn agent_init_is_refused_on_windows() {
-    let home = std::env::temp_dir();
-    let result = common::run::coor(&home, &["agent", "init", "bot", "--tool", "codex"]);
-    assert_eq!(result.code, Some(2));
-    assert!(
-        result.stderr.contains("not supported on Windows"),
-        "{}",
-        result.stderr
-    );
 }

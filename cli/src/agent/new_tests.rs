@@ -100,6 +100,25 @@ fn ask(home: &Home, flags: &[&str], input: &str) -> (Result<u8, CoorError>, Stri
     (code, out.clone(), out)
 }
 
+/// #676: Windows has headless agents only, so there is no question about the
+/// kind, and `--mode wrap` is refused before a write.
+#[cfg(windows)]
+#[test]
+fn windows_takes_headless_with_no_question_and_refuses_wrap() {
+    let home = Home::new("windows");
+    let flags = ["bot", "--interactive", "--tool", "codex"];
+    let (code, shown, _) = ask(&home, &flags, "no\n");
+    assert_eq!(code.unwrap(), 1, "{shown}");
+    assert!(!shown.contains("Kind of agent"), "{shown}");
+    assert!(shown.contains("headless"), "{shown}");
+    let flags = ["bot", "--interactive", "--mode", "wrap"];
+    let (code, _, _) = ask(&home, &flags, "");
+    let err = code.unwrap_err().to_string();
+    assert!(err.contains("not supported on Windows"), "{err}");
+    assert!(!home.root().exists());
+}
+
+#[cfg(unix)]
 #[test]
 fn interactive_asks_only_for_the_missing_values_and_no_writes_nothing() {
     let home = Home::new("ask");
@@ -154,13 +173,12 @@ fn without_interactive_a_missing_value_names_its_flag() {
         err.contains("--mode wrap|headless") && err.contains("--interactive"),
         "{err}"
     );
-    let err = run(&["bot", "--mode", "wrap"]);
+    let err = run(&["bot", "--mode", "headless"]);
     assert!(err.contains("--tool claude|codex|grok|agy"), "{err}");
     assert!(!home.root().exists());
 }
 
-// Unix only: `coor agent new` is refused on Windows, and wrap.env refuses
-// the backslashes of a Windows path.
+// Unix only: `--mode wrap` is refused on Windows.
 #[cfg(unix)]
 #[test]
 fn an_access_request_that_waits_leaves_the_folder_and_config_and_a_next_step() {

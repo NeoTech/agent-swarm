@@ -7,6 +7,10 @@ use std::time::{Duration, Instant};
 
 use crate::preflight::{Level, Limits, Outcome};
 
+#[cfg(windows)]
+#[path = "preflight_host_windows.rs"]
+mod windows;
+
 /// The time limit of one `--version` or `gh auth status` call.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 /// The retry time of a WAIT from a host limit.
@@ -214,8 +218,22 @@ pub struct Host {
 }
 
 impl Host {
-    /// Measure this host. A tool that is not on this system leaves its value empty.
+    /// Measure this host. Windows has no load average, and its page file is
+    /// not a swap that says the same: these two stay empty (#676).
     pub fn measure() -> Host {
+        let host = Host::from_tools();
+        #[cfg(windows)]
+        let host = Host {
+            disk_bytes: windows::disk_bytes(),
+            memory_mb: windows::memory_mb(),
+            ..host
+        };
+        host
+    }
+
+    /// The values of procfs and of the system tools. A tool that is not on
+    /// this system leaves its value empty.
+    fn from_tools() -> Host {
         let procfs = |path: &str| std::fs::read_to_string(path).ok();
         let (mut memory_mb, mut swap_percent) = procfs("/proc/meminfo")
             .map(|text| parse_meminfo(&text))

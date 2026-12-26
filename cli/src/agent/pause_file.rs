@@ -42,14 +42,23 @@ impl Layout {
 /// block the loop, and a large file is not read to its end.
 fn read_head(path: &Path) -> Vec<u8> {
     use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
     // O_NOFOLLOW refuses a link; O_NONBLOCK keeps the open of a FIFO that
     // replaced the file from blocking. The check of the open file follows.
-    let opened = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path);
-    let Ok(file) = opened else {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    // The flag opens a link itself, and the check of the open file then finds
+    // that it is a link. A file system of Windows holds no FIFO.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let Ok(file) = options.open(path) else {
         return Vec::new();
     };
     if !file.metadata().is_ok_and(|meta| meta.is_file()) {
@@ -189,7 +198,13 @@ mod tests {
         let layout = temp("link");
         let target = layout.root.join("private");
         std::fs::write(&target, "private marker\n").unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&target, layout.pause_file()).unwrap();
+        // Windows permits a link only to an administrator or in developer mode.
+        #[cfg(windows)]
+        if std::os::windows::fs::symlink_file(&target, layout.pause_file()).is_err() {
+            return;
+        }
         let plain = format!("the PAUSE file {}", layout.pause_file().display());
         assert_eq!(layout.file_pause().unwrap(), plain);
         // A link to nothing also pauses.
