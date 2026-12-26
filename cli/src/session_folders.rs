@@ -285,7 +285,7 @@ pub fn check(clone: &Path, root: &Path, outside: &Outside, env: Env) -> Result<(
         // The session runs in the clone, so a relative folder starts there.
         places.extend(std::env::split_paths(path).map(|dir| ("the PATH folder", clone.join(dir))));
     }
-    let all = [others, real_sccache].concat();
+    let all = [&others[..], &real_sccache].concat();
     for (what, place) in places {
         refuse_inside(what, &place, &all)?;
     }
