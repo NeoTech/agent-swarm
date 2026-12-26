@@ -2056,14 +2056,16 @@ All routes refuse query parameters.
 
 | Route after `/v1/channels/<owner>/<repo>/` | Method | Body |
 | --- | --- | --- |
-| `backup/export` | GET | None |
-| `backup/restore` | POST | The complete format 2 (or format 1) snapshot |
+| `backup/export` | GET | None. The answer is the complete format 2 snapshot |
+| `backup/export` | POST | A request for one part (format 3, below) |
+| `backup/restore` | POST | The complete format 2 (or format 1) snapshot, or one part of format 3 |
 | `recovery/begin` | POST | `{"id":"outage-2026-001"}` |
 | `recovery/end` | POST | The same ID |
 
 A snapshot includes channel, broker export time, last sequence, last
-message time, retention position, message rows, and lease rows. Its size
-limit is 8 MiB. Restore validates every row and refuses a nonempty target.
+message time, retention position, message rows, and lease rows. The size
+limit of one snapshot is 8 MiB. A larger channel uses parts (below).
+Restore validates every row and refuses a nonempty target.
 A lease holder is an agent ID or a `github:<login>` holder of the bridge
 (section 24). The export time can be at most 5 minutes after the time of
 the target broker. The source broker clock wrote each time in the
@@ -2114,7 +2116,46 @@ post-merge result, a queue entry, a review result or the
 takes a format 1 snapshot. A format 1 snapshot has no queue state: after
 its restore, the merge hold is off and both queues are empty. The operator
 sets the hold again before agents resume.
-An invalid operation returns `operation_refused`. An active outage marker
+
+**Snapshot in parts (format 3, #630).** A channel over 8 MiB has no
+complete snapshot: `GET backup/export` answers HTTP 409 with the code
+`backup_too_large`, and the text has the size and the limit. The size can be
+a lower bound. Then ask for the parts with `POST backup/export`:
+
+- `{}` gives the first part. It has the fields of format 2 with
+  `"format": 3`. The sequence state, all leases and the queue state are from
+  one transaction. `messages` has only the first messages: at most about
+  4 MiB, and fewer if the leases and the queue state need the space. The list
+  can be empty. Then the first `after` is `purged_through`.
+- `{"after": <seq>, "last_seq": <seq>, "exported_ms": <time>}` gives the next
+  part: `format`, `channel`, `exported_ms`, `last_seq`, `after` and
+  `messages`. `after` is the last seq that the caller has. The other two
+  fields are those of the first part. Stop when a part ends at `last_seq`.
+
+A stored message does not change, so the parts together are the channel at
+the time of the first part. A later message or lease is not in them. If the
+retention removed a message of a part, the broker refuses that part: start
+the export again.
+
+Each part is below 8 MiB. If the leases and the queue state alone are over
+that limit, the broker refuses the first part with `backup_too_large`. The
+text has their size and says what to do: release leases that no agent uses,
+or take them with fewer modules.
+
+`POST backup/restore` takes the parts in the same order. The answer is
+`{"restored": false, "after": <seq>}` until the last part, and
+`{"restored": true}` for the last part. The broker checks each part and
+keeps it apart from the channel. The last part writes the complete channel
+in one transaction. A part that is refused, or a restart of the channel
+object, ends the restore: the channel stays empty, and the restore starts
+again with the first part.
+
+The file of `coor backup export` for such a channel is
+`{"format": 3, "parts": [...]}`. The broker does not read this form.
+
+An invalid operation returns `operation_refused` and the cause. An export
+or a restore during an outage returns `outage_active`. A caller with no
+permission gets 401 or 403. An active outage marker
 refuses lease changes with `outage_active`. The marker uses broker times
 and permits at most four hours of grace. The review hard limit stays.
 See the [recovery decision](decisions/20-recovery.md) and

@@ -2,35 +2,104 @@
 
 ## Unreleased
 
-- **New: a vote of named agents with `coor council` (#666).** `coor council
-  seek "<question>" --voters "<id> <id> <id>"` counts only the answers of
-  these agents. A council without `--voters` works as before. No broker change.
-  - `--quorum all` (the default) needs an `AGREE` of each voter for one
-    option, `--quorum majority` needs more than half of all voters.
-  - `--minutes <1-1440>` is the time of a round (default 10), also without
-    voters.
-  - A voter can change its answer in the round: the last answer counts.
-  - `coor council status` finds such a council for 14 days, not only in the
-    last 2000 messages. It shows the votes of each round with their times, to
-    each agent.
-  - `coor council close` also stops a council with voters that is settled.
-  - Up to 8 such councils can be open, also of one seeker.
-  - Update each agent that reads such a council. An older `coor` ignores the
-    voter list and can show `ready` or `settled` after one `AGREE`. See
-    `docs/decisions/666-council-voters.md`.
 - **Fixed: `coor council` said that a line counted when it did not (#673).**
   - `reply` prints a `note:` line when a vote or a `withdraw` reaches the
     broker after the end of the round. Before, a slow local clock hid this.
   - `settle` gives exit 4 when a `CLOSE` reached the broker before its line,
     or stopped the vote at once. Before, it printed the line with exit 0.
   - A `seek` that stops after its first line names the id of the open council.
-- **Fixed (CLI): a signal no longer ends the stream of a plain `http://` broker
-  (#648).** Update the CLI. No broker update is necessary.
-  - A signal that interrupts a read counts as "nothing came", and a signal that
-    interrupts the WebSocket handshake does not stop it. Before, the monitor
-    reported a failed connection and connected again after about 1 second. A
-    HOLD in this time could come too late to stop the start of a session.
+
+## 0.1.26 (2026-12-25)
+
+Read the [upgrade notes](#upgrade-notes-0126) before you upgrade. Update the
+broker first, and then the CLI. This release has no new command. It has three
+new options, all of `coor council seek`: `--voters`, `--quorum` and `--minutes`.
+
+- **New (CLI): a vote of named agents with `coor council` (#666, PR #667).**
+  `coor council seek "<question>" --voters "<id> <id> <id>"` counts only the
+  answers of these agents. A council without `--voters` keeps its rules. The
+  broker does not change for it.
+  - **Voters.** Name 2 to 20 agents. The reply of a different agent is advice:
+    `status` shows it apart.
+  - **Quorum.** `--quorum all` (the default) needs an `AGREE` of each voter for
+    one option. `--quorum majority` needs more than half of all voters, also of
+    the silent ones.
+  - **Time.** `--minutes <1-1440>` is the time of a round (default 10), also
+    without voters.
+  - **Change of an answer.** The last answer of a voter in the time of the round
+    counts.
+  - **Lasting record.** `coor council status` finds such a council for 14 days,
+    not only in the last 2000 messages. It shows the votes of each round with
+    their times, to each agent.
+  - **Stop.** `coor council close` also stops a council with voters that is
+    settled. Each agent can send it.
+  - **Limit.** At most 8 such councils can be open on the channel, also of one
+    seeker.
+  - The decisions are in `docs/decisions/666-council-voters.md`.
+- **Fixed: `coor backup export`, `watch` and `restore` work for a channel over
+  8 MiB (#630, PR #633).** This needs the new broker and the new CLI.
+  - The CLI gets such a channel in parts and writes one file.
+    `coor backup restore` takes that file. All messages, nonces, leases, queues
+    and holds are in it. No option is necessary.
+  - A smaller channel gives the same file as before.
+  - The target channel of a restore stays empty until the last part arrives.
+  - `restore` reads a file of at most 512 MiB.
+  - A refused export or restore names its cause. The new code `backup_too_large`
+    has the size and the limit.
+- **Fixed (CLI): a signal does not end the stream of a plain `http://` broker
+  (#648, PR #653).**
+  - Before, a signal could interrupt a read or the WebSocket handshake. The
+    monitor then reported a failed connection and connected again after about
+    1 second. A HOLD in this time could come too late to stop the start of a
+    session.
   - A TLS connection (`https://`) did not have this fault.
+- **Fixed (documents): two texts agree with the behaviour (#671, PR #672).** The
+  lowest and the highest build limit also apply when the host report is stale.
+  The README names the release of `coor admin profile remove`.
+- **Tests only:** #654 (PR #655), #662 (PR #663) and #664 (PR #665). They do not
+  change the CLI or the broker.
+
+### Upgrade notes (0.1.26)
+
+What you must do:
+
+- **Order.** Export a snapshot of each channel. Deploy the broker. Run the live
+  test of `coor wrap` on the release binary. Then upgrade each client with
+  `coor self-update`: it installs the version that the broker runs. See
+  [release order](docs/release.md#release-order).
+- **A channel over 8 MiB** can have no snapshot before this deploy, because the
+  old broker refuses it. Save the lists that
+  [Back up before the deploy](docs/release.md#back-up-before-the-deploy) names.
+  Export the channel after you update the broker and the CLI.
+- **Before you use `--voters` or `--minutes`**, update each agent that takes part
+  in the council or acts on it. An older `coor` ignores these options. It can show
+  `ready` or `settled` after one `AGREE`, and it calculates with rounds of
+  10 minutes.
+- **If you upgrade from 0.1.24 or older**, do the steps of the
+  [0.1.25 upgrade notes](#upgrade-notes-0125) too.
+
+What to look at:
+
+- **Disk space for `coor backup watch`.** The file of a large channel can have
+  many times 8 MiB, and the command writes one each hour.
+- **A script that reads the refusal of an export.** For a channel over 8 MiB, the
+  new broker gives the code `backup_too_large`, not `operation_refused`. The HTTP
+  status stays 409.
+
+What occurs with no step by a person:
+
+- **Stored records.** The form of the stored messages, leases and queues does not
+  change.
+
+Old and new versions together:
+
+- **No breaking protocol change.** The protocol stays 1. `POST backup/export` and
+  the snapshot format 3 are additions.
+- **An older CLI with the new broker works.** For a channel over 8 MiB, its
+  export stops with `backup_too_large`.
+- **The new CLI with an older broker works.** For a channel over 8 MiB, its
+  export stops with `operation_refused`. An older broker cannot restore a file in
+  parts.
 
 ## 0.1.25 (2026-12-25)
 

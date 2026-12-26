@@ -148,8 +148,15 @@ coor backup watch /private/coor-backups --home /private/admin-settings
 It writes a new snapshot now and each hour. Monitor the process and the
 last successful export. A failed export stops with a diagnostic. Configure
 the service manager to restart it. Set a disk retention policy. Each file
-must stay private. The export refuses snapshots larger than 8 MiB and
-active outage markers. Alert on these refusals.
+must stay private. The export refuses active outage markers with the code
+`outage_active`. Alert on each refusal: the text names the cause.
+
+A channel over 8 MiB needs no option. The command exports it in parts and
+writes one file. The file has all messages, nonce records, leases, queues
+and holds, as a smaller file has. The broker and the CLI must both have this
+feature (#630). With an older CLI, the export stops with the code
+`backup_too_large`, the size and the limit. Keep free disk space: such a
+file can have many times 8 MiB. `restore` reads at most 512 MiB.
 
 For a local or replacement broker, use the same channel name. Configure a
 new admin credential on the replacement. Stop the source broker before
@@ -159,6 +166,10 @@ agents can use the replacement. Then run:
 coor backup export /private/coor-backups/manual.json --home /private/admin-settings
 coor backup restore /private/coor-backups/manual.json --home /private/replacement-settings
 ```
+
+Use the same two commands for a file in parts. The replacement channel stays
+empty until the last part arrives. If the restore stops before that, run it
+again from the start.
 
 Restore refuses a used channel. It preserves sequences, nonce records,
 lease times, bridge leases of `github:<login>` holders, the merge hold,
