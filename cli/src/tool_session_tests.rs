@@ -61,8 +61,7 @@ fn each_tool_runs_headless_with_its_profile() {
         .find(|a| a.contains("writable_roots"))
         .unwrap();
     for part in [
-        "\"/h/.cargo/registry\"",
-        "\"/h/.cargo/git\"",
+        "\"/h/.cargo/coor-sessions\"",
         "\"/a/bot/repo/.git\"",
         "\"/a/bot/coor/outbox\"",
         "\"/a/bot/coor/state\"",
@@ -76,6 +75,8 @@ fn each_tool_runs_headless_with_its_profile() {
     assert_eq!(codex.args.last().unwrap(), "do one unit");
     assert_eq!(codex.capture, Capture::ResultFlag);
     assert_eq!(codex.set_env[0].0, "CODEX_HOME");
+    let cargo = ("CARGO_HOME".into(), "/h/.cargo/coor-sessions".into());
+    assert_eq!(codex.set_env[1], cargo);
 
     let grok = plan(&input(Tool::Grok, Some("grok-4.7"), &home)).unwrap();
     assert!(grok.args.iter().any(|a| a == "--disable-web-search"));

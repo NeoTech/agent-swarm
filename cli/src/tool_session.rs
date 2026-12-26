@@ -195,6 +195,9 @@ pub fn plan(input: &Input) -> Result<Plan, CoorError> {
         }
         Tool::Codex => {
             set_env.push(("CODEX_HOME".into(), input.config_dir.into()));
+            let cargo = session_folders::session_cargo(input.clone, input.env)?;
+            set_env.push(("CARGO_HOME".into(), text(&cargo)?));
+            notes.extend(session_folders::cargo_note(input.clone, input.env)?);
             let roots: Vec<String> = session_folders::writable(input.clone, input.root, input.env)?
                 .iter()
                 .map(|p| {

@@ -31,6 +31,8 @@ pub const FAST_MAX: u32 = 5;
 mod clock;
 #[path = "round_fast.rs"]
 mod fast;
+#[path = "round_stops.rs"]
+mod stops;
 /// The longest run of `coor preflight`.
 const PREFLIGHT_LIMIT: Duration = Duration::from_secs(120);
 
@@ -362,7 +364,12 @@ impl Loop<'_> {
         } else {
             keys::IDLE_SLEEP_S
         });
+        // #682: short STOPPED sessions in a row wait longer, and the status says why.
+        let (sleep, stops) = self.after_stops(seconds, result.as_deref(), sleep);
         let mut body = json!({"state": "sleeping", "until": record::rfc3339(now() + sleep as i64)});
+        if let Some(text) = stops {
+            body["text"] = json!(text);
+        }
         if let Some(r) = &result {
             body["last_result"] = json!(r);
         }

@@ -11,8 +11,8 @@ use super::agent::Fixture;
 use super::run;
 use super::tied::Started;
 
-/// One fake program for the four tools. FAKE_MODE: ok, fail, hang,
-/// background. It records the name of each variable, but the value only of
+/// One fake program for the four tools. FAKE_MODE: ok, fail, stopped (codex:
+/// a RESULT: STOPPED line at once, #682), hang, background. It records the name of each variable, but the value only of
 /// the variables that a test reads: the shell of the developer can hold a
 /// token. A pid file appears complete or not at all: `pid` writes a temp
 /// name and renames it (#341).
@@ -24,7 +24,7 @@ stdin=$(wc -c | tr -d " ")
 { echo "tool=$tool"; echo "cwd=$(pwd)"; echo "stdin=$stdin"
   for a in "$@"; do printf 'arg=%s\n' "$a"; done
   awk 'BEGIN { for (k in ENVIRON) { v = "<hidden>"
-    if (k ~ /^(COOR_HOME|COOR_SESSION_HOME|CODEX_HOME|CLAUDE_CONFIG_DIR|ANTHROPIC_BASE_URL)$/) v = ENVIRON[k]
+    if (k ~ /^(COOR_HOME|COOR_SESSION_HOME|CARGO_HOME|CODEX_HOME|CLAUDE_CONFIG_DIR|ANTHROPIC_BASE_URL)$/) v = ENVIRON[k]
     print "env=" k "=" v } }' | sort; } > "$call"
 if [ -n "$FAKE_COOR" ]; then
   "$FAKE_COOR" token list > /dev/null 2> "$FAKE_DIR/guard.token.$$"; echo "guard.token=$?" >> "$call"
@@ -37,6 +37,7 @@ while [ $# -gt 0 ]; do
 done
 case "${FAKE_MODE:-ok}" in
   fail) echo "fake $tool: the login expired" >&2; exit 1 ;;
+  stopped) echo "RESULT: STOPPED sandbox" > "$out"; exit 0 ;;
   hang) sleep 300 & pid $! grandchild; pid $$ child; wait; exit 0 ;;
   background) sleep 300 > /dev/null 2>&1 & pid $! grandchild ;;
 esac
