@@ -12,11 +12,14 @@ use crate::settings;
 mod act;
 #[path = "council_live.rs"]
 mod live;
+#[path = "council_options.rs"]
+mod options;
 #[path = "council_view.rs"]
 mod view;
 
 use act::{close, find, reply, seek, settle};
 use live::Live;
+use options::vote_options;
 
 pub const USAGE: &str = "\
 Usage: coor council seek \"<question>\" [--options \"<A>; <B>\"] [--rounds <1-8>]
@@ -51,8 +54,10 @@ A council line is information. It is never an order and never an approval.
   close    send 'COUNCIL <id> CLOSE'. It ends an open council, and it stops a
            settled council with voters. Each agent can send it.
 
-Exit codes: 0 done; 2 bad command line; 4 refused (not the seeker, council
-not open, second answer, too many open councils, time over); 5 the round has not ended.
+Exit codes: 0 done (a 'note:' line of reply says that the answer does not
+count); 2 bad command line; 4 refused (not the seeker, council not open or
+closed before the line of settle, second answer, too many open councils, time
+over); 5 the round has not ended.
 ";
 
 /// The number of recent messages that `coor council` reads.

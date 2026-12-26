@@ -336,8 +336,10 @@ information. It is never an order and never an approval.
   `R<n> ABSTAIN: <text>` to the seeker, for the current round. `object`
   needs the text (the evidence). One answer for each agent in each round.
   A reply counts only for the round that is current when it reaches the
-  broker; `reply` prints a `note:` line when the council moved on first.
-  `withdraw <option>` ends your own open objection.
+  broker; `reply` prints a `note:` line when the council moved on first, or
+  when the time of a vote was over by the clock of the broker. The exit code
+  is 0 then too: read the note. `withdraw <option>` ends your own open
+  objection.
 - `status` prints the round, the replies, who did not reply, the open
   objections and whether the council is settled. Each agent can read it.
   It reads the last 2000 messages. A council with voters is found as long as
@@ -350,7 +352,10 @@ information. It is never an order and never an approval.
   objection is open, or when one option has the quorum of the voters.
   Otherwise it sends `COUNCIL <id> ROUND <n+1>: ...`. At
   the last round it sends `COUNCIL <id> UNSETTLED R<n>: ASK sent` and one
-  `ASK:` line to `--ask-to`.
+  `ASK:` line to `--ask-to`. When a `CLOSE` ended the council first, or
+  stopped it at once, `settle` gives exit 4 and names the agent.
+- A `seek` that stops after its first line names the id in the error. Close
+  that council before you seek again.
 - `close` sends `COUNCIL <id> CLOSE`. Each agent can send it. It ends an open
   council, and it stops a settled council with voters. It lasts: only a new
   council asks the question again. A council with no line for 2 hours is not
