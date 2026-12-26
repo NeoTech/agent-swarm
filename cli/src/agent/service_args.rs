@@ -7,11 +7,13 @@ pub const SERVICE_USAGE: &str = "\
 Usage: coor agent service install|check|remove (<name> | --all) [options]
 
 Keep `coor agent run <name>` running as a service of the user: a systemd user
-unit on Linux (~/.config/systemd/user/coor-agent-<name>.service) or a launchd
-agent on macOS (~/Library/LaunchAgents/coor.agent.<name>.plist). The unit
-starts at login (and at boot with systemd linger) and restarts the loop after
-a failure. It holds no token: the loop reads the credentials of the agent
-folder. stdout and stderr of the loop go to <agent folder>/service.log.
+unit on Linux (~/.config/systemd/user/coor-agent-<name>.service), a launchd
+agent on macOS (~/Library/LaunchAgents/coor.agent.<name>.plist) or the task
+coor-agent-<name> of the Task Scheduler on Windows (no administrator rights;
+its text is in ~/AppData/Local/coor/services). The unit starts at login (and
+at boot with systemd linger) and restarts the loop after a failure. It holds
+no token: the loop reads the credentials of the agent folder. stdout and
+stderr of the loop go to <agent folder>/service.log.
 
   install   Write the unit, then enable and start it. A second install with
             the same text changes nothing. A changed text restarts a running
@@ -31,7 +33,8 @@ folder. stdout and stderr of the loop go to <agent folder>/service.log.
 
 `status` is a name for check and `uninstall` a name for remove.
 A pause without a stop: touch <agent folder>/STOP.
-coor agent service is not supported on Windows.
+On Windows the task starts the loop each minute while it does not run, also
+after exit 0 and exit 2, and only while you are logged in.
 ";
 
 /// The action of `coor agent service`.

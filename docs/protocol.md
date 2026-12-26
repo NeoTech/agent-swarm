@@ -2619,7 +2619,8 @@ The checks run in this order. The first WAIT wins. Else one
    default 5), the 1-minute load average (`max_load`, default 2 for each
    CPU), the available memory (`min_memory_mb`, default 512) and the used
    swap (`max_swap_percent`, default 90). A value that the host does not
-   give (for example on Windows) is not checked. Each name in `binaries`
+   give is not checked. On Windows, the disk space and the memory are
+   checked; the load and the swap are not. Each name in `binaries`
    must run with `--version`. `gh_login = true` adds `gh auth status`.
 2. The model endpoint (#355), when `config.toml` has a `[model]` table
    with `class = "local"`. A failed check gives
@@ -3177,7 +3178,7 @@ name or a user name: the pattern cannot stop a name without dots.
 | --- | --- |
 | `host` | the opaque host label |
 | `measured_at` | RFC 3339 time of the measurement (host clock) |
-| `load_1m` | 1-minute load average, or `null` |
+| `load_1m` | 1-minute load average, or `null` (always `null` on Windows) |
 | `cores` | logical cores, 1 to 65536 |
 | `memory_free_mb` | free memory in MB, or `null` |
 | `disk_free_mb` | free disk of the current work folder in MB (10^6 bytes), or `null` |
@@ -3330,6 +3331,11 @@ snapshot (section 29) does not step the limit. The lowest limit and the maximum
 also apply to the stored limit when the snapshot is stale. The broker clock
 decides on stale and on newer. A lease above a lowered limit stays until it
 ends: the limit only stops new slots.
+
+**No load.** A snapshot with `load_1m: null` does not step the limit. On Windows
+`load_1m` is always `null`: with `load` the limit starts at `cores` and does not
+change, and with `off` the order of the hosts for `any` uses `cores` less the
+used slots. For a limit on such a host, set a number.
 
 **Take.** `POST .../build` with `{}`, `{"any": true}` or `{"host": "<label>"}`,
 and the optional `"wait": true` (role `lease`). Another field, a bad label,

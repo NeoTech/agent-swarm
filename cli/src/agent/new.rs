@@ -11,9 +11,9 @@ use crate::settings::{self, Settings};
 
 use super::broker::{self, Hooks, SignIn};
 use super::env_file::{self as keys, AgentEnv};
-use super::init::{self, path_text};
+use super::init;
 use super::init_args::InitArgs;
-use super::layout::{self, Layout};
+use super::layout::{self, path_text, Layout};
 use super::new_args::{self, Mode, NewArgs};
 use super::new_checks;
 use super::new_wrap::{self, Done};
@@ -106,6 +106,8 @@ pub(crate) fn run(
     }
     let mode = match (args.mode.or(found), ask.as_deref_mut()) {
         (Some(mode), _) => mode,
+        // One kind only: no question.
+        (None, Some(_)) if cfg!(windows) => Mode::Headless,
         (None, Some(p)) => Mode::from_flag(&p.choose(out, "Kind of agent", &Mode::NAMES)?)?,
         (None, None) if layout.coor_home().is_dir() || args.home.is_some() => {
             return Err(missing(
@@ -117,6 +119,11 @@ pub(crate) fn run(
     };
     args.mode = Some(mode);
     new_args::check_mode(&args)?;
+    if cfg!(windows) && mode == Mode::Wrap {
+        return Err(CoorError::Usage(
+            "coor agent new --mode wrap is not supported on Windows: coor wrap needs Linux or macOS; use --mode headless, or WSL".into(),
+        ));
+    }
     let plan = match mode {
         Mode::Wrap => Some(new_wrap::plan(&args, layout.clone(), env)?),
         Mode::Headless => None,

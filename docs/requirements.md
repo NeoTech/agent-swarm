@@ -76,7 +76,7 @@ it at this commit.
 | --- | --- |
 | macOS arm64 | The CLI is built and tested here by the maintainer's agents. |
 | Linux x86_64, Linux arm64 | The code has no platform-specific part except the file mode check (Unix). Not tested by an agent at this commit. |
-| Windows x86_64 | The code has a Windows branch for the access list check (below). The CI runs the tests on `windows-latest`. |
+| Windows x86_64 | The code has Windows branches for the access list check (below) and for the headless agent loop and its service ([agent](agent.md#windows)). The CI runs the tests on `windows-latest`. |
 
 The repository has no CI and no release build at this commit. No binary is
 published. A user builds `coor` from the source (section 3).

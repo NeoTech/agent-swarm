@@ -287,11 +287,28 @@ pub fn result_line(answer: &str) -> Option<String> {
         .map(|line| line.trim_end_matches('*').chars().take(200).collect())
 }
 
-/// Find a program on PATH.
+/// Find a program on PATH. On Windows it is an `.exe` file: that is what the
+/// start of a process finds for a bare name.
 pub fn find_program(name: &str, path: Option<&str>) -> Option<PathBuf> {
+    find_file(&format!("{name}{}", std::env::consts::EXE_SUFFIX), path)
+}
+
+fn find_file(name: &str, path: Option<&str>) -> Option<PathBuf> {
     std::env::split_paths(path?)
         .map(|dir| dir.join(name))
         .find(|candidate| is_program(candidate))
+}
+
+/// The reason when Windows has the tool only as a batch file of a package
+/// manager. A batch file cannot take the prompt, which has more than one line.
+fn batch_file_only(name: &str, path: Option<&str>) -> Option<String> {
+    let found = [".cmd", ".bat"]
+        .iter()
+        .find_map(|end| find_file(&format!("{name}{end}"), path))?;
+    Some(format!(
+        "{} is a batch file, and coor agent cannot give it a prompt: install the {name}.exe of the tool and put its folder on PATH",
+        found.display()
+    ))
 }
 
 fn is_program(path: &Path) -> bool {
@@ -323,6 +340,9 @@ pub fn login_folder(clone: &Path, config_dir: &str) -> String {
 pub fn check_tool(tool: Tool, config_dir: &str, path: Option<&str>) -> Result<(), String> {
     let name = tool.name();
     if find_program(name, path).is_none() {
+        if let Some(why) = batch_file_only(name, path).filter(|_| cfg!(windows)) {
+            return Err(why);
+        }
         return Err(format!(
             "the program {name} is not on PATH: install it, or give the service a PATH that has it"
         ));

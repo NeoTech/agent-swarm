@@ -320,19 +320,27 @@ impl Loop<'_> {
 
     /// A new file, then a rename: a crash keeps the old file whole.
     fn write_pending(&self, lines: &str) -> std::io::Result<()> {
-        use std::os::unix::fs::OpenOptionsExt;
         let path = self.pending_file();
         let new = path.with_extension("jsonl.new");
-        let mut file = std::fs::OpenOptions::new()
+        let mut file = private_options()
             .create(true)
             .write(true)
             .truncate(true)
-            .mode(0o600)
             .open(&new)?;
         writeln!(file, "{lines}")?;
         file.sync_all()?;
+        drop(file); // Windows does not rename an open file in each case.
         std::fs::rename(&new, &path)
     }
+}
+
+/// A file for the user only: mode 600, on Windows the access list of the folder.
+fn private_options() -> std::fs::OpenOptions {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
 }
 
 #[cfg(test)]
@@ -360,7 +368,6 @@ fn write_record(file: &mut std::fs::File, record: &[u8]) -> std::io::Result<()> 
 /// [`PENDING_FILE`] handles the kept line again (review 7 of PR #580). Each
 /// record has the broker seq, so two equal records are one message.
 pub(super) fn append_record(path: &std::path::Path, line: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     match std::fs::read(path) {
         Ok(text)
             if text
@@ -373,16 +380,17 @@ pub(super) fn append_record(path: &std::path::Path, line: &str) -> std::io::Resu
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => return Err(err),
     }
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .open(path)?;
+    let mut file = private_options().create(true).append(true).open(path)?;
     let before = file.metadata()?.len();
     let Err(err) = write_record(&mut file, format!("{line}\n").as_bytes()) else {
         return Ok(());
     };
-    match file.set_len(before) {
+    // On Windows a file that is open for append only cannot be cut (#676).
+    let cut = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .and_then(|whole| whole.set_len(before));
+    match cut {
         Ok(()) => Err(err),
         Err(cut) => Err(std::io::Error::new(
             err.kind(),

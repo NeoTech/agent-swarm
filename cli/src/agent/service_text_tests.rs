@@ -100,6 +100,30 @@ fn the_launchd_plist_keeps_the_process_group_and_escapes_xml() {
     std::fs::remove_dir_all(&f.dir).unwrap();
 }
 
+/// #676: the PATH of a task has no system folder, because the loop adds the
+/// PATH that Windows gives the user.
+#[test]
+fn the_task_runs_the_loop_with_its_log_and_its_own_folders_first() {
+    let f = fixture("task", Kind::TaskScheduler);
+    let (text, warning) = expected(&f.host, &f.agents, "bot").unwrap();
+    assert_eq!(warning, None);
+    let d = f.dir.display();
+    for line in [
+        format!("<Command>{d}/bin/coor</Command>\n"),
+        format!("<Arguments>agent run bot --agents-dir {d}/agents --service-log {d}/agents/bot/service.log --service-path {d}/bin;{d}/tools;{d}/home/.local/bin;{d}/home/.cargo/bin;{d}/home/bin</Arguments>\n"),
+        format!("<WorkingDirectory>{d}/agents/bot</WorkingDirectory>\n"),
+    ] {
+        assert!(text.contains(&line), "missing {line:?} in\n{text}");
+    }
+    assert_eq!(
+        Kind::TaskScheduler
+            .name_of_file("coor-agent-a-1.xml")
+            .as_deref(),
+        Some("a-1")
+    );
+    std::fs::remove_dir_all(&f.dir).unwrap();
+}
+
 /// Issue #652: `--` is not valid in an XML comment (XML 1.0, section 2.5), and it is valid in an agent name and in a path.
 #[test]
 fn a_name_with_two_hyphens_keeps_the_plist_comment_valid() {

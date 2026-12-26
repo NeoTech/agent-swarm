@@ -1,7 +1,5 @@
-//! The update step of `coor agent run` (NeoTech/agent-swarm#652): the loop is the listener of the UPDATE order of #274 (docs/protocol.md, section 4). It keeps the seq of an order, runs `coor update-order <seq>` when no session is in progress, and starts a new build of its executable with POSIX `exec`, also when a different agent installed it.
+//! The update step of `coor agent run` (NeoTech/agent-swarm#652): the loop is the listener of the UPDATE order of #274 (docs/protocol.md, section 4). It keeps the seq of an order, runs `coor update-order <seq>` when no session is in progress, and starts a new build of its executable with POSIX `exec` (on Windows through its parent process, #676), also when a different agent installed it.
 
-use std::os::unix::fs::MetadataExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -24,7 +22,11 @@ const LIMIT: Duration = Duration::from_secs(600);
 const RETRY: Duration = Duration::from_secs(60);
 
 /// The device, inode, size and time of an executable file: an install changes it.
+#[cfg(unix)]
 type FileId = (u64, u64, u64, i64, i64);
+/// The size, the time of the last write and the time of creation.
+#[cfg(windows)]
+type FileId = (u64, u64, u64);
 
 /// The state of the update step.
 pub struct Update {
@@ -65,9 +67,18 @@ pub(super) fn order_for(message: &Value, me: &str) -> Option<u64> {
     }
 }
 
+#[cfg(unix)]
 fn file_id(exe: &Path) -> Option<FileId> {
+    use std::os::unix::fs::MetadataExt;
     let m = std::fs::metadata(exe).ok()?;
     Some((m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec()))
+}
+
+#[cfg(windows)]
+fn file_id(exe: &Path) -> Option<FileId> {
+    use std::os::windows::fs::MetadataExt;
+    let m = std::fs::metadata(exe).ok()?;
+    Some((m.file_size(), m.last_write_time(), m.creation_time()))
 }
 
 /// The version that an executable prints: `coor <version> (protocol <n>)`.
@@ -86,12 +97,21 @@ impl Update {
     /// Start the new build in this process, with the same options. The
     /// process id stays, so a service manager sees no end. It returns only
     /// when the start failed.
-    pub(super) fn start_new_build(&self) -> CoorError {
+    #[cfg(unix)]
+    pub(super) fn start_new_build(&self) -> Result<u8, CoorError> {
+        use std::os::unix::process::CommandExt;
         let Some(exe) = &self.exe else {
-            return CoorError::Io("cannot find this executable".into());
+            return Err(CoorError::Io("cannot find this executable".into()));
         };
         let err = Command::new(exe).args(std::env::args_os().skip(1)).exec();
-        CoorError::Io(format!("cannot start the new build: {err}"))
+        Err(CoorError::Io(format!("cannot start the new build: {err}")))
+    }
+
+    /// Windows has no `exec`: the exit code asks the parent process
+    /// (`parent_windows.rs`) for a start of the new build.
+    #[cfg(windows)]
+    pub(super) fn start_new_build(&self) -> Result<u8, CoorError> {
+        Ok(super::parent::EXIT_NEW_BUILD)
     }
 }
 

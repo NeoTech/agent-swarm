@@ -47,6 +47,21 @@ test("load: the broker steps the limit, at most the cores", () => {
   assert.deepEqual([host.mode, host.limit, host.max], ["load", 7, 8]);
 });
 
+// Issue #676: a Windows host always sends `load_1m: null`.
+test("no load (Windows): with load the limit stays at the cores, with off the guess does", () => {
+  for (const [setting, limit] of [
+    ["load", 8],
+    ["off", MAX_SLOTS],
+  ]) {
+    const limits = new BuildLimits(storage());
+    for (const seconds of [0, 60, 120]) {
+      const at = new Date(NOW + seconds * 1000).toISOString();
+      const host = resolve(limits, agent(setting, { load_1m: null, at }));
+      assert.deepEqual([host.mode, host.limit, host.guess], [setting, limit, 8]);
+    }
+  }
+});
+
 // ---- the route
 
 let mf;

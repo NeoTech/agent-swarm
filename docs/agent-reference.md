@@ -470,8 +470,8 @@ Role: none. Write or print the agent skill file.
 
 ## coor agent
 
-Role: worker (the agent token). Not for Windows. Make and run a headless agent that starts one model session
-for each round.
+Role: worker (the agent token). Make and run a headless agent that starts one model session
+for each round. On Windows, see the Windows section of `docs/agent.md`.
 
     coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>] [--fork <owner/repo>] [--token-stdin | --token-file <file>] [--tool-config-dir <dir>] [--from-cursor <dir>] [--pace-margin <points>] [--pace-action review-only|wait] [--check]
     coor agent run <name> [--rounds <n>] [--agents-dir <dir>]

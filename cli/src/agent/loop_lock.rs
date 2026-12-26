@@ -8,6 +8,26 @@ use super::layout::Layout;
 
 const LOCK_FILE: &str = "loop.lock";
 
+/// A file that asks the loop for its end on Windows, which has no SIGTERM
+/// (#676). `coor agent service` writes it, and the loop removes an old one
+/// when it starts.
+pub(super) const STOP_REQUEST_FILE: &str = "loop.end";
+
+/// True while a loop holds the lock of the agent folder `root`.
+pub(super) fn held(root: &std::path::Path) -> bool {
+    let Ok(file) = File::options().write(true).open(root.join(LOCK_FILE)) else {
+        return false;
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        Err(std::fs::TryLockError::Error(_)) => false,
+    }
+}
+
 /// One loop for each agent: an advisory lock in the agent folder. The file
 /// closes at an exec, so the new build of an update takes the lock again.
 pub(super) fn take(layout: &Layout) -> Result<File, CoorError> {

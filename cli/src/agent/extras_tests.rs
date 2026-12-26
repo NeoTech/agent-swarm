@@ -17,8 +17,14 @@ fn temp() -> PathBuf {
     dir
 }
 
-/// Write a file with a mode (Unix).
+/// Write a file with a mode (Unix), or for this user only (Windows).
 fn write(path: &Path, text: &str, _mode: u32) {
+    #[cfg(windows)]
+    {
+        let _ = std::fs::remove_file(path);
+        crate::install::secret_file::write_new_private(path, text).unwrap();
+    }
+    #[cfg(unix)]
     std::fs::write(path, text).unwrap();
     #[cfg(unix)]
     {

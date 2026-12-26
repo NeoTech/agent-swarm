@@ -1,6 +1,6 @@
 # coor agent: headless agents
 
-`coor agent` makes and runs a headless coding agent on a Linux or macOS host.
+`coor agent` makes and runs a headless coding agent on a Linux, macOS or Windows host.
 It has three parts (NeoTech/agent-swarm#328):
 
 | Command | State |
@@ -229,7 +229,8 @@ setup commands are in [the --interactive convention](interactive.md).
 - `coor agent new` makes a wrapped or a headless agent. It uses the broker
   discovery of `join`, the sign-in of `coor login` and the steps of `init`.
 
-`coor agent new` is not supported on Windows, as `init`. Use WSL.
+On Windows, `coor agent new` makes headless agents only. See
+[Windows](#windows).
 
 ## coor agent list
 
@@ -901,6 +902,7 @@ program, else its real path):
 | --- | --- | --- |
 | Linux | `~/.config/systemd/user/coor-agent-<name>.service` | `systemctl --user` |
 | macOS | `~/Library/LaunchAgents/coor.agent.<name>.plist` | `launchctl`, domain `gui/<uid>` |
+| Windows | `%USERPROFILE%\AppData\Local\coor\services\coor-agent-<name>.xml` | `schtasks`, a task of the user. See [Windows](#windows) |
 
 - **Restart.** systemd: `Restart=on-failure` after 30 s, but not after exit 2
   (a refusal at the start: a bad `agent.env`, no login, a second loop).
@@ -934,10 +936,11 @@ program, else its real path):
 - **`--all`** goes on past a broken agent, prints `error: agent <name>: ...`
   and exits 1 at the end. `check --all` and `remove --all` also take a unit
   whose agent folder is gone.
-- **Refusals.** Windows; a host without systemd or launchd; `systemd --user`
-  with no user manager (for example a plain `su` shell); systemd older than
-  240; a Mac with no gui session of the user; a systemd path with a space, a
-  quote, `%`, `$`, `\` or `;`.
+- **Refusals.** A host without systemd, launchd or the Task Scheduler;
+  `systemd --user` with no user manager (for example a plain `su` shell);
+  systemd older than 240; a Mac with no gui session of the user; a systemd
+  path with a space, a quote, `%`, `$`, `\` or `;`; a Windows path with `%`
+  or `$(`.
 
 ## coor agent soak
 
@@ -1074,8 +1077,37 @@ place and give `--agents-dir`.
 
 ## Windows
 
-`coor agent soak` only reads files, so it also works on Windows (for
-example on a log that you copied from a Linux host). The other `coor agent`
-commands are not supported on Windows. The agent loop and its service need
-systemd (Linux) or launchd (macOS). On Windows, `coor agent init` stops with
-an error. Use WSL.
+`coor agent init`, `new`, `run`, `service`, `list` and `soak` work on Windows
+with the same folder, log and state files. These things are different:
+
+- **Headless only.** `coor wrap` does not work on Windows, so `coor agent new
+  --mode wrap` is refused. Use WSL for a wrapped agent.
+- **The tool must be an `.exe` program.** A `.cmd` or `.bat` file of npm is
+  refused, because the prompt has more than one line. Install the native
+  program of the tool. `git` must be on the PATH of your Windows user.
+- **Stop.** Ctrl-C, Ctrl-Break and the close of the console window stop
+  `coor agent run`. The loop ends the session and each child process of it at
+  once (a Job Object), and releases the leases. There is no SIGTERM and thus
+  no time for the session to end by itself. If the process of the loop is
+  killed, Windows ends the session too, but the leases stay until they
+  expire.
+- **Service.** `coor agent service install` makes the task
+  `coor-agent-<name>` in the Task Scheduler. It needs no administrator.
+  - The task runs only while you are logged in. At a logoff Windows can end
+    the loop before it releases its leases: they then expire.
+  - The task starts the loop each minute if it does not run. The Task
+    Scheduler cannot skip an exit code: a loop that ended with exit 0 or
+    with a refusal (exit 2) also starts again after a minute, and a console
+    window can show for a moment. Read `service.log`.
+  - `remove`, and an `install` with a new text, write the file `loop.end` in
+    the agent folder. The loop reads it, ends the session and releases the
+    leases. A loop that does not answer is ended after about 35 s.
+  - `check` says "running" for each loop of the agent, also for one that you
+    started by hand.
+- **Preflight.** `coor preflight` reads the free disk space and the available
+  memory. It does not measure the load and the swap: `max_load` and
+  `max_swap_percent` have no effect.
+- **Build slots.** The host snapshot has no load on Windows, so `[host]
+  build_limit = "load"` does not follow the load: the limit starts at the core
+  count and does not change. For a limit on Windows, set a number. See
+  [protocol](protocol.md#30-build-slots).

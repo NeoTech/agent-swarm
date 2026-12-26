@@ -2,7 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::agent::layout::{real_path, user_home, COOR_DIR, ENV_FILE};
+use crate::agent::layout::{plain, real_path, user_home, COOR_DIR, ENV_FILE};
 use crate::cursor::create_private_dir;
 use crate::error::CoorError;
 use crate::settings::CONFIG_FILE;
@@ -57,6 +57,7 @@ fn sccache_folder(clone: &Path, env: Env) -> Result<PathBuf, CoorError> {
     Ok(match variable(env, "SCCACHE_DIR") {
         Some(dir) => clone.join(dir),
         None if cfg!(target_os = "macos") => user_home(env)?.join("Library/Caches/Mozilla.sccache"),
+        None if cfg!(windows) => user_home(env)?.join("AppData/Local/Mozilla/sccache"),
         None => user_home(env)?.join(".cache/sccache"),
     })
 }
@@ -98,8 +99,8 @@ pub fn writable(clone: &Path, root: &Path, env: Env) -> Result<Vec<PathBuf>, Coo
     Ok(folders)
 }
 
-/// The temporary folders that a codex session writes: `/tmp`, and TMPDIR of
-/// its environment. A relative TMPDIR starts in the clone.
+/// The temporary folders that a codex session writes: `/tmp`, and TMPDIR (TEMP
+/// on Windows) of its environment. A relative TMPDIR starts in the clone.
 pub fn temporary(clone: &Path, tmpdir: Option<&str>) -> Vec<PathBuf> {
     let mut folders = Vec::new();
     if cfg!(unix) {
@@ -196,7 +197,7 @@ fn way(path: &Path) -> (Vec<PathBuf>, PathBuf) {
                     }
                     _ => {
                         // The name as the file system writes it.
-                        at = std::fs::canonicalize(&at).unwrap_or(at);
+                        at = std::fs::canonicalize(&at).map_or(at, plain);
                         steps.push(at.clone());
                     }
                 }

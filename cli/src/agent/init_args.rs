@@ -70,7 +70,7 @@ init keeps these optional keys of agent.env and reports each of them on a
 A file path is a full path or a path in the agent folder.
 
 A second run changes nothing. Each written path is a real path (no symbolic
-link). coor agent is not supported on Windows.
+link).
 ";
 
 /// The parsed options of `coor agent init`.

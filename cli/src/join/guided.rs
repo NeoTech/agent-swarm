@@ -257,10 +257,6 @@ fn first_agent(
     (out, diag): (&mut dyn Write, &mut dyn Write),
     live: &Live,
 ) -> Result<u8, CoorError> {
-    if cfg!(windows) {
-        say(out, &format!("{NEXT} (on Linux, macOS or WSL)"))?;
-        return Ok(0);
-    }
     let name = ask.ask(
         out,
         "Name of the first agent, for coor agent new --interactive (empty: not now)",

@@ -33,6 +33,9 @@ This record changes the limit rule of [record 389](389-build-slots.md) and [reco
 - A host with a number gets all of its slots, also at a high load.
 - Update the broker before you set a word. An older broker refuses a snapshot with `"off"` or `"load"`: the monitor
   prints one line for each heartbeat, and the host shows as stale.
+- Windows gives no load ([record 676](676-agent-windows.md)), and a load that is not known keeps the limit
+  (`stepLimit` in `worker/src/build_limit.ts`). Thus `load` on Windows starts at the core count and does not change. It is not refused: the broker does
+  not know the system of a host. The documents say to set a number there.
 
 ## Not done
 

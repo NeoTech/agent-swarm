@@ -1,4 +1,4 @@
-//! A fake systemctl, loginctl and launchctl and an agent folder for the tests of `coor agent service` (NeoTech/agent-swarm#331).
+//! A fake systemctl, loginctl, launchctl and schtasks and an agent folder for the tests of `coor agent service` (NeoTech/agent-swarm#331).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -26,6 +26,10 @@ pub(super) struct Fake {
     /// the job (a slow stop); bootout then answers error 36.
     pub(super) slow_unload: u32,
     pub(super) unloading: Option<u32>,
+    /// The Task Scheduler has the task.
+    pub(super) registered: bool,
+    /// The loop does not answer a stop request (#676).
+    pub(super) stuck: bool,
     /// A call that contains this text answers with an error.
     pub(super) fail_on: Option<&'static str>,
     pub(super) calls: Vec<String>,
@@ -121,11 +125,48 @@ impl Runner for Fake {
                 "coor.agent.bot = {\n\tstate = not running\n}\n"
             }),
             ("launchctl", ["print", _]) => fail,
+            ("schtasks", ["/?"]) if self.unavailable => fail,
+            ("schtasks", ["/?"]) => ok(""),
+            ("schtasks", ["/Query", "/TN", _, "/XML"]) if self.registered => ok(&format!(
+                "<Task><Settings><Enabled>{}</Enabled></Settings></Task>",
+                self.enabled
+            )),
+            ("schtasks", ["/Query", ..]) => fail,
+            ("schtasks", ["/Change", "/TN", _, "/DISABLE"]) => {
+                self.enabled = false;
+                ok("")
+            }
+            ("schtasks", ["/Create", "/TN", _, "/XML", _, "/F"]) => {
+                self.registered = true;
+                self.enabled = true;
+                ok("")
+            }
+            ("schtasks", ["/Run", "/TN", _]) => {
+                self.running = true;
+                ok("")
+            }
+            ("schtasks", ["/End", "/TN", _]) => {
+                self.running = false;
+                ok("")
+            }
+            ("schtasks", ["/Delete", "/TN", _, "/F"]) => {
+                self.registered = false;
+                self.enabled = false;
+                ok("")
+            }
             _ => Err(format!("unexpected call: {line}")),
         }
     }
 
     fn pause(&mut self, _: Duration) {}
+
+    /// The loop ends when it finds the stop request in its folder.
+    fn loop_runs(&mut self, root: &Path) -> bool {
+        if !self.stuck && root.join("loop.end").exists() {
+            self.running = false;
+        }
+        self.running
+    }
 }
 
 impl Fake {
@@ -138,6 +179,8 @@ impl Fake {
             "print",
             "id -u",
             "loginctl",
+            "schtasks /?",
+            "schtasks /Query",
         ];
         self.calls
             .iter()

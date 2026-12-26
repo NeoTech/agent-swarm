@@ -120,6 +120,41 @@ pub fn user_home(env: &dyn Fn(&str) -> Option<String>) -> Result<PathBuf, CoorEr
     real_path(Path::new(&home))
 }
 
+/// The path without the `\\?\` start that `canonicalize` gives on Windows:
+/// git, cmd and the tools do not read that form (#676). On Unix the path stays.
+pub(crate) fn plain(path: PathBuf) -> PathBuf {
+    if !cfg!(windows) {
+        return path;
+    }
+    let short = path.to_str().and_then(short_form);
+    short.map_or(path, PathBuf::from)
+}
+
+/// The usual form of a `\\?\C:\...` or `\\?\UNC\server\...` path.
+fn short_form(path: &str) -> Option<String> {
+    let rest = path.strip_prefix(r"\\?\")?;
+    if let Some(share) = rest.strip_prefix(r"UNC\") {
+        return Some(format!(r"\\{share}"));
+    }
+    let bytes = rest.as_bytes();
+    let drive = bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == br":\";
+    drive.then(|| rest.to_string())
+}
+
+/// The text of a path for agent.env, wrap.env and a command line. On Windows
+/// it has `/` in place of `\`, because agent.env holds no backslash and
+/// Windows reads the two.
+pub(crate) fn path_text(path: &Path) -> Result<String, CoorError> {
+    let text = path
+        .to_str()
+        .ok_or_else(|| CoorError::Config(format!("{} is not a UTF-8 path", path.display())))?;
+    Ok(if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.to_string()
+    })
+}
+
 /// The real path of `path`, also when its end does not exist yet: the
 /// longest part that exists is resolved, and the rest is added. Each
 /// symbolic link in the existing part is resolved. A relative path starts
@@ -137,7 +172,7 @@ pub fn real_path(path: &Path) -> Result<PathBuf, CoorError> {
     loop {
         match std::fs::canonicalize(base) {
             Ok(real) => {
-                let mut real = real;
+                let mut real = plain(real);
                 for part in rest.iter().rev() {
                     real.push(part);
                 }
@@ -178,7 +213,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coor-layout-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::canonicalize(dir).unwrap()
+        plain(std::fs::canonicalize(dir).unwrap())
+    }
+
+    #[test]
+    fn a_verbatim_path_of_windows_gets_its_usual_form() {
+        for (path, short) in [
+            (r"\\?\C:\Users\a b", Some(r"C:\Users\a b")),
+            (r"\\?\UNC\host\share\x", Some(r"\\host\share\x")),
+            (r"\\?\Volume{1}\x", None),
+            (r"C:\Users", None),
+            ("/home/a", None),
+        ] {
+            assert_eq!(short_form(path).as_deref(), short, "{path}");
+        }
+        let text = path_text(&Path::new("a").join("b")).unwrap();
+        assert_eq!(text, "a/b");
     }
 
     #[test]
@@ -186,7 +236,7 @@ mod tests {
         let dir = temp("tail");
         assert_eq!(real_path(&dir.join("a/b")).unwrap(), dir.join("a/b"));
         // Windows removes `a\..` before the file system sees it, so the
-        // answer there is `<dir>\b`. coor agent refuses Windows.
+        // answer there is `<dir>\b`, the same place.
         #[cfg(unix)]
         assert!(real_path(&dir.join("a/../b")).is_err());
         std::fs::remove_dir_all(dir).unwrap();

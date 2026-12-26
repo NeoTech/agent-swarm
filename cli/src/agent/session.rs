@@ -1,7 +1,6 @@
 //! One headless session of `coor agent run` (NeoTech/agent-swarm#330): start the tool of the profile in its own process group with a closed stdin, keep its answer and log in `runs/`, end it at the time limit or on SIGTERM; agy is resumed until the RESULT line (#330 comment on grok and agy).
 
 use std::fs::File;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -71,7 +70,8 @@ fn command(run: &Run, args: &[String]) -> Command {
     command
 }
 
-/// Run one child to its end, in its own process group with a watchdog
+/// Run one child to its end, in its own process group with a watchdog, or on
+/// Windows in its own Job Object
 /// ([`signals::Group`]): the time limit, SIGTERM and the end of the loop
 /// (also SIGKILL or a crash) end each process of it. `pump` handles the
 /// loop events while it runs.
@@ -83,13 +83,8 @@ pub fn wait_child(
     pump: &mut dyn FnMut(),
 ) -> Result<(Option<i32>, bool, bool), CoorError> {
     let group = signals::Group::start()?;
-    let pgid = i32::try_from(group.id())
-        .map_err(|_| CoorError::Io("the session process group id is out of range".into()))?;
-    let mut child = command
-        .process_group(pgid)
-        .stdout(stdout)
-        .stderr(stderr)
-        .spawn()
+    let mut child = group
+        .spawn(command.stdout(stdout).stderr(stderr))
         .map_err(|err| CoorError::Io(format!("cannot start the session: {err}")))?;
     loop {
         if let Some(status) = child
