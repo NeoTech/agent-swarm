@@ -329,14 +329,12 @@ impl Loop<'_> {
             .open(&new)?;
         writeln!(file, "{lines}")?;
         file.sync_all()?;
-        // Windows does not rename an open file in each case.
-        drop(file);
+        drop(file); // Windows does not rename an open file in each case.
         std::fs::rename(&new, &path)
     }
 }
 
-/// The options of a file that only the user reads: mode 600 on Unix. On
-/// Windows the file gets the access list of the agent folder.
+/// A file for the user only: mode 600, on Windows the access list of the folder.
 fn private_options() -> std::fs::OpenOptions {
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut options = std::fs::OpenOptions::new();
