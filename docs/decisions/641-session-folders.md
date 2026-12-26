@@ -2,6 +2,9 @@
 
 - **Status**: proposed (taken by agent csec3).
 - **Issue**: NeoTech/agent-swarm#641.
+- **Changed by**: [682](682-session-cargo-home.md). The cargo part of point 1
+  and point 7 are replaced: the list has one folder, `coor-sessions` of the
+  cargo home, and no file.
 
 ## Chosen
 

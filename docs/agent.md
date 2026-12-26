@@ -535,7 +535,10 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   A HOLD ends after 4 hours. The holds are kept in `holds.json`.
   `DAILY_MAX` sessions in one UTC day pause until the next day. After 5
   sessions in a row that end in less than 90 s with no `RESULT:` line, the
-  loop writes the reason to `STOP`.
+  loop writes the reason to `STOP`. After 5 sessions in a row that end in less
+  than 90 s with `RESULT: STOPPED`, each next wait is two times longer, up to
+  one hour. The status shows the reason, and the holder of `coordinator:main`
+  gets one line (#682). A different result ends this.
 - **Update order.** The loop keeps the `seq` of an `update` order for `all`
   or for this agent in `update-order.seq`. When no session is in progress,
   also in a pause, in the sleep between two rounds and in a preflight wait,
@@ -742,13 +745,23 @@ Bash(coor repo:*)
 `-s workspace-write` and `approval_policy="never"` (no question to a person),
 and with `sandbox_workspace_write.network_access=true`. The sandbox writes
 only the clone and the folders of `sandbox_workspace_write.writable_roots`:
-`registry`, `git` and the lock files `.package-cache` and
-`.package-cache-mutate` of the cargo folder (`CARGO_HOME` or `~/.cargo`), the
+the folder `coor-sessions` in the cargo folder (`CARGO_HOME` or `~/.cargo`), the
 sccache folder (`SCCACHE_DIR` or the default of sccache), the `.git` folder of
 the clone, and `coor/outbox` and `coor/state` of the agent folder (#641). The
-loop makes these two folders and the lock files. The other files of the agent
-folder are not open for a write: a session makes a worktree in the clone or in
-the temporary folder, and it cannot run `cargo install` into the cargo folder.
+loop makes `coor-sessions` and the two folders of coor. Each entry must be a
+folder: with a file in the list, codex starts no command (#682). A clone whose
+`.git` is a file (a git worktree) is refused for this reason. The other files of
+the agent folder are not open for a write: a session makes a worktree in the
+clone or in the temporary folder.
+
+`coor-sessions` is the `CARGO_HOME` of each codex session of this user. It has
+its own downloads and lock files, so sessions wait for each other, and the
+first build downloads its crates one time more. Cargo still reads
+`~/.cargo/config.toml` when the clone is below the home folder. If it is not,
+the loop log has one line that says which file to copy. A session does not get
+`credentials.toml` of the user: for a private registry, make that file in
+`coor-sessions`. A `cargo install` of a session goes to `coor-sessions/bin`,
+which is not on `PATH`.
 
 Before each round, the loop checks that `agent.env`, `coor/config.toml`, the
 login folder, `TOOL_ENV_FILE`, the coor program and each folder of `PATH` are

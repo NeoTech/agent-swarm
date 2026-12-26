@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Fixed (CLI): each headless codex session stopped at its first command on
+  Linux (#682).** `coor agent run` gave the sandbox of codex two lock files of
+  cargo as folders.
+  - The sessions now have their own cargo folder, `coor-sessions` in
+    `~/.cargo` (or `CARGO_HOME`). All codex sessions of a user share it. The
+    first build downloads its crates one time more.
+  - A file in the list is refused before a session, with its path.
+  - After 5 sessions in a row that stop in less than 90 s with `RESULT:
+    STOPPED`, the loop waits longer each time, up to one hour. The status shows
+    the reason, and the coordinator gets one line.
 - **Changed: the host decides its build limit (#677).** `[host] build_limit` in
   `config.toml` is `"off"`, a number or `"load"`. Update the broker first.
   - **No setting is now `off`: the host has no limit.** A build slot is then

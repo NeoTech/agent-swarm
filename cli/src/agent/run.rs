@@ -58,6 +58,7 @@ pub struct Loop<'a> {
     pub shown_env_error: bool,
     pub status_failed: bool,
     pub fast_failures: u32,
+    pub short_stops: u32, // #682: the short STOPPED sessions in a row
     /// #528: the leases that the end of a held session released; the next pause status names them.
     pub released_unshown: usize,
     pub gh_login: Option<String>, // #623: the last login that `gh` gave, for a stop with no network
@@ -158,6 +159,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         status_failed: false,
         session_beat: None,
         fast_failures: 0,
+        short_stops: 0,
         released_unshown: 0,
         gh_login: None,
         update,

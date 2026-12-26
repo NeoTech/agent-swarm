@@ -262,6 +262,14 @@ mod unix {
             .find_map(|l| l.strip_prefix("arg=sandbox_workspace_write.writable_roots="))
             .expect("no writable folders");
         let roots: Vec<PathBuf> = serde_json::from_str(roots).unwrap();
+        // #682: codex takes only folders, and cargo gets its home in one.
+        assert!(!roots.iter().any(|r| r.is_file()), "{roots:?}");
+        let cargo = calls[0]
+            .lines()
+            .find_map(|l| l.strip_prefix("env=CARGO_HOME="))
+            .expect("no CARGO_HOME");
+        assert!(cargo.ends_with("/coor-sessions"), "{cargo}");
+        assert!(roots.contains(&PathBuf::from(cargo)), "{cargo}: {roots:?}");
         for kept in [
             "agent.env",
             "holds.json",

@@ -82,10 +82,10 @@ fn a_session_writes_only_the_folders_that_it_needs() {
     let folders = host.folders();
     let coor = host.root.join("coor");
     for needed in [
-        host.home.join(".cargo/registry/cache"),
-        host.home.join(".cargo/git/db"),
-        host.home.join(".cargo/.package-cache"),
-        host.home.join(".cargo/.package-cache-mutate"),
+        host.home.join(".cargo/coor-sessions/registry/cache"),
+        host.home.join(".cargo/coor-sessions/git/db"),
+        host.home.join(".cargo/coor-sessions/.package-cache"),
+        host.home.join(".cargo/coor-sessions/.package-cache-mutate"),
         host.clone.join(".git/index.lock"),
         coor.join("outbox/1.json"),
         coor.join("state/digest-mine.json"),
@@ -105,9 +105,64 @@ fn a_session_writes_only_the_folders_that_it_needs() {
         host.home.join(".cargo/bin/git"),
         host.home.join(".cargo/config.toml"),
         host.home.join(".cargo/env"),
+        host.home.join(".cargo/credentials.toml"),
+        host.home.join(".cargo/registry/src"),
+        host.home.join(".cargo/.package-cache"),
     ] {
         assert!(!folders.iter().any(|d| kept.starts_with(d)), "{kept:?}");
     }
+}
+
+/// Issue #682: with a file in the list, codex starts no command. Each entry is
+/// a folder, also when the lock files of cargo exist, and a file is refused
+/// before a session.
+#[test]
+fn a_file_is_never_a_session_folder() {
+    let host = Host::new();
+    let cargo = host.home.join(".cargo");
+    for name in [".package-cache", ".package-cache-mutate"] {
+        std::fs::write(cargo.join(name), "").unwrap();
+    }
+    prepare(&host.root, &host.env()).unwrap();
+    for entry in host.folders() {
+        assert!(entry.is_dir() || !entry.exists(), "{entry:?}");
+    }
+    assert_eq!(host.check(|_| {}), Ok(()));
+
+    let places = [
+        cargo.join("coor-sessions"),
+        host.clone.join(".git"),
+        host.root.join("coor/state"),
+    ];
+    for place in places {
+        std::fs::remove_dir(&place).unwrap();
+        std::fs::write(&place, "").unwrap();
+        let err = writable(&host.clone, &host.root, &host.env()).unwrap_err();
+        let shown = place.display().to_string();
+        assert!(err.to_string().contains(&shown), "{err}");
+        let why = host.check(|_| {}).unwrap_err();
+        assert!(why.contains("is not a folder"), "{why}");
+        std::fs::remove_file(&place).unwrap();
+        std::fs::create_dir(&place).unwrap();
+    }
+}
+
+/// Cargo finds the settings of the user above the clone. A clone at a different
+/// place gives one log line, until the cargo home of the sessions has a file.
+#[test]
+fn a_clone_outside_the_home_folder_gets_a_note_on_the_cargo_settings() {
+    let host = Host::new();
+    let far = TempDir::new().unwrap();
+    let note = |clone: &Path| cargo_note(clone, &host.env()).unwrap();
+    assert_eq!(note(&far.path), None);
+    std::fs::write(host.home.join(".cargo/config.toml"), "").unwrap();
+    assert_eq!(note(&host.clone), None);
+    let text = note(&far.path).unwrap();
+    assert!(text.contains("config.toml") && text.contains("coor-sessions"));
+    let own = host.home.join(".cargo/coor-sessions");
+    std::fs::create_dir(&own).unwrap();
+    std::fs::write(own.join("config.toml"), "").unwrap();
+    assert_eq!(note(&far.path), None);
 }
 
 #[test]
@@ -129,7 +184,7 @@ fn prepare_makes_the_folders_and_moves_the_state_files_once() {
     assert_eq!(read(state.join("digest-mine.json")), "old");
     assert_eq!(read(state.join("watch-o.r-bot.txt")), "/log\n");
     assert!(coor.join("config.toml").is_file() && !coor.join("digest-mine.json").exists());
-    assert!(host.home.join(".cargo/registry").is_dir() && host.home.join(".cargo/git").is_dir());
+    assert!(host.home.join(".cargo/coor-sessions").is_dir());
 
     // An older coor wrote its file again: the file in `state/` stays.
     std::fs::write(coor.join("digest-mine.json"), "older").unwrap();
@@ -254,7 +309,7 @@ fn a_cache_folder_is_outside_the_other_folders_of_the_session() {
         assert_eq!(host.check_with(key, &hop), Ok(()));
         std::fs::remove_file(&hop).unwrap();
     }
-    let cargo = host.home.join(".cargo/registry/x");
+    let cargo = host.home.join(".cargo/coor-sessions/x");
     assert!(host.check_with("SCCACHE_DIR", &cargo).is_err());
     // A circle of links has an end.
     symlink(&hop, &hop).unwrap();
@@ -269,17 +324,19 @@ fn cargo_waits_for_the_package_cache_lock_in_a_session() {
     use std::process::{Command, Stdio};
     let host = Host::new();
     prepare(&host.root, &host.env()).unwrap();
-    let cargo = host.home.join(".cargo");
+    let user = host.home.join(".cargo");
+    let cargo = session_cargo(&host.clone, &host.env()).unwrap();
+    assert_eq!(cargo, user.join("coor-sessions"));
     let manifest =
         "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n";
     std::fs::write(host.clone.join("Cargo.toml"), manifest).unwrap();
     std::fs::create_dir(host.clone.join("src")).unwrap();
     std::fs::write(host.clone.join("src/lib.rs"), "").unwrap();
-    let held = std::fs::File::open(cargo.join(".package-cache")).unwrap();
-    assert!(cargo.join(".package-cache-mutate").is_file());
+    // A different session made the lock file and holds the lock.
+    let held = std::fs::File::create(cargo.join(".package-cache")).unwrap();
     held.lock().unwrap();
     let mode = |bits| {
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(bits)).unwrap();
+        std::fs::set_permissions(&user, std::fs::Permissions::from_mode(bits)).unwrap();
     };
     mode(0o500);
     let mut child = Command::new(env!("CARGO"))

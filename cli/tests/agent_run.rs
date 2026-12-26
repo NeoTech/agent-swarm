@@ -195,6 +195,39 @@ mod unix {
         agent.assert_no_token(&[]);
     }
 
+    /// Issue #682: sessions that stop at once with a RESULT line are no fast
+    /// failures. After five of them the wait grows, the status says why, and
+    /// the coordinator gets one line.
+    #[test]
+    fn many_short_stopped_sessions_wait_longer_and_tell_the_coordinator_once() {
+        let agent = Agent::new("codex", &[]);
+        let state = &agent.f.broker.state;
+        let lead =
+            serde_json::json!({"key": "coordinator:main", "kind": "coordinator", "holder": "lead"});
+        let mut table = state.leases.table.lock().unwrap();
+        table.insert("coordinator:main".into(), lead);
+        drop(table);
+        let ran = agent.run(&["--rounds", "6"], "stopped");
+        assert_eq!(ran.code, Some(0), "{}\n{}", ran.stderr, agent.log());
+        let log = agent.log();
+        assert!(!log.contains("4 sessions in a row stopped"), "{log}");
+        assert!(log.contains("next session in 2 s"), "{log}");
+        assert!(log.contains("next session in 4 s"), "{log}");
+        assert!(!agent.root().join("STOP").exists());
+        let posts = state.posts.lock().unwrap().clone();
+        let told: Vec<_> = posts.iter().filter(|p| p["to"] == "lead").collect();
+        assert_eq!(told.len(), 1, "{posts:?}");
+        let body = told[0]["body"].as_str().unwrap();
+        assert!(body.starts_with("STATUS: 5 sessions in a row"), "{body}");
+        assert!(body.contains("RESULT: STOPPED sandbox"), "{body}");
+        let statuses = state.statuses.lock().unwrap().clone();
+        let shown = |s: &serde_json::Value| {
+            let text = s["text"].as_str().unwrap_or("");
+            s["state"] == "sleeping" && text.contains("sessions in a row stopped")
+        };
+        assert_eq!(statuses.iter().filter(|s| shown(s)).count(), 2);
+    }
+
     #[test]
     fn a_missing_tool_or_login_is_refused_before_any_session() {
         let agent = Agent::new("codex", &[]);
