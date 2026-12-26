@@ -1,4 +1,4 @@
-//! The service text of `coor agent service` (NeoTech/agent-swarm#331): a systemd user unit (systemd.service(5), systemd.exec(5), systemd.kill(5)) or a launchd agent plist (launchd.plist(5)) that runs `coor agent run`.
+//! The service text of `coor agent service` (NeoTech/agent-swarm#331): a systemd user unit (systemd.service(5), systemd.exec(5), systemd.kill(5)) a launchd agent plist (launchd.plist(5)) or a Task Scheduler entry (service_task.rs) that runs `coor agent run`.
 
 use std::path::{Path, PathBuf};
 
@@ -22,37 +22,42 @@ pub enum Kind {
     Systemd,
     /// A launchd agent in the gui domain of the user (macOS).
     Launchd,
+    /// An entry of the user in the Task Scheduler (Windows, #676).
+    TaskScheduler,
 }
 
 impl Kind {
     /// The service manager of this build, or the reason of a refusal.
     pub fn host() -> Result<Kind, CoorError> {
         if cfg!(windows) {
-            Err(CoorError::Usage(super::WINDOWS_REFUSAL.into()))
+            Ok(Kind::TaskScheduler)
         } else if cfg!(target_os = "linux") {
             Ok(Kind::Systemd)
         } else if cfg!(target_os = "macos") {
             Ok(Kind::Launchd)
         } else {
             Err(CoorError::Unsupported(
-                "coor agent service needs systemd (Linux) or launchd (macOS); run coor agent run <name> under the service manager of this host".into(),
+                "coor agent service needs systemd (Linux), launchd (macOS) or the Task Scheduler (Windows); run coor agent run <name> under the service manager of this host".into(),
             ))
         }
     }
 
-    /// The name of the unit (systemd) or the label (launchd) of an agent.
+    /// The name of the unit (systemd), the label (launchd) or the task name
+    /// (Task Scheduler) of an agent.
     pub fn unit(self, name: &str) -> String {
         match self {
             Kind::Systemd => format!("coor-agent-{name}.service"),
             Kind::Launchd => format!("coor.agent.{name}"),
+            Kind::TaskScheduler => format!("coor-agent-{name}"),
         }
     }
 
-    /// The file name of the unit or the plist.
+    /// The file name of the unit, the plist or the task.
     pub fn file_name(self, name: &str) -> String {
         match self {
             Kind::Systemd => self.unit(name),
             Kind::Launchd => format!("{}.plist", self.unit(name)),
+            Kind::TaskScheduler => format!("{}.xml", self.unit(name)),
         }
     }
 
@@ -61,13 +66,15 @@ impl Kind {
         let name = match self {
             Kind::Systemd => file.strip_prefix("coor-agent-")?.strip_suffix(".service")?,
             Kind::Launchd => file.strip_prefix("coor.agent.")?.strip_suffix(".plist")?,
+            Kind::TaskScheduler => file.strip_prefix("coor-agent-")?.strip_suffix(".xml")?,
         };
         super::layout::check_name(name).ok()?;
         Some(name.to_string())
     }
 
     /// The folder of the unit files under the home folder of the user.
-    /// systemd: `$XDG_CONFIG_HOME/systemd/user` (default `~/.config`).
+    /// systemd: `$XDG_CONFIG_HOME/systemd/user` (default `~/.config`). The Task
+    /// Scheduler keeps its own copy: the file is there for `check`.
     pub fn unit_dir(self, home: &Path, xdg_config: Option<&str>) -> PathBuf {
         match self {
             Kind::Systemd => xdg_config
@@ -75,6 +82,9 @@ impl Kind {
                 .map_or_else(|| home.join(".config"), PathBuf::from)
                 .join("systemd/user"),
             Kind::Launchd => home.join("Library/LaunchAgents"),
+            Kind::TaskScheduler => ["AppData", "Local", "coor", "services"]
+                .iter()
+                .fold(home.to_path_buf(), |dir, part| dir.join(part)),
         }
     }
 }
@@ -94,7 +104,7 @@ pub struct Spec {
 }
 
 impl Spec {
-    fn argv(&self) -> Vec<String> {
+    pub(super) fn argv(&self) -> Vec<String> {
         vec![
             self.coor.display().to_string(),
             "agent".into(),
@@ -105,7 +115,7 @@ impl Spec {
         ]
     }
 
-    fn log(&self) -> String {
+    pub(super) fn log(&self) -> String {
         self.root.join(LOG_FILE).display().to_string()
     }
 }
@@ -113,9 +123,14 @@ impl Spec {
 /// The PATH of the service: the folder of coor, the folder of the tool, the
 /// user folders and the system folders. The PATH of the caller is not
 /// copied, so the text does not change with the shell that runs install.
+/// On Windows these folders come before the PATH that Windows gives the user,
+/// so the system folders are not in the text.
 pub fn service_path(kind: Kind, coor: &Path, tool_dir: Option<&Path>, home: &Path) -> String {
     let mut dirs: Vec<String> = Vec::new();
-    let user = [".local/bin", ".cargo/bin", "bin"].map(|d| home.join(d));
+    let user = [".local/bin", ".cargo/bin", "bin"].map(|d| {
+        d.split('/')
+            .fold(home.to_path_buf(), |dir, part| dir.join(part))
+    });
     let system: &[&str] = match kind {
         Kind::Systemd => &["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"],
         Kind::Launchd => &[
@@ -126,6 +141,7 @@ pub fn service_path(kind: Kind, coor: &Path, tool_dir: Option<&Path>, home: &Pat
             "/usr/sbin",
             "/sbin",
         ],
+        Kind::TaskScheduler => &[],
     };
     let all = coor
         .parent()
@@ -139,7 +155,11 @@ pub fn service_path(kind: Kind, coor: &Path, tool_dir: Option<&Path>, home: &Pat
             dirs.push(dir);
         }
     }
-    dirs.join(":")
+    dirs.join(if kind == Kind::TaskScheduler {
+        ";"
+    } else {
+        ":"
+    })
 }
 
 /// The text of the unit or the plist.
@@ -147,6 +167,7 @@ pub fn render(kind: Kind, spec: &Spec) -> Result<String, CoorError> {
     match kind {
         Kind::Systemd => systemd(spec),
         Kind::Launchd => launchd(spec),
+        Kind::TaskScheduler => super::service_task::render(spec),
     }
 }
 
@@ -209,11 +230,18 @@ WantedBy=default.target
     ))
 }
 
-/// Escape a plist string (XML 1.0 section 2.4). A control character is refused.
-fn xml(value: &str) -> Result<String, CoorError> {
+/// The text in an XML comment. It cannot hold `--` (XML 1.0, section 2.5), and
+/// a name or a path can (#652). A text without `--` stays the same, so `check`
+/// finds no edit.
+pub(super) fn comment(text: &str) -> String {
+    text.replace("--", "-&#45;")
+}
+
+/// Escape an XML string (XML 1.0 section 2.4). A control character is refused.
+pub(super) fn xml(value: &str) -> Result<String, CoorError> {
     if value.chars().any(char::is_control) {
         return Err(CoorError::Config(format!(
-            "the value {value:?} has a control character; a plist cannot hold it"
+            "the value {value:?} has a control character; the service file cannot hold it"
         )));
     }
     Ok(value
@@ -234,9 +262,6 @@ fn launchd(spec: &Spec) -> Result<String, CoorError> {
     let root = xml(&spec.root.display().to_string())?;
     let path = xml(&spec.path)?;
     let log = xml(&spec.log())?;
-    // A comment cannot hold `--` (XML 1.0, section 2.5), and a name or a path
-    // can (#652). A text without `--` stays the same, so `check` finds no edit.
-    let comment = |text: &str| text.replace("--", "-&#45;");
     let (name, shown_root) = (comment(&xml(&spec.name)?), comment(&root));
     Ok(format!(
         "\

@@ -2619,7 +2619,8 @@ The checks run in this order. The first WAIT wins. Else one
    default 5), the 1-minute load average (`max_load`, default 2 for each
    CPU), the available memory (`min_memory_mb`, default 512) and the used
    swap (`max_swap_percent`, default 90). A value that the host does not
-   give (for example on Windows) is not checked. Each name in `binaries`
+   give is not checked. On Windows, the disk space and the memory are
+   checked; the load and the swap are not. Each name in `binaries`
    must run with `--version`. `gh_login = true` adds `gh auth status`.
 2. The model endpoint (#355), when `config.toml` has a `[model]` table
    with `class = "local"`. A failed check gives

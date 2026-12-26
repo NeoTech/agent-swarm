@@ -1,18 +1,24 @@
-//! The `coor agent` command group of NeoTech/agent-swarm#328: `init` (#329); `run` (#330) and `service` (#331) build on the shared folder layout and agent.env.
+//! The `coor agent` command group of NeoTech/agent-swarm#328: `init` (#329); `run` (#330) and `service` (#331) build on the shared folder layout and agent.env. The loop runs on Windows too (#676).
 
 use std::io::{Read, Write};
 
 use crate::error::CoorError;
 
+mod beat;
 mod broker;
 mod config_file;
 pub mod env_file;
 pub mod extras;
 pub mod git;
+// `coor monitor --release-on-hold` (#528) uses the stop word rules too.
+pub mod holds;
 pub mod init;
 pub mod init_args;
 pub mod layout;
+mod leases;
 pub mod list;
+mod listen;
+mod loop_lock;
 mod new;
 pub mod new_args;
 mod new_checks;
@@ -20,12 +26,22 @@ mod new_checks;
 mod new_tests;
 mod new_wrap;
 pub mod pace_config;
+mod pause_file;
+pub mod prompt;
+pub mod record;
+mod record_loop;
+mod record_owed;
+mod record_release;
+mod round;
+pub mod run;
 pub mod run_args;
 pub mod service;
 pub mod service_args;
 mod service_ctl;
 mod service_files;
+mod service_task;
 pub mod service_unit;
+mod session;
 pub mod soak;
 pub mod soak_args;
 mod soak_need;
@@ -33,41 +49,20 @@ mod soak_report;
 mod start;
 mod steps;
 pub(crate) mod token_file;
+mod update;
 pub mod wrap_files;
 
-// The loop of #330 runs on Unix only: it needs process groups and SIGTERM.
-#[cfg(unix)]
-mod beat;
-// The stop word rules have no system call: `coor monitor --release-on-hold` (#528) uses them on each system.
-pub mod holds;
-#[cfg(unix)]
-mod leases;
-#[cfg(unix)]
-mod listen;
-#[cfg(unix)]
-mod loop_lock;
-#[cfg(unix)]
-mod pause_file;
-#[cfg(unix)]
-pub mod prompt;
-#[cfg(unix)]
-pub mod record;
-#[cfg(unix)]
-mod record_loop;
-#[cfg(unix)]
-mod record_owed;
-#[cfg(unix)]
-mod record_release;
-#[cfg(unix)]
-mod round;
-#[cfg(unix)]
-pub mod run;
-#[cfg(unix)]
-mod session;
+// The stop of the loop and the process tree of a session: signals and process
+// groups on Unix, console events and Job Objects on Windows. Same names.
 #[cfg(unix)]
 pub(crate) mod signals;
-#[cfg(unix)]
-mod update;
+#[cfg(windows)]
+#[path = "signals_windows.rs"]
+pub(crate) mod signals;
+
+#[cfg(windows)]
+#[path = "parent_windows.rs"]
+mod parent;
 
 pub const USAGE: &str = "\
 Usage: coor agent <command> [args]
@@ -79,17 +74,13 @@ Commands:
   init <name>  make or check the folder of a headless agent (--help for options)
   run <name>   run the loop of the agent: one headless session for each round
   service      install|check|remove <name>|--all: keep the loop running as a
-               systemd user unit or a launchd agent (--help for options)
+               systemd user unit, a launchd agent or a Task Scheduler entry
+               (--help for options)
   soak <name>  check that the agent ran the last 24 h with no manual step;
                more names and --need-tool check a set (--help for options)
 
-coor agent new, init, run and service are not supported on Windows; list and
-soak only read files and work on each system.
+On Windows, coor agent new makes headless agents only (no --mode wrap).
 ";
-
-/// The refusal on a system without systemd or launchd (decision in
-/// docs/decisions/329-agent-init.md).
-pub const WINDOWS_REFUSAL: &str = "coor agent is not supported on Windows: the agent loop and its service need systemd (Linux) or launchd (macOS); use WSL";
 
 /// `coor agent new <name> --interactive` with the prompter of a caller:
 /// `coor join --interactive` hands over its stdin reader, so no second
@@ -101,9 +92,6 @@ pub(crate) fn new_interactive(
     out: &mut dyn Write,
     diag: &mut dyn Write,
 ) -> Result<u8, CoorError> {
-    if cfg!(windows) {
-        return Err(CoorError::Usage(WINDOWS_REFUSAL.into()));
-    }
     let args = new_args::parse_new(&[name.to_string(), "--interactive".into()])?;
     new::run(
         &args,
@@ -136,9 +124,6 @@ pub fn run(
             if args.help {
                 return show(out, init_args::INIT_USAGE);
             }
-            if cfg!(windows) {
-                return Err(CoorError::Usage(WINDOWS_REFUSAL.into()));
-            }
             init::run(&args, env, stdin, out, diag)
         }
         Some("new") => {
@@ -152,9 +137,6 @@ pub fn run(
                         crate::prompt_ui::INTERACTIVE_HELP
                     ),
                 );
-            }
-            if cfg!(windows) {
-                return Err(CoorError::Usage(WINDOWS_REFUSAL.into()));
             }
             if !args.interactive {
                 return new::run(&args, env, stdin, out, diag, None, &crate::login::sign_in);
@@ -217,17 +199,17 @@ pub fn run(
     }
 }
 
-#[cfg(unix)]
+/// The loop in this process. On Windows this process is its parent first
+/// (`parent_windows.rs`).
 fn run_loop(
     args: &run_args::RunArgs,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<u8, CoorError> {
+    #[cfg(windows)]
+    if !args.inner {
+        return parent::run(args, env);
+    }
     run::run(args, env)
-}
-
-#[cfg(not(unix))]
-fn run_loop(_: &run_args::RunArgs, _: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
-    Err(CoorError::Usage(WINDOWS_REFUSAL.into()))
 }
 
 /// `coor agent` with no stdin and no output, for the option tests.

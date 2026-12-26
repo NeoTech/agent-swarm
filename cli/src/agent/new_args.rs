@@ -63,6 +63,8 @@ A second run changes nothing that is correct and repairs the file modes.
                       replace a skill file that differs.
   --check             Report the differences. Write nothing. Exit 1 when
                       something differs.
+
+On Windows, only --mode headless is supported (coor wrap needs Linux or macOS).
 ";
 
 /// The kind of agent.

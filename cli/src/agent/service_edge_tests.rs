@@ -170,12 +170,55 @@ fn a_slow_launchd_unload_is_waited_for_and_a_stuck_one_is_an_error() {
     std::fs::remove_dir_all(&f.dir).unwrap();
 }
 
+/// #676: the loop ends itself and releases its leases. Only a loop that does
+/// not answer is ended by the Task Scheduler.
+#[test]
+fn a_task_ends_its_loop_with_a_request_before_a_hard_end() {
+    let f = fixture("task-stop", Kind::TaskScheduler);
+    let request = f.agents.join("bot/loop.end");
+    let mut fake = Fake::default();
+    let install = args(Action::Install, Some("bot"));
+    let remove = args(Action::Remove, Some("bot"));
+    go(&f, &install, &mut fake).0.unwrap();
+    // A changed text: no new start of the old text, the end, the new text.
+    std::fs::write(unit_file(&f), "old\n").unwrap();
+    fake.calls.clear();
+    let (result, out) = go(&f, &install, &mut fake);
+    assert_eq!(result.unwrap(), 0, "{out}");
+    assert!(out.contains("the running session ends"), "{out}");
+    let changes = fake.changes();
+    assert!(changes[0].contains("/DISABLE"), "{changes:?}");
+    assert!(changes[1].contains("/Create"), "{changes:?}");
+    assert!(changes[2].contains("/Run"), "{changes:?}");
+    assert!(!request.exists() && fake.running);
+
+    fake.stuck = true;
+    fake.calls.clear();
+    let (result, out) = go(&f, &remove, &mut fake);
+    assert_eq!(result.unwrap(), 0, "{out}");
+    assert!(fake.changes()[1].contains("/End"), "{:?}", fake.calls);
+    assert!(!fake.registered && !fake.running && !request.exists());
+
+    // A loop that never ends: a clean error, and the task stays disabled.
+    go(&f, &install, &mut fake).0.unwrap();
+    fake.fail_on = Some("/End");
+    let (result, _) = go(&f, &remove, &mut fake);
+    let err = result.unwrap_err().to_string();
+    assert!(
+        err.contains("did not end") && err.contains("loop.lock"),
+        "{err}"
+    );
+    assert!(fake.registered && !fake.enabled && !request.exists());
+    std::fs::remove_dir_all(&f.dir).unwrap();
+}
+
 #[test]
 fn a_partly_failed_install_is_drift_until_an_install_ends() {
     let cases = [
         (Kind::Systemd, "daemon-reload", "restart coor-agent-bot"),
         (Kind::Systemd, " restart ", "restart coor-agent-bot"),
         (Kind::Launchd, "bootout", "bootout gui/501/coor.agent.bot"),
+        (Kind::TaskScheduler, "/Create", "/Create /TN coor-agent-bot"),
     ];
     for (i, (kind, broken, repair)) in cases.into_iter().enumerate() {
         let f = fixture(&format!("partial-{i}"), kind);

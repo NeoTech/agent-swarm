@@ -218,6 +218,25 @@ fn an_ended_monitor_stops_the_start_before_the_inbox_moves() {
     );
 }
 
+/// Windows has no mode bits. A folder with no write bit is moved away, so a
+/// write in it fails; a file with no read bit changes places with a folder.
+#[cfg(windows)]
+pub(super) fn set_mode(path: &std::path::Path, mode: u32) {
+    let away = path.with_extension("away");
+    if mode & 0o200 == 0 {
+        std::fs::rename(path, &away).unwrap();
+        if away.is_file() {
+            std::fs::create_dir(path).unwrap();
+        }
+    } else {
+        if away.is_file() {
+            std::fs::remove_dir(path).unwrap();
+        }
+        std::fs::rename(&away, path).unwrap();
+    }
+}
+
+#[cfg(unix)]
 pub(super) fn set_mode(path: &std::path::Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();

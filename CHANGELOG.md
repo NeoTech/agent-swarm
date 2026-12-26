@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **New (CLI): a headless agent runs on Windows (#676).** `coor agent init`,
+  `new`, `run` and `service` work on Windows with the same folder, log and state
+  files.
+  - A stop ends the session and all its child processes and releases the leases.
+  - `coor agent service` makes a task of the user in the Task Scheduler, without
+    administrator rights.
+  - `coor preflight` reads the free disk space and the memory on Windows. It
+    does not measure the load and the swap there.
+  - `coor wrap` still needs Linux or macOS. See
+    [Windows](docs/agent.md#windows).
 - **Fixed: `coor council` said that a line counted when it did not (#673).**
   - `reply` prints a `note:` line when a vote or a `withdraw` reaches the
     broker after the end of the round. Before, a slow local clock hid this.

@@ -77,12 +77,6 @@ pub fn hidden_vars() -> Vec<String> {
         .collect()
 }
 
-fn path_text(path: &std::path::Path) -> Result<String, CoorError> {
-    path.to_str()
-        .map(str::to_string)
-        .ok_or_else(|| CoorError::Config(format!("{} is not a UTF-8 path", path.display())))
-}
-
 /// Run `coor agent run`. The answer is the exit code.
 pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let agents = layout::agents_dir(args.agents_dir.as_deref(), env)?;
@@ -104,7 +98,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         }
     };
     let overrides = Overrides {
-        home: Some(path_text(&layout.coor_home())?),
+        home: Some(layout::path_text(&layout.coor_home())?),
         ..Overrides::default()
     };
     let settings = settings::load(&overrides, &clean)?;
@@ -136,6 +130,13 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         .map_err(CoorError::Config)?;
     let holds = Holds::read(&layout.root.join(HOLDS_FILE))?;
     signals::install();
+    #[cfg(windows)]
+    {
+        // An old request is for a loop that ended. This loop holds the lock.
+        let request = layout.root.join(super::loop_lock::STOP_REQUEST_FILE);
+        let _ = std::fs::remove_file(&request);
+        signals::watch(request);
+    }
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
     let log = Log::new(&layout.root, token.clone());
     let events = listen::start(settings, token);
@@ -178,7 +179,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         Err(err) => super::soak::error_end(err),
     });
     if result.is_ok() && agent.update.restart && !signals::requested() {
-        return Err(agent.update.start_new_build());
+        return agent.update.start_new_build();
     }
     result
 }

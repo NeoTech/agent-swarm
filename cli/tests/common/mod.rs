@@ -7,6 +7,8 @@ pub mod agent;
 pub mod agent_new;
 #[cfg(unix)]
 pub mod agent_run;
+#[cfg(windows)]
+pub mod agent_windows;
 pub mod cloudflare;
 pub mod cloudflare_wire;
 mod home;

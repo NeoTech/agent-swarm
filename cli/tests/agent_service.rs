@@ -1,4 +1,4 @@
-//! `coor agent service` of NeoTech/agent-swarm#331 through the binary: `--dry-run` prints the unit and changes nothing; Windows is refused. The install, check and remove calls are tested with a fake service manager in src/agent/service_tests.rs.
+//! `coor agent service` of NeoTech/agent-swarm#331 through the binary: `--dry-run` prints the unit and changes nothing. agent_run_windows.rs installs a real task on Windows. The install, check and remove calls are tested with a fake service manager in src/agent/service_tests.rs.
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -43,17 +43,4 @@ fn dry_run_prints_the_unit_of_this_host_and_writes_nothing() {
     assert_eq!(names, vec![std::ffi::OsString::from("agents")]);
     assert!(!dir.join("agents/bot/service.log").exists());
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[cfg(windows)]
-#[test]
-fn agent_service_is_refused_on_windows() {
-    let home = std::env::temp_dir();
-    let result = common::run::coor(&home, &["agent", "service", "install", "bot"]);
-    assert_eq!(result.code, Some(2));
-    assert!(
-        result.stderr.contains("not supported on Windows"),
-        "{}",
-        result.stderr
-    );
 }

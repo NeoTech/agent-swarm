@@ -1,5 +1,5 @@
-//! Tests of `coor agent service` (NeoTech/agent-swarm#331) with a fake systemctl, loginctl and launchctl.
-// Unix paths and PATH syntax: coor agent is refused on Windows.
+//! Tests of `coor agent service` (NeoTech/agent-swarm#331) with a fake systemctl, loginctl, launchctl and schtasks (#676).
+// Unix paths and PATH syntax, also for the Task Scheduler.
 #![cfg(unix)]
 
 #[path = "service_edge_tests.rs"]
@@ -12,9 +12,11 @@ mod text;
 use super::*;
 use fake::*;
 
+const KINDS: [Kind; 3] = [Kind::Systemd, Kind::Launchd, Kind::TaskScheduler];
+
 #[test]
-fn a_second_install_changes_nothing_on_both_managers() {
-    for kind in [Kind::Systemd, Kind::Launchd] {
+fn a_second_install_changes_nothing_on_each_manager() {
+    for kind in KINDS {
         let f = fixture(&format!("twice-{kind:?}"), kind);
         let mut fake = Fake::default();
         let (result, out) = go(&f, &args(Action::Install, Some("bot")), &mut fake);
@@ -35,6 +37,13 @@ fn a_second_install_changes_nothing_on_both_managers() {
                 "launchctl enable gui/501/coor.agent.bot".into(),
                 format!("launchctl bootstrap gui/501 {}", unit_file(&f).display()),
             ],
+            Kind::TaskScheduler => vec![
+                format!(
+                    "schtasks /Create /TN coor-agent-bot /XML {} /F",
+                    unit_file(&f).display()
+                ),
+                "schtasks /Run /TN coor-agent-bot".into(),
+            ],
         };
         let changes: Vec<String> = fake.changes().into_iter().cloned().collect();
         assert_eq!(changes, expected_changes, "{kind:?}");
@@ -51,7 +60,7 @@ fn a_second_install_changes_nothing_on_both_managers() {
 
 #[test]
 fn check_writes_nothing_and_reports_a_hand_edit_and_a_stopped_service() {
-    for kind in [Kind::Systemd, Kind::Launchd] {
+    for kind in KINDS {
         let f = fixture(&format!("check-{kind:?}"), kind);
         let mut fake = Fake::default();
         // Nothing installed: check reports it and writes nothing.
@@ -67,9 +76,7 @@ fn check_writes_nothing_and_reports_a_hand_edit_and_a_stopped_service() {
         assert_eq!(result.unwrap(), 0, "{out}");
         assert!(out.contains("no drift"), "{out}");
 
-        let edited = std::fs::read_to_string(unit_file(&f))
-            .unwrap()
-            .replace("30", "5");
+        let edited = std::fs::read_to_string(unit_file(&f)).unwrap() + "# an edit\n";
         std::fs::write(unit_file(&f), &edited).unwrap();
         fake.running = false;
         let (result, out) = go(&f, &args(Action::Check, Some("bot")), &mut fake);
@@ -107,7 +114,7 @@ fn a_changed_unit_restarts_a_running_service() {
 
 #[test]
 fn remove_stops_the_service_deletes_the_unit_and_keeps_the_agent_folder() {
-    for kind in [Kind::Systemd, Kind::Launchd] {
+    for kind in KINDS {
         let f = fixture(&format!("remove-{kind:?}"), kind);
         let mut fake = Fake::default();
         go(&f, &args(Action::Install, Some("bot")), &mut fake)
@@ -155,7 +162,7 @@ fn all_takes_each_agent_folder_and_remove_also_an_orphan_unit() {
 
 #[test]
 fn refusals_are_clean_and_write_nothing() {
-    for kind in [Kind::Systemd, Kind::Launchd] {
+    for kind in KINDS {
         let f = fixture(&format!("refuse-{kind:?}"), kind);
         let mut fake = Fake {
             unavailable: true,
@@ -198,7 +205,7 @@ fn dry_run_prints_the_unit_and_calls_nothing() {
 
 #[test]
 fn no_generated_file_holds_the_token_of_the_agent() {
-    for kind in [Kind::Systemd, Kind::Launchd] {
+    for kind in KINDS {
         let f = fixture(&format!("token-{kind:?}"), kind);
         let mut fake = Fake::default();
         go(&f, &args(Action::Install, Some("bot")), &mut fake)

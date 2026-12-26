@@ -1,11 +1,14 @@
-//! The service manager calls of `coor agent service` (NeoTech/agent-swarm#331): `systemctl --user` and `loginctl` (systemctl(1), loginctl(1)) or `launchctl` in the gui domain (launchctl(1)).
+//! The service manager calls of `coor agent service` (NeoTech/agent-swarm#331): `systemctl --user` and `loginctl` (systemctl(1), loginctl(1)), `launchctl` in the gui domain (launchctl(1)) or `schtasks` (service_ctl_tasks.rs).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::error::CoorError;
 
 use super::service_unit::Kind;
+
+#[path = "service_ctl_tasks.rs"]
+mod tasks;
 
 /// The answer of one program run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -21,6 +24,10 @@ pub trait Runner {
     fn run(&mut self, program: &str, args: &[&str]) -> Result<Output, String>;
     /// Wait a moment (a launchd bootout ends after its answer).
     fn pause(&mut self, time: Duration);
+    /// True while a loop runs for the agent folder `root` (Task Scheduler).
+    fn loop_runs(&mut self, root: &Path) -> bool {
+        super::loop_lock::held(root)
+    }
 }
 
 /// The real programs on the PATH of the caller.
@@ -48,7 +55,7 @@ impl Runner for SystemRunner {
 /// The state of one service.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
-    /// systemd: enabled; launchd: loaded (bootstrapped).
+    /// systemd and the Task Scheduler: enabled; launchd: loaded (bootstrapped).
     pub enabled: bool,
     pub running: bool,
     /// Running, or a start that is under way (systemd `activating`: also the
@@ -64,6 +71,8 @@ pub struct State {
 pub struct Manager<'a> {
     pub kind: Kind,
     runner: &'a mut dyn Runner,
+    /// The folder of the agent folders.
+    agents: PathBuf,
     /// The gui domain of launchd: `gui/<uid>`.
     domain: String,
 }
@@ -81,7 +90,8 @@ fn systemd_version(show: &str) -> Option<u32> {
 }
 
 /// The seconds that `remove` and a changed install wait for launchd to
-/// unload a job: the stop time of the plist and a margin.
+/// unload a job, or for a loop of the Task Scheduler to end: the stop time of
+/// the plist and a margin.
 const UNLOAD_WAIT_S: u32 = super::service_unit::STOP_TIMEOUT_S + 10;
 
 fn first_line(text: &str) -> &str {
@@ -93,11 +103,16 @@ fn first_line(text: &str) -> &str {
 
 impl<'a> Manager<'a> {
     /// Connect to the manager, or refuse cleanly when it is not available.
-    pub fn connect(kind: Kind, runner: &'a mut dyn Runner) -> Result<Manager<'a>, CoorError> {
+    pub fn connect(
+        kind: Kind,
+        agents: &Path,
+        runner: &'a mut dyn Runner,
+    ) -> Result<Manager<'a>, CoorError> {
         let unavailable = |why: String| CoorError::Unsupported(why);
         let mut manager = Manager {
             kind,
             runner,
+            agents: agents.to_path_buf(),
             domain: String::new(),
         };
         match kind {
@@ -143,6 +158,7 @@ impl<'a> Manager<'a> {
                     )));
                 }
             }
+            Kind::TaskScheduler => manager.tasks_connect()?,
         }
         Ok(manager)
     }
@@ -208,6 +224,7 @@ impl<'a> Manager<'a> {
                     detail,
                 })
             }
+            Kind::TaskScheduler => self.tasks_state(name),
         }
     }
 
@@ -215,7 +232,7 @@ impl<'a> Manager<'a> {
     pub fn reload(&mut self) -> Result<(), CoorError> {
         match self.kind {
             Kind::Systemd => self.systemctl(&["daemon-reload"]),
-            Kind::Launchd => Ok(()),
+            Kind::Launchd | Kind::TaskScheduler => Ok(()),
         }
     }
 
@@ -262,6 +279,7 @@ impl<'a> Manager<'a> {
                     done.push(format!("start {unit}"));
                 }
             }
+            Kind::TaskScheduler => return self.tasks_start(name, file, changed, &state),
         }
         Ok(done)
     }
@@ -309,6 +327,7 @@ impl<'a> Manager<'a> {
                     return Ok(true);
                 }
             }
+            Kind::TaskScheduler => return self.tasks_stop(name, &state),
         }
         Ok(false)
     }
