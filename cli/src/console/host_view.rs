@@ -37,6 +37,14 @@ fn number(value: &Value, unit: &str) -> String {
         .map_or_else(|| "-".into(), |n| format!("{n}{unit}"))
 }
 
+/// `build_limit`: a number, or one of its fixed words (#677). Anything else shows a dash.
+fn build_limit(value: &Value) -> String {
+    value
+        .as_str()
+        .filter(|word| crate::host::BUILD_LIMIT_WORDS.contains(word))
+        .map_or_else(|| number(value, ""), str::to_owned)
+}
+
 /// The flags of a view. Only the fixed words count; anything else is dropped.
 fn flags(view: &Value) -> Vec<&str> {
     const WORDS: [&str; 5] = [
@@ -74,7 +82,7 @@ pub(super) fn text(data: &Value, id: &str) -> Option<String> {
         number(&view["memory_free_mb"], " MB"),
         number(&view["disk_free_mb"], " MB"),
         number(&view["builds"], ""),
-        number(&view["build_limit"], ""),
+        build_limit(&view["build_limit"]),
         word("runner"),
         word("capacity"),
         age(view["age_ms"].as_f64().unwrap_or(0.0)),

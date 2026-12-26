@@ -50,6 +50,10 @@ export interface UsageWindow {
   measured_at: string;
 }
 
+/** The words of `build_limit` that are not a number (#677): no limit, or the limit from the load. */
+export const BUILD_LIMIT_WORDS = ["off", "load"] as const;
+export type BuildLimit = number | (typeof BUILD_LIMIT_WORDS)[number];
+
 /** One host snapshot as the agent sends it. Each field has a fixed type; there is no free text. */
 export interface HostSnapshot {
   host: string;
@@ -59,7 +63,8 @@ export interface HostSnapshot {
   memory_free_mb: number | null;
   disk_free_mb: number | null;
   builds: number | null;
-  build_limit: number | null;
+  /** The build slot setting of the host (docs/protocol.md, section 30). `null`: this agent has no setting. */
+  build_limit: BuildLimit | null;
   runner: (typeof RUNNER_STATES)[number] | null;
   usage: UsageReading | null;
   /** The windows of #374: `null` without a reading, `[]` for a local model (no window), else one entry for each window of the profile. */
@@ -157,8 +162,9 @@ export function parseSnapshot(value: unknown): Result<HostSnapshot> {
   for (const key of ["memory_free_mb", "disk_free_mb", "builds"] as const)
     if (field(key) !== null && !isWhole(field(key), 0, key === "builds" ? MAX_COUNT : MAX_MB))
       return BAD(`${key} must be a whole number from 0 or null`);
-  if (field("build_limit") !== null && !isWhole(field("build_limit"), 1, MAX_COUNT))
-    return BAD("build_limit must be a whole number from 1 or null");
+  const limit = field("build_limit");
+  if (limit !== null && !oneOf(BUILD_LIMIT_WORDS, limit) && !isWhole(limit, 1, MAX_COUNT))
+    return BAD(`build_limit must be a whole number from 1, ${BUILD_LIMIT_WORDS.join(", ")} or null`);
   if (field("runner") !== null && !oneOf(RUNNER_STATES, field("runner")))
     return BAD(`runner must be one of ${RUNNER_STATES.join(", ")} or null`);
   if (field("capacity") !== null && !oneOf(CAPACITY_LEVELS, field("capacity")))

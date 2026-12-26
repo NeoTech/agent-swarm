@@ -1,7 +1,7 @@
 // Build slots across hosts (NeoTech/agent-swarm#389): the limit rule (overloaded, idle, stale snapshot, maximum reached), the slot take on the lease table and the route; local workerd and an in-memory SQLite database only.
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
-import { BuildLimits, buildMax, minLimit, stepLimit } from "../dist/build_limit.js";
+import { BuildLimits, minLimit, stepLimit } from "../dist/build_limit.js";
 import { parseBuildBody, parseSlotKey, slotKey } from "../dist/build_rules.js";
 import { HOST_STALE_MS } from "../dist/host_snapshot.js";
 import { auth, release, startBroker } from "./support/broker.mjs";
@@ -29,12 +29,7 @@ test("limit rule: a lowered maximum caps the kept limit", () => {
   assert.equal(stepLimit(4, 2, 3, 4, false), 2);
 });
 
-test("maximum: build_limit of the snapshot, else the cores, never below 1", () => {
-  assert.equal(buildMax({ build_limit: 3, cores: 8 }), 3);
-  assert.equal(buildMax({ build_limit: null, cores: 8 }), 8);
-  assert.equal(buildMax({ build_limit: 0, cores: 8 }), 1);
-});
-
+// The hosts of the rule tests have the setting `load` (NeoTech/agent-swarm#677): the maximum is the core count.
 const NOW = Date.parse("2026-12-06T10:00:00Z");
 const view = (host, over = {}, at = NOW, stale = false) => ({
   agents: [
@@ -44,8 +39,8 @@ const view = (host, over = {}, at = NOW, stale = false) => ({
       at: new Date(at).toISOString(),
       stale,
       load_1m: 0.1,
-      cores: 4,
-      build_limit: 3,
+      cores: 3,
+      build_limit: "load",
       ...over,
     },
   ],
@@ -194,8 +189,8 @@ test("max reached: the take after the limit is refused with the limits, and a re
 
 test("overloaded host: the first snapshot lowers its limit by one; an idle host keeps its maximum", async () => {
   const base = channel();
-  await report(base, "h1-agent", snapshot("busy", { load_1m: 9 })); // 2 -> 1
-  await report(base, "h2-agent", snapshot("idle", { load_1m: 0.1 })); // 2 (maximum)
+  await report(base, "h1-agent", snapshot("busy", { load_1m: 9, cores: 2, build_limit: "load" })); // 2 -> 1
+  await report(base, "h2-agent", snapshot("idle", { load_1m: 0.1, cores: 2, build_limit: "load" })); // 2 (maximum)
   const list = await call(base, "w1", "GET", undefined);
   assert.deepEqual(
     list.body.hosts.map((h) => [h.host, h.limit, h.max, h.used]),
@@ -208,8 +203,8 @@ test("overloaded host: the first snapshot lowers its limit by one; an idle host 
 
 test("any host: the host with most free slots is first; --host takes only that host", async () => {
   const base = channel();
-  await report(base, "h1-agent", snapshot("busy", { load_1m: 9 }));
-  await report(base, "h2-agent", snapshot("idle", { load_1m: 0.1 }));
+  await report(base, "h1-agent", snapshot("busy", { load_1m: 9, cores: 2, build_limit: "load" })); // 2 -> 1
+  await report(base, "h2-agent", snapshot("idle", { load_1m: 0.1 })); // fixed at 2
   const first = await takeSlot(base, "w1", { any: true });
   assert.equal(first.body.key, "file:build/idle/1");
   const named = await takeSlot(base, "w2", { host: "busy" });
@@ -263,11 +258,11 @@ test("a slot lease expires with its heartbeat like any lease: it is in the lease
 
 test("limit steps once for each call, not for each snapshot: snapshots between two calls count once", () => {
   const limits = new BuildLimits(storage());
-  assert.equal(limits.resolve([view("h1", { load_1m: 9, build_limit: 8 })], nobody)[0].limit, 7);
+  assert.equal(limits.resolve([view("h1", { load_1m: 9, cores: 8 })], nobody)[0].limit, 7);
   // one newer overloaded snapshot, one call: one step (the route test below has several snapshots)
-  assert.equal(limits.resolve([view("h1", { load_1m: 9, build_limit: 8 }, NOW + 3000)], nobody)[0].limit, 6);
+  assert.equal(limits.resolve([view("h1", { load_1m: 9, cores: 8 }, NOW + 3000)], nobody)[0].limit, 6);
   // two monitors on one host: the newest one counts once
-  const two = view("h1", { load_1m: 9, build_limit: 8 }, NOW + 5000);
+  const two = view("h1", { load_1m: 9, cores: 8 }, NOW + 5000);
   two.agents.push({ ...two.agents[0], agent_id: "b", at: new Date(NOW + 4000).toISOString() });
   assert.equal(limits.resolve([two], nobody)[0].limit, 5);
 });
@@ -275,7 +270,7 @@ test("limit steps once for each call, not for each snapshot: snapshots between t
 test("route: four overloaded reports and one list step the limit once; a list again changes nothing", async () => {
   const base = channel();
   for (let i = 0; i < 4; i++) {
-    await report(base, "h1-agent", snapshot("busy", { load_1m: 9, build_limit: 8 }));
+    await report(base, "h1-agent", snapshot("busy", { load_1m: 9, cores: 8, build_limit: "load" }));
     await new Promise((r) => setTimeout(r, 1100)); // measured_at has a resolution of one second
   }
   const first = await call(base, "w1", "GET", undefined);
@@ -285,8 +280,9 @@ test("route: four overloaded reports and one list step the limit once; a list ag
 });
 
 test("maximum: never above 999, the highest slot number", () => {
-  assert.equal(buildMax({ build_limit: 1001, cores: 8 }), 999);
-  assert.equal(buildMax({ build_limit: null, cores: 65536 }), 999);
+  const max = (over) => new BuildLimits(storage()).resolve([view("h1", over)], nobody)[0].max;
+  assert.equal(max({ build_limit: 1001, cores: 8 }), 999);
+  assert.equal(max({ build_limit: "load", cores: 65536 }), 999);
 });
 
 test("a build_limit above 999 never gives a slot that the key parser cannot read", async () => {
@@ -344,18 +340,21 @@ test("lowest limit: one slot for each 8 threads, at least 1, never above the max
 test("a limit that an older broker stored below the lowest limit is lifted, also with a stale snapshot", () => {
   const db = storage();
   const limits = new BuildLimits(db);
-  const big = { load_1m: 20, cores: 24, build_limit: 17 };
+  const big = { load_1m: 20, cores: 24 };
   limits.resolve([view("h1", big)], nobody);
   db.sql.exec("UPDATE build_limits SET slots = 1");
   assert.equal(limits.resolve([view("h1", big, NOW, true)], nobody)[0].limit, 3);
 });
 
 test("the measured case: a host at its lowest limit with a line gets a slot for each fresh snapshot", () => {
-  const limits = new BuildLimits(storage());
+  const db = storage();
+  const limits = new BuildLimits(db);
   const at = (load_1m, seconds, waited) => {
-    const group = view("h1", { load_1m, cores: 24, build_limit: 5 }, NOW + seconds * 1000);
+    const group = view("h1", { load_1m, cores: 24 }, NOW + seconds * 1000);
     return limits.resolve([group], () => waited)[0].limit;
   };
+  at(20, -60, false);
+  db.sql.exec("UPDATE build_limits SET slots = 5");
   assert.deepEqual([at(30, 0, true), at(30, 60, true), at(30, 120, true)], [4, 3, 3]);
   assert.deepEqual([at(15.5, 180, false), at(15.5, 240, true), at(15.5, 300, true)], [3, 4, 5]);
 });
@@ -370,14 +369,14 @@ for (const [name, wish, raised] of [
 ]) {
   test(`route: ${name}: the limit of box-1 at 0.6 of its threads becomes ${raised}`, async () => {
     const base = channel();
-    const busy = { load_1m: 9, build_limit: 2 };
+    const busy = { load_1m: 9, cores: 2, build_limit: "load" };
     await report(base, "h1-agent", snapshot("box-1", busy)); // 2 -> 1
     await report(base, "h2-agent", snapshot("box-2", busy)); // 2 -> 1
     assert.equal((await takeSlot(base, "w1", { host: "box-1" })).status, 201);
     assert.equal((await takeSlot(base, "w2", { host: "box-2" })).status, 201);
     assert.equal((await takeSlot(base, "w3", { ...wish, wait: true })).status, 202);
     await later();
-    await report(base, "h1-agent", snapshot("box-1", { load_1m: 2.4, build_limit: 2 }));
+    await report(base, "h1-agent", snapshot("box-1", { ...busy, load_1m: 1.2 }));
     const list = await call(base, "w1", "GET", undefined);
     assert.equal(list.body.hosts.find((h) => h.host === "box-1").limit, raised);
     const asked = await takeSlot(base, "w3", { ...wish, wait: true });

@@ -49,6 +49,8 @@ test("schema: an unknown field, free text and a bad value are refused", () => {
     snapshot({ cores: 2.5 }),
     snapshot({ builds: -1 }),
     snapshot({ build_limit: 0 }),
+    snapshot({ build_limit: "2" }),
+    snapshot({ build_limit: "none" }),
     snapshot({ reply_to: 0 }),
     snapshot({ measured_at: "yesterday" }),
     snapshot({ usage: { tool: "claude", percent: 101, resets_at: null, measured_at: "2026-12-06T09:55:00Z" } }),
@@ -61,6 +63,9 @@ test("schema: an unknown field, free text and a bad value are refused", () => {
     null,
   ];
   for (const value of refused) assert.equal(parseSnapshot(value).ok, false, JSON.stringify(value));
+  // Issue #677: the build limit is a number, `off` or `load`.
+  for (const limit of [1, "off", "load", null])
+    assert.equal(parseSnapshot(snapshot({ build_limit: limit })).value?.build_limit, limit);
   // A missing optional field is null; the fixed fields stay.
   const small = parseSnapshot({ host: "h-1", measured_at: "2026-12-06T10:00:00Z", cores: 4 });
   assert.equal(small.ok, true);

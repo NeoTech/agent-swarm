@@ -64,8 +64,8 @@ function hostMachine(group) {
   const flags = view.flags.filter(flag => typeof flag === 'string' && flag !== 'stale' && flag !== 'usage-near-limit');
   if (fresh.some(item => item.flags.includes('usage-near-limit'))) flags.push('usage-near-limit');
   if (stale) flags.push('stale');
-  // Review of #443: the broker takes the build limit of the newest snapshot only (buildMax, build_limit.ts); the card does the same.
-  const limit = view.build_limit;
+  // Issue #677: the setting of the newest snapshot that has one, as the broker reads it (buildSetting, build_limit.ts). Only a number shows.
+  const limit = views.find(item => item.build_limit !== null && item.build_limit !== undefined)?.build_limit;
   return {host: group.host, agents: group.agents, view, stale, flags, limit};
 }
 const buildsRunning = machine => Number.isFinite(machine.view.builds) && machine.view.builds > 0;

@@ -365,6 +365,13 @@ fn text_of_a_slot_a_release_and_a_list() {
         format_list(&aged).unwrap(),
         "box-1 · 1/2 used (max 4)\n  slot 1 · w1 · until 2026-12-08T17:00:00Z · age 2h05m · limit 2026-12-08T17:00:00Z\n"
     );
+    // Issue #677: a host with no limit shows no number that looks like one.
+    let off = json!({"hosts": [{"host": "box-1", "mode": "off", "limit": 999, "max": 999, "used": 4, "slots": []},
+        {"host": "box-2", "mode": "fixed", "limit": 2, "max": 2, "used": 0, "slots": []}]});
+    assert_eq!(
+        format_list(&off).unwrap(),
+        "box-1 · 4 used (no limit)\nbox-2 · 0/2 used (max 2)\n"
+    );
     assert!(format_list(&json!({"hosts": []}))
         .unwrap()
         .contains("No host"));

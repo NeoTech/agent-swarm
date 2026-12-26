@@ -24,7 +24,9 @@ take:    ask for a build slot (the lease file:build/<host>/<n>). Exit 0 and the 
 release: free your slot and leave the waiting line. Nothing to free is not an error.
 list:    the hosts with limit, maximum and used slots, who holds each slot, and the waiting line.
          --jq <expression> filters the JSON answer of list (it implies --json); take and release refuse it.
-The broker, not this command, decides the limit. A slot does not run the build.
+The host decides its limit: [host] build_limit in config.toml is \"off\" (the default: no limit, a slot is only a
+record of who builds where), a number, or \"load\" (the broker sets the limit from the load of the host).
+A slot does not run the build.
 ";
 
 /// The time between two asks of a waiting agent. The broker drops a waiting entry after 120 seconds without an ask.

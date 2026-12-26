@@ -108,12 +108,13 @@ pub fn format_list(answer: &Value) -> Result<String, CoorError> {
         } else {
             ""
         };
-        writeln!(
-            text,
-            "{} · {used}/{limit} used (max {max}){stale}",
-            safe(name)
-        )
-        .map_err(|_| bad())?;
+        // Issue #677: a host with the setting `off` has no limit. A broker from before it sends no `mode`.
+        let count = if host["mode"] == "off" {
+            format!("{used} used (no limit)")
+        } else {
+            format!("{used}/{limit} used (max {max})")
+        };
+        writeln!(text, "{} · {count}{stale}", safe(name)).map_err(|_| bad())?;
         for slot in host["slots"].as_array().ok_or_else(bad)? {
             let (n, holder) = (
                 slot["n"].as_u64().ok_or_else(bad)?,

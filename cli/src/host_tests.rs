@@ -48,7 +48,7 @@ fn inputs() -> Inputs {
             runner: "idle",
         }),
         config: HostConfig {
-            build_limit: Some(3),
+            build_limit: Some(BuildLimit::Slots(3)),
             ..HostConfig::default()
         },
         usage: Some(UsageRecord {
@@ -251,6 +251,10 @@ fn the_host_table_is_checked() {
     for bad in [
         "[host]\nlabel = \"Box.example.com\"\n",
         "[host]\nbuild_limit = 0\n",
+        "[host]\nbuild_limit = -1\n",
+        "[host]\nbuild_limit = \"none\"\n",
+        "[host]\nbuild_limit = \"2\"\n",
+        "[host]\nbuild_limit = true\n",
         "[host]\ncapacity = \"lots\"\n",
         "[host]\nnote = \"free text\"\n",
     ] {
@@ -259,6 +263,26 @@ fn the_host_table_is_checked() {
             matches!(load_config(&home), Err(CoorError::Config(_))),
             "{bad}"
         );
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Issue #677: the setting goes to the broker as it is in config.toml, and a word shows without quotes.
+#[test]
+fn the_build_limit_is_a_number_off_or_load() {
+    let home = scratch("build-limit");
+    for (text, sent, shown) in [
+        ("build_limit = 2\n", json!(2), "builds 2/2 "),
+        ("build_limit = \"off\"\n", json!("off"), "builds 2/off "),
+        ("build_limit = \"load\"\n", json!("load"), "builds 2/load "),
+        ("", Value::Null, "builds 2/- "),
+    ] {
+        std::fs::write(home.join("config.toml"), format!("[host]\n{text}")).unwrap();
+        let mut planted = inputs();
+        planted.config = load_config(&home).unwrap();
+        let value = snapshot(&planted);
+        assert_eq!(value["build_limit"], sent, "{text}");
+        assert!(summary(&value).contains(shown), "{}", summary(&value));
     }
     let _ = std::fs::remove_dir_all(&home);
 }

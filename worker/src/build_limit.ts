@@ -1,15 +1,19 @@
-// The build slot limit of a host for NeoTech/agent-swarm#389 and #668: a pure step rule and the stored limit of each host; the rule is the proposal of those issues, no outside source.
+// The build slot limit of a host for NeoTech/agent-swarm#389, #668 and #677: the setting of the host (off, a fixed number, or load), a pure step rule for the load and its stored value; the rule is the proposal of those issues, no outside source.
 
 import type { LogStorage } from "./log.js";
-import type { HostGroup, HostView } from "./host_snapshot.js";
+import type { BuildLimit, HostGroup, HostView } from "./host_snapshot.js";
 
 /** One host as the build queue sees it. */
 export interface BuildHost {
   host: string;
-  /** The slots that the host gives now: the stored limit, at least `minLimit`, at most `max`. */
+  /** `off`: a slot is a record only. `fixed`: the number of the host. `load`: the broker steps the limit. */
+  mode: "off" | "fixed" | "load";
+  /** The slots that the host gives now. With `off` it is `MAX_SLOTS`, the highest slot number. */
   limit: number;
-  /** The configured maximum: `build_limit` of the newest snapshot, else its core count. */
+  /** The highest value of `limit` in this mode. */
   max: number;
+  /** The slots that the host can probably run now. It ranks the hosts for `any` and never refuses a slot. */
+  guess: number;
   stale: boolean;
   load_1m: number | null;
   cores: number;
@@ -18,9 +22,14 @@ export interface BuildHost {
 /** The highest slot number: the slot key allows `n` from 1 to 999 (`build_rules.ts`). */
 export const MAX_SLOTS = 999;
 
-/** The configured maximum of a host: the `build_limit` that its monitor reports, else the core count. From 1 to 999. */
-export function buildMax(snapshot: Pick<HostView, "build_limit" | "cores">): number {
-  return Math.min(MAX_SLOTS, Math.max(1, snapshot.build_limit ?? snapshot.cores));
+const slots = (n: number): number => Math.min(MAX_SLOTS, Math.max(1, n));
+
+/**
+ * The setting of a host: the one of the newest snapshot that has one, else `off` (NeoTech/agent-swarm#677). The agents of
+ * one host have their own settings folders. Thus an agent with no setting does not end the setting of a different agent.
+ */
+export function buildSetting(agents: readonly Pick<HostView, "build_limit">[]): BuildLimit {
+  return agents.find((view) => view.build_limit !== null)?.build_limit ?? "off";
 }
 
 /** The threads that one build slot needs, for the lowest limit of a host (NeoTech/agent-swarm#668). */
@@ -50,7 +59,7 @@ export function stepLimit(previous: number, max: number, load: number | null, co
   return kept;
 }
 
-/** The stored limit of each host and the broker time of the snapshot that set it. */
+/** The stored load limit of each host and the broker time of the snapshot that set it. */
 export class BuildLimits {
   constructor(private readonly storage: LogStorage) {
     storage.sql.exec(
@@ -58,33 +67,44 @@ export class BuildLimits {
     );
   }
 
+  /** The limit from the load of a host, between `minLimit` and its cores. A newer fresh snapshot steps it once. */
+  private loadLimit(host: string, view: HostView, waited: boolean): number {
+    const max = slots(view.cores);
+    const at = Date.parse(view.at);
+    const row = this.storage.sql.exec("SELECT slots, seen_ms FROM build_limits WHERE host = ?", host).toArray()[0];
+    const kept = row === undefined ? max : clamp(Number(row["slots"]), max, view.cores);
+    if (view.stale || (row !== undefined && at <= Number(row["seen_ms"]))) return kept;
+    const limit = stepLimit(kept, max, view.load_1m, view.cores, waited);
+    this.storage.sql.exec(
+      "INSERT INTO build_limits (host, slots, seen_ms) VALUES (?, ?, ?) ON CONFLICT(host) DO UPDATE SET slots = excluded.slots, seen_ms = excluded.seen_ms",
+      host,
+      limit,
+      at,
+    );
+    return limit;
+  }
+
   /**
-   * The hosts with their limits now. The newest snapshot of a host steps the limit once, when it is newer than the one
-   * that set the stored limit. Snapshots between two calls count once. A stale snapshot does not step the limit,
-   * but the lowest limit and the maximum also apply then. The broker clock decides on stale and on newer. `waited` says
-   * whether an agent in the waiting line can use the host.
+   * The hosts with their limits now. A fixed number is the limit. With `load` the newest snapshot of a host steps the
+   * limit once, when it is newer than the one that set the stored limit. Snapshots between two calls count once. A stale
+   * snapshot does not step the limit, but the lowest limit and the maximum also apply then. With `off` the same value is
+   * only the guess that ranks the host. The broker clock decides on stale and on newer. `waited` says whether an agent in
+   * the waiting line can use the host.
    */
   resolve(groups: readonly HostGroup[], waited: (host: string) => boolean): BuildHost[] {
     return this.storage.transactionSync(() =>
-      groups.flatMap((group) => {
+      groups.flatMap((group): BuildHost[] => {
         const view = group.agents[0];
         if (view === undefined) return [];
-        const max = buildMax(view);
-        const at = Date.parse(view.at);
-        const row = this.storage.sql
-          .exec("SELECT slots, seen_ms FROM build_limits WHERE host = ?", group.host)
-          .toArray()[0];
-        let limit = row === undefined ? max : clamp(Number(row["slots"]), max, view.cores);
-        if (!view.stale && (row === undefined || at > Number(row["seen_ms"]))) {
-          limit = stepLimit(limit, max, view.load_1m, view.cores, waited(group.host));
-          this.storage.sql.exec(
-            "INSERT INTO build_limits (host, slots, seen_ms) VALUES (?, ?, ?) ON CONFLICT(host) DO UPDATE SET slots = excluded.slots, seen_ms = excluded.seen_ms",
-            group.host,
-            limit,
-            at,
-          );
+        const about = { host: group.host, stale: view.stale, load_1m: view.load_1m, cores: view.cores };
+        const setting = buildSetting(group.agents);
+        if (typeof setting === "number") {
+          const limit = slots(setting);
+          return [{ ...about, mode: "fixed", limit, max: limit, guess: limit }];
         }
-        return [{ host: group.host, limit, max, stale: view.stale, load_1m: view.load_1m, cores: view.cores }];
+        const guess = this.loadLimit(group.host, view, waited(group.host));
+        if (setting === "load") return [{ ...about, mode: "load", limit: guess, max: slots(view.cores), guess }];
+        return [{ ...about, mode: "off", limit: MAX_SLOTS, max: MAX_SLOTS, guess }];
       }),
     );
   }
