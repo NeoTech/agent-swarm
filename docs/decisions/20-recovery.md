@@ -79,7 +79,8 @@ lease table in one SQLite transaction. Export only the fixed data fields.
 Exclude token tables, credentials, audit identity data, App secrets, and
 login configuration. Refuse an export during an active outage marker.
 Limit each snapshot to 8 MiB. A larger channel gives a visible error.
-A paged export needs a separate design for consistent snapshots.
+A paged export needs a separate design for consistent snapshots: see
+[630-backup-parts.md](630-backup-parts.md).
 
 Restore with `coor backup restore <file>` into an empty channel on a
 replacement broker with the same channel name. Validate the complete

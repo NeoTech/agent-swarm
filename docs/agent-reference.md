@@ -784,7 +784,8 @@ Cloudflare account. `--dry-run` prints the API calls and changes nothing.
 ## coor backup
 
 Role: admin. `export` writes a private snapshot file, `watch` writes one each
-hour, `restore` loads one into an empty channel.
+hour, `restore` loads one into an empty channel. A channel over 8 MiB is
+exported in parts, into one file.
 
     coor backup <export|watch|restore> <path>
 

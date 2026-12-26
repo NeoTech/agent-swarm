@@ -3,6 +3,7 @@
 import { readJsonText } from "./body.js";
 import { containsAdminSecret } from "./auth.js";
 import { ChannelBackup, MAX_BACKUP_BYTES } from "./backup.js";
+import { BackupRefused } from "./backup_rows.js";
 import { command } from "./forward.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import { BROKER_AGENT, type Envelope, errorResponse, refusalResponse } from "./protocol.js";
@@ -20,14 +21,15 @@ export async function operationsRoute(
   checkBody: (text: string) => Promise<void> = () => Promise.resolve(),
 ): Promise<Response> {
   const name = resource.join("/");
-  const expected = name === "backup/export" ? "GET" : "POST";
+  // GET gives the export in one snapshot. POST asks for one part of it (#630).
+  const methods = name === "backup/export" ? ["GET", "POST"] : ["POST"];
   if (!["backup/export", "backup/restore", "recovery/begin", "recovery/end"].includes(name))
     return errorResponse(404, "not_found", "unknown operation");
-  if (url.search !== "" || request.method !== expected)
+  if (url.search !== "" || !methods.includes(request.method))
     return errorResponse(400, "bad_request", "invalid operation method or query");
   let value: unknown = null;
   let text = "";
-  if (expected === "POST") {
+  if (request.method === "POST") {
     const input = await readJsonText(request, name === "backup/restore" ? MAX_BACKUP_BYTES : 1024);
     if (!input.ok) return refusalResponse(input.refusal);
     if (containsAdminSecret(secret, input.value))
@@ -71,12 +73,13 @@ export class Operations {
     try {
       if (path === "/backup/export") {
         if (this.recovery.active()) return errorResponse(409, "outage_active", "end the outage marker before export");
-        return Response.json(this.backup.export(channel, now), { headers: { "Cache-Control": "no-store" } });
+        const part = input["value"] ?? null;
+        const snapshot = part === null ? this.backup.export(channel, now) : this.backup.exportPart(channel, part, now);
+        return Response.json(snapshot, { headers: { "Cache-Control": "no-store" } });
       }
       if (path === "/backup/restore") {
         if (this.recovery.active()) return errorResponse(409, "outage_active", "end the outage marker before restore");
-        this.backup.restore(input["value"], channel, now);
-        return Response.json({ restored: true });
+        return Response.json(this.backup.restore(input["value"], channel, now));
       }
       const value = input["value"];
       if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("invalid outage marker");
@@ -116,13 +119,22 @@ export class Operations {
         publish(manual);
       } else return errorResponse(404, "not_found", "unknown operation");
       return Response.json({ ok: true, active: this.recovery.active() });
-    } catch {
-      console.error("coor: recovery or backup operation refused");
-      return errorResponse(
-        409,
-        "operation_refused",
-        "check the backup, the empty target, the outage marker and caller authorization",
+    } catch (error) {
+      // Only a BackupRefused has a text for the caller: a different error can hold snapshot or SQL text.
+      const known = error instanceof BackupRefused;
+      console.error(
+        `coor: ${path.slice(1)} refused:`,
+        known ? error.message : error instanceof Error ? error.name : "unknown error",
       );
+      return errorResponse(409, known ? error.code : "operation_refused", known ? error.message : cause(path));
     }
   }
+}
+
+/** The likely cause of a refusal with no text of its own. An outage marker and a missing permission have their own codes. */
+function cause(path: string): string {
+  if (path === "/backup/export") return "the broker could not read the channel for the export; see the broker log";
+  if (path === "/backup/restore")
+    return "the snapshot is not valid for this channel, or its export time is more than 5 minutes ahead of the broker";
+  return "check the outage marker and the caller authorization";
 }

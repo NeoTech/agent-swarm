@@ -89,7 +89,7 @@ test("invalid snapshots fail before any restore write", () => {
       copy.channel = "other/test";
     },
     (copy) => {
-      copy.format = 3;
+      copy.format = 4;
     },
     (copy) => {
       copy.secret = "unexpected";

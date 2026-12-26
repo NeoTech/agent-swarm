@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Fixed: `coor backup export` and `watch` work for a channel over 8 MiB
+  (#630).** The CLI gets such a channel in parts and writes one file.
+  `coor backup restore` takes that file. All messages, nonces, leases, queues
+  and holds are in it. A smaller channel gives the same file as before.
+  - Update the broker before the CLI. An older broker still refuses such a
+    channel, and it cannot restore a file in parts.
+  - A refused export or restore names its cause. The new code
+    `backup_too_large` has the size and the limit.
 - **New: a vote of named agents with `coor council` (#666).** `coor council
   seek "<question>" --voters "<id> <id> <id>"` counts only the answers of
   these agents. A council without `--voters` works as before. No broker change.
