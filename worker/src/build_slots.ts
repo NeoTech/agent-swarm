@@ -51,6 +51,20 @@ function slotsOf(state: Live, holder: string): LeaseInfo[] {
 
 const used = (state: Live, host: string): number => state.held.get(host)?.size ?? 0;
 
+/**
+ * The builds that a host can probably still start: it orders the hosts. The number of the host counts the builds that ran
+ * at its report, so only a slot that was taken at that time or later comes off it (NeoTech/agent-swarm#679). Without the
+ * number it is the guess of the broker less the used slots.
+ */
+function rankOf(state: Live, h: BuildHost): number {
+  const { free } = h;
+  if (free === null) return h.guess - used(state, h.host);
+  const later = [...(state.held.get(h.host)?.values() ?? [])].filter(
+    (l) => l.taken_at !== undefined && Date.parse(l.taken_at) >= free.at,
+  );
+  return free.builds - later.length;
+}
+
 /** `free`: the slots that the host can still give. `rank`: the slots that it can probably still run; it only orders the hosts, and can be below 0 on a host with no limit. */
 interface Room {
   free: number;
@@ -97,8 +111,7 @@ function choose(hosts: readonly BuildHost[], rooms: Map<string, Room>, wish: str
 function roomBehind(state: Live, ahead: readonly Waiting[]): Map<string, Room> {
   const rooms = new Map<string, Room>();
   for (const h of state.hosts) {
-    const taken = used(state, h.host);
-    rooms.set(h.host, { free: h.limit - taken, rank: h.guess - taken });
+    rooms.set(h.host, { free: h.limit - used(state, h.host), rank: rankOf(state, h) });
   }
   for (const w of ahead) {
     const pick = choose(state.hosts, rooms, w.host);

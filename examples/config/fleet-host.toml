@@ -34,6 +34,13 @@ label = "rack-a-01"
 #         load: the limit stays at the core count, so set a number there.
 # Default: "off". Set the same value in each settings folder of the host.
 build_limit = 2
+# How coor reads the number of builds that this host can start now, for
+# coor queue build take --any:
+# "buildq": from buildq --status;
+# a list:   the words of a command that prints one whole number, for example
+#           ["my-queue", "--free"]. No shell reads it.
+# Default: no number. The broker then makes a guess from the load.
+free_builds = "buildq"
 # The declared capacity: "none", "review-only", "one-build" or "full".
 # Default: the result of the last coor preflight of this agent.
 capacity = "one-build"

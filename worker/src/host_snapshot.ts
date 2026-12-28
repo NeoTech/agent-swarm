@@ -65,6 +65,8 @@ export interface HostSnapshot {
   builds: number | null;
   /** The build slot setting of the host (docs/protocol.md, section 30). `null`: this agent has no setting. */
   build_limit: BuildLimit | null;
+  /** The builds that the build queue of the host can start now (#679). `null`: this agent did not measure it. */
+  free_builds: number | null;
   runner: (typeof RUNNER_STATES)[number] | null;
   usage: UsageReading | null;
   /** The windows of #374: `null` without a reading, `[]` for a local model (no window), else one entry for each window of the profile. */
@@ -83,6 +85,7 @@ const KEYS: readonly (keyof HostSnapshot)[] = [
   "disk_free_mb",
   "builds",
   "build_limit",
+  "free_builds",
   "runner",
   "usage",
   "windows",
@@ -159,8 +162,8 @@ export function parseSnapshot(value: unknown): Result<HostSnapshot> {
   const load = field("load_1m");
   if (load !== null && (typeof load !== "number" || !Number.isFinite(load) || load < 0 || load > MAX_COUNT))
     return BAD("load_1m must be a number from 0 or null");
-  for (const key of ["memory_free_mb", "disk_free_mb", "builds"] as const)
-    if (field(key) !== null && !isWhole(field(key), 0, key === "builds" ? MAX_COUNT : MAX_MB))
+  for (const key of ["memory_free_mb", "disk_free_mb", "builds", "free_builds"] as const)
+    if (field(key) !== null && !isWhole(field(key), 0, key.endsWith("builds") ? MAX_COUNT : MAX_MB))
       return BAD(`${key} must be a whole number from 0 or null`);
   const limit = field("build_limit");
   if (limit !== null && !oneOf(BUILD_LIMIT_WORDS, limit) && !isWhole(limit, 1, MAX_COUNT))
@@ -229,6 +232,8 @@ export function hostView(agent: string, body: string, at: number, now: number): 
   const snapshot = JSON.parse(body) as HostSnapshot;
   // A row kept before #374 has no `windows`.
   snapshot.windows ??= null;
+  // A row kept before #679 has no `free_builds`.
+  snapshot.free_builds ??= null;
   const age = Math.max(0, now - at);
   const stale = age > HOST_STALE_MS;
   return {
@@ -358,6 +363,7 @@ export class HostDesk {
         disk_free_mb: view.disk_free_mb,
         builds: view.builds,
         build_limit: view.build_limit,
+        free_builds: view.free_builds,
         runner_busy: view.runner === null ? null : view.runner === "busy",
         usage_percent: view.usage?.percent ?? null,
         capacity: view.capacity,

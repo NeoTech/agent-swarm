@@ -40,4 +40,5 @@ This record changes the limit rule of [record 389](389-build-slots.md) and [reco
 ## Not done
 
 Item 4 of the issue ("Later"): the build queue of a host reports how many builds it can start now. It needs a new
-snapshot field and an interface to the build queue. It is issue #679.
+snapshot field and an interface to the build queue. It is issue #679
+([record 679](679-host-free-builds.md)).

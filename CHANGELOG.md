@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **New: a host reports how many builds it can start now (#679).** `coor queue
+  build take --any` then orders the hosts by this number, not by a guess from
+  the load. Update the broker first.
+  - Set `[host] free_builds = "buildq"` in `config.toml` for a host with
+    [buildq](https://github.com/NeoTech/buildq). For a different build queue,
+    set the words of a command that prints one whole number.
+  - Without the setting nothing changes. The number never sets a limit and never
+    refuses a slot.
+  - The broker lists the new feature `free-builds`. `coor monitor` sends the
+    number only to a broker with it.
 - Fix: `coor agent run` could start a session although a `HOLD` waited behind
   other messages, when one cursor write on a slow disk needed more than 250 ms
   (#688). The quiet time of the last check before a session now counts only

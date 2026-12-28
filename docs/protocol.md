@@ -915,6 +915,7 @@ lists the optional features of the broker in `features`:
 | `build-slots` | `POST .../build` and `GET .../build` | 30 |
 | `churn` | `GET .../churn` and `POST .../churn/clear` | 7 |
 | `client-kind` | the `X-Coor-Client-Kind` header of the stream and the `client_kind` and `wrap` fields of presence | 16 |
+| `free-builds` | the `free_builds` field of the host snapshot | 29 |
 | `host-metrics` | `POST .../host` and `GET .../host` | 29 |
 | `inbox` | the console inbox | 21 |
 | `login` | the GitHub device login | 17 |
@@ -1711,7 +1712,7 @@ has no counter history.
 | `open_streams` | Open streams with a token that has not expired. Several streams can belong to one agent. |
 | `queues.<kind>.depth` | Waiting and reserved entries for `review` or `merge`. Active leases do not count. |
 | `queues.<kind>.oldest_age_ms` | Age of the oldest pending entry in broker milliseconds. `null` for an empty queue or an entry without an enqueue time. |
-| `hosts.<agent>` | The newest host snapshot of each agent (section 29): `host` (the opaque label), `age_ms`, `stale`, `load_1m`, `cores`, `memory_free_mb`, `disk_free_mb`, `builds`, `build_limit`, `runner_busy`, `usage_percent`, `capacity` and `endpoint_up`. A stale snapshot keeps its values and has `stale: true`. |
+| `hosts.<agent>` | The newest host snapshot of each agent (section 29): `host` (the opaque label), `age_ms`, `stale`, `load_1m`, `cores`, `memory_free_mb`, `disk_free_mb`, `builds`, `build_limit`, `free_builds`, `runner_busy`, `usage_percent`, `capacity` and `endpoint_up`. A stale snapshot keeps its values and has `stale: true`. |
 | `hold.hold` | `true` when the channel has a manual merge hold or a red-main hold (section 20). Otherwise `false`. |
 | `hold.reason` | The manual hold reason, the text of the red-main hold, or `null` when no hold is set. |
 | `hold.source` | `"manual"` for a manual hold (it comes first), `"main_red"` for a red-main hold, or `null`. |
@@ -3184,6 +3185,7 @@ name or a user name: the pattern cannot stop a name without dots.
 | `disk_free_mb` | free disk of the current work folder in MB (10^6 bytes), or `null` |
 | `builds` | running `cargo` and `rustc` processes, or `null` |
 | `build_limit` | `[host] build_limit`: a whole number from 1, `off` or `load` (section 30), or `null` without a setting. A broker from before #677 refuses the two words |
+| `free_builds` | the builds that the build queue of the host can start now (see **Free builds**): a whole number from 0, or `null`. Send it only to a broker with the feature `free-builds` |
 | `runner` | the self-hosted GitHub runner: `idle`, `busy`, `none`, or `null` |
 | `usage` | `{tool, percent, resets_at, measured_at}` of the agent's own tool: the highest window (kept for one release for older clients), or `null` |
 | `windows` | each usage window of the agent's own tool (see **Usage windows**): a list of at most 6, `[]` for a local model, or `null` without a reading |
@@ -3200,6 +3202,25 @@ snapshot older than 15 minutes (three missed monitor heartbeats) is
 cores), `low-memory` (below 512 MB), `low-disk` (below 5000 MB) and
 `usage-near-limit` (85 % or more). The broker keeps the newest 24 snapshots
 of each agent for at most 24 hours.
+
+**Free builds** (#679). A host with its own build queue knows how many builds
+it can start now. `[host] free_builds` in `config.toml` says how coor reads
+this number:
+
+| `free_builds` | What coor does |
+| --- | --- |
+| no setting | it runs nothing and sends no number |
+| `"buildq"` | it runs `buildq --status` ([buildq](https://github.com/NeoTech/buildq)). The number is the highest number of builds less the running ones. It is 0 for a paused queue, a mistake in the config file of buildq, too little free memory, and when a build waits |
+| a list, for example `["my-queue", "--free"]` | it runs this command, without a shell. The command prints one whole number from 0 to 1000000 |
+
+The command runs at each snapshot, with a limit of 5 seconds. When it fails or
+its output has no number, the snapshot goes out without the field, and the
+monitor prints one line. It prints the same line again only after a good
+number. Only the number leaves the host: no output, name or path. An older
+broker refuses a snapshot with an unknown field. Thus the client runs the
+command and sends the field only when `/health` lists `free-builds`. The
+monitor must find the program: a service can have a shorter `PATH` than your
+terminal.
 
 **Usage source.** The usage comes only from the agent's own tool: the last
 `coor preflight` of this agent writes the worst reading of the tool that it
@@ -3285,7 +3306,8 @@ agent with `[host] report = false` answers `METRICS refused: host report
 off`.
 
 **`[host]` table** of `config.toml`: `label` (opaque label), `build_limit`
-(a number from 1, `"off"` or `"load"`; section 30), `capacity` (a capacity level), `report` (`true` by default).
+(a number from 1, `"off"` or `"load"`; section 30), `free_builds`
+(`"buildq"` or a list of words; see **Free builds**), `capacity` (a capacity level), `report` (`true` by default).
 Another key is a config error.
 
 ## 30. Build slots
@@ -3338,6 +3360,15 @@ last limit that the broker kept for the host, and does not go up. With `off` the
 order of the hosts for `any` uses the same value less the used slots. For a
 limit on such a host, set a number.
 
+**Free builds.** A snapshot can have `free_builds`, the builds that the build
+queue of the host can start now (section 29, issue #679, decision record
+`docs/decisions/679-host-free-builds.md`). The broker uses it only to order the
+hosts for `any`. It never changes a limit and never refuses a slot. The broker
+reads the newest snapshot of the host that has the number and is not stale. The
+number counts the builds that ran at that time. Thus the broker takes off it
+only the slots that were taken at the broker time of that snapshot or later.
+Without a number the order comes from the limit, as before.
+
 **Take.** `POST .../build` with `{}`, `{"any": true}` or `{"host": "<label>"}`,
 and the optional `"wait": true` (role `lease`). Another field, a bad label,
 both `host` and `any`, or a `wait` that is not a boolean: `400`. The holder
@@ -3350,7 +3381,9 @@ is the agent of the token. The token lease limit of section 13 counts a slot.
 - Else the broker takes the lowest free slot number of the named host, or of
   the host with the most room (the label breaks a tie). The room is the limit
   less the used slots. For a host with `off` the broker uses the limit that
-  `load` would give: it orders the hosts and refuses nothing. The answer is
+  `load` would give: it orders the hosts and refuses nothing. When a host
+  reports its free builds, this number orders it in place of the room, for each
+  setting (see **Free builds** above). The answer is
   `201` with the lease object of section 8, and one `lease` message.
 - A host that is named and has no snapshot: `404 unknown_host`.
 - No free slot, no `wait`: `409 build_full` with `hosts: [{host, limit, used}]`.

@@ -388,6 +388,10 @@ fn the_summary_has_only_numbers_and_fixed_words() {
         summary(&view),
         "host h-0a1b2c3d load 1.23/8 mem 2048 MB disk 42000 MB builds 2/3 runner idle usage claude 61% capacity full [stale, usage-near-limit]"
     );
+    // Issue #679: the free builds show when the host gave the number.
+    view["flags"] = json!([]);
+    view["free_builds"] = json!(0);
+    assert!(summary(&view).ends_with(" capacity full free builds 0"));
     assert_eq!(
         summary(&json!({"host": "lab-7", "cores": 4})),
         "host lab-7 load -/4 mem - MB disk - MB builds -/- runner - usage - capacity -"

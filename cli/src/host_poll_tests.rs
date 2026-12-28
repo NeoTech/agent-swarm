@@ -219,3 +219,69 @@ fn an_old_poll_is_not_answered() {
     assert!(age(&now).is_some_and(|age| age < MAX_POLL_AGE));
     assert!(age("not a time").is_none());
 }
+
+/// Settings with a home of their own and this `[host]` table.
+fn settings_with(name: &str, host: &str) -> Settings {
+    let home = std::env::temp_dir().join(format!("coor-poll-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        home.join("config.toml"),
+        format!("worker_url = \"http://127.0.0.1:1\"\nchannel = \"acme/widgets\"\nagent_id = \"worker-one\"\n[host]\nlabel = \"lab-7\"\n{host}"),
+    )
+    .unwrap();
+    let flags = settings::Overrides {
+        home: Some(home.to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    settings::load(&flags, &|_| None).unwrap()
+}
+
+/// Issue #679: an older broker refuses the field, so only a broker with the feature gets it.
+#[test]
+fn the_free_builds_go_out_only_to_a_broker_that_takes_them() {
+    let words = if cfg!(windows) {
+        "[\"cmd\", \"/C\", \"echo 2\"]"
+    } else {
+        "[\"echo\", \"2\"]"
+    };
+    let settings = settings_with("free", &format!("free_builds = {words}\n"));
+    let (sent, why) = body(&settings, None, true).unwrap();
+    assert_eq!((&sent["free_builds"], why), (&json!(2), None));
+    let (sent, why) = body(&settings, None, false).unwrap();
+    assert_eq!((sent.get("free_builds"), why), (None, None));
+
+    let mut host = MonitorHost::default();
+    for (features, on, free) in [
+        (json!(["free-builds", "host-metrics"]), true, true),
+        (json!(["host-metrics"]), true, false),
+        (json!([]), false, false),
+    ] {
+        assert_eq!(
+            host.connect(&json!({"features": features}), &settings),
+            None
+        );
+        assert_eq!((host.on, host.free), (on, free), "{features}");
+    }
+    let _ = std::fs::remove_dir_all(&settings.home);
+}
+
+/// Issue #679: a build queue that does not answer costs the number only, never the snapshot.
+#[test]
+fn a_failed_command_leaves_the_field_out_and_gives_one_note() {
+    let settings = settings_with("failed", "free_builds = [\"coor-no-such-program-679\"]\n");
+    let (sent, why) = body(&settings, None, true).unwrap();
+    assert_eq!(sent.get("free_builds"), None);
+    assert_eq!(sent["host"], "lab-7");
+    let why = why.unwrap();
+    assert!(
+        why.starts_with("no number of free builds: cannot run coor-no-such-program-679"),
+        "{why}"
+    );
+    let mut host = MonitorHost::default();
+    assert_eq!(host.tell(Some(why.clone())), Some(why.clone()));
+    assert_eq!(host.tell(Some(why.clone())), None);
+    // After a good number the same failure is a new fact.
+    assert_eq!(host.tell(None), None);
+    assert_eq!(host.tell(Some(why.clone())), Some(why));
+    let _ = std::fs::remove_dir_all(&settings.home);
+}

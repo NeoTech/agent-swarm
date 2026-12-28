@@ -1,7 +1,13 @@
-// The build slot limit of a host for NeoTech/agent-swarm#389, #668 and #677: the setting of the host (off, a fixed number, or load), a pure step rule for the load and its stored value; the rule is the proposal of those issues, no outside source.
+// The build slot limit of a host for NeoTech/agent-swarm#389, #668, #677 and #679: the setting of the host (off, a fixed number, or load), a pure step rule for the load and its stored value; the rule is the proposal of those issues, no outside source.
 
 import type { LogStorage } from "./log.js";
 import type { BuildLimit, HostGroup, HostView } from "./host_snapshot.js";
+
+/** The number that the build queue of a host reported, and the broker time of that report in ms. */
+export interface FreeBuilds {
+  builds: number;
+  at: number;
+}
 
 /** One host as the build queue sees it. */
 export interface BuildHost {
@@ -14,6 +20,8 @@ export interface BuildHost {
   max: number;
   /** The slots that the host can probably run now. It ranks the hosts for `any` and never refuses a slot. */
   guess: number;
+  /** The builds that the host said it can start (NeoTech/agent-swarm#679). With it the broker does not use `guess`. */
+  free: FreeBuilds | null;
   stale: boolean;
   load_1m: number | null;
   cores: number;
@@ -30,6 +38,17 @@ const slots = (n: number): number => Math.min(MAX_SLOTS, Math.max(1, n));
  */
 export function buildSetting(agents: readonly Pick<HostView, "build_limit">[]): BuildLimit {
   return agents.find((view) => view.build_limit !== null)?.build_limit ?? "off";
+}
+
+/**
+ * The free builds of a host: from the newest snapshot that has the number and is not stale, else `null`. As for the
+ * setting, an agent that does not send the number does not end the number of a different agent of the host.
+ */
+export function freeBuilds(agents: readonly Pick<HostView, "free_builds" | "stale" | "at">[]): FreeBuilds | null {
+  for (const view of agents)
+    if (typeof view.free_builds === "number" && !view.stale)
+      return { builds: view.free_builds, at: Date.parse(view.at) };
+  return null;
 }
 
 /** The threads that one build slot needs, for the lowest limit of a host (NeoTech/agent-swarm#668). */
@@ -96,7 +115,8 @@ export class BuildLimits {
       groups.flatMap((group): BuildHost[] => {
         const view = group.agents[0];
         if (view === undefined) return [];
-        const about = { host: group.host, stale: view.stale, load_1m: view.load_1m, cores: view.cores };
+        const free = freeBuilds(group.agents);
+        const about = { host: group.host, free, stale: view.stale, load_1m: view.load_1m, cores: view.cores };
         const setting = buildSetting(group.agents);
         if (typeof setting === "number") {
           const limit = slots(setting);

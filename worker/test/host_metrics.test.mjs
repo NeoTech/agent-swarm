@@ -16,6 +16,7 @@ const snapshot = (fields = {}) => ({
   disk_free_mb: 50_000,
   builds: 1,
   build_limit: 2,
+  free_builds: null,
   runner: "idle",
   usage: { tool: "claude", percent: 42, resets_at: "2026-12-06T15:00:00Z", measured_at: "2026-12-06T09:55:00Z" },
   windows: null,
@@ -51,6 +52,10 @@ test("schema: an unknown field, free text and a bad value are refused", () => {
     snapshot({ build_limit: 0 }),
     snapshot({ build_limit: "2" }),
     snapshot({ build_limit: "none" }),
+    snapshot({ free_builds: -1 }),
+    snapshot({ free_builds: 1.5 }),
+    snapshot({ free_builds: "2" }),
+    snapshot({ free_builds: 1_000_001 }),
     snapshot({ reply_to: 0 }),
     snapshot({ measured_at: "yesterday" }),
     snapshot({ usage: { tool: "claude", percent: 101, resets_at: null, measured_at: "2026-12-06T09:55:00Z" } }),
@@ -66,6 +71,9 @@ test("schema: an unknown field, free text and a bad value are refused", () => {
   // Issue #677: the build limit is a number, `off` or `load`.
   for (const limit of [1, "off", "load", null])
     assert.equal(parseSnapshot(snapshot({ build_limit: limit })).value?.build_limit, limit);
+  // Issue #679: the free builds are a whole number from 0.
+  for (const free of [0, 3, null])
+    assert.equal(parseSnapshot(snapshot({ free_builds: free })).value?.free_builds, free);
   // A missing optional field is null; the fixed fields stay.
   const small = parseSnapshot({ host: "h-1", measured_at: "2026-12-06T10:00:00Z", cores: 4 });
   assert.equal(small.ok, true);
@@ -111,6 +119,16 @@ test("endpoint: only the #355 state words up and down are taken, and the gauge i
   );
   assert.equal("endpoint_ok" in gauges.hosted, false);
   assert.equal(desk.read("local-down", T0).snapshot.endpoint, "down");
+});
+
+test("free builds: a row from before the field is null, and the gauge has the number (#679)", () => {
+  const T0 = Date.UTC(2026, 11, 26, 10);
+  const old = snapshot();
+  delete old.free_builds;
+  assert.equal(hostView("worker-one", JSON.stringify(old), T0, T0).free_builds, null);
+  const desk = new HostDesk(storage());
+  desk.store("worker-one", parseSnapshot(snapshot({ free_builds: 3 })).value, T0);
+  assert.equal(desk.gauges(T0)["worker-one"].free_builds, 3);
 });
 
 test("stale: an old snapshot is stale in the read, the groups and the gauges; history is bounded", () => {

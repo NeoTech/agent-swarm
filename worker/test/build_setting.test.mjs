@@ -1,7 +1,7 @@
-// The build slot setting of a host (NeoTech/agent-swarm#677): off (the default), a fixed number or load; the order of the hosts for any; local workerd and an in-memory SQLite database only.
+// The build slot setting of a host (NeoTech/agent-swarm#677): off (the default), a fixed number or load; the order of the hosts for any, also by the free builds that a host reports (#679); local workerd and an in-memory SQLite database only.
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
-import { BuildLimits, MAX_SLOTS, buildSetting } from "../dist/build_limit.js";
+import { BuildLimits, MAX_SLOTS, buildSetting, freeBuilds } from "../dist/build_limit.js";
 import { auth, startBroker } from "./support/broker.mjs";
 import { storage } from "./support/sqlite.mjs";
 
@@ -15,6 +15,7 @@ const agent = (build_limit, over = {}) => ({
   load_1m: 9,
   cores: 8,
   build_limit,
+  free_builds: null,
   ...over,
 });
 const resolve = (limits, ...agents) => limits.resolve([{ host: "h1", agents }], nobody)[0];
@@ -59,6 +60,24 @@ test("no load (Windows): with load the limit stays at the cores, with off the gu
       const host = resolve(limits, agent(setting, { load_1m: null, at }));
       assert.deepEqual([host.mode, host.limit, host.guess], [setting, limit, 8]);
     }
+  }
+});
+
+test("free builds: the newest number that is not stale counts; the guess and the limit do not change", () => {
+  const at = new Date(NOW - 1000).toISOString();
+  assert.equal(freeBuilds([agent("off")]), null);
+  assert.equal(freeBuilds([agent("off", { free_builds: 3, stale: true })]), null);
+  assert.deepEqual(freeBuilds([agent(null), agent(null, { free_builds: 0, at }), agent(null, { free_builds: 5 })]), {
+    builds: 0,
+    at: NOW - 1000,
+  });
+  for (const [setting, limit] of [
+    ["off", MAX_SLOTS],
+    ["load", 7],
+    [2, 2],
+  ]) {
+    const host = resolve(new BuildLimits(storage()), agent(setting, { free_builds: 0 }));
+    assert.deepEqual([host.limit, host.free?.builds], [limit, 0]);
   }
 });
 
@@ -121,4 +140,40 @@ test("route: an agent with no setting does not end the fixed number of a differe
   await report(base, "h2-agent", "box-1");
   assert.equal((await take(base, "w1")).status, 201);
   assert.equal((await take(base, "w2")).body.error.code, "build_full");
+});
+
+// Issue #679: the build queue of the host says how many builds it can start.
+test("route: any follows the free builds of the hosts, not the guess from the load", async () => {
+  const base = channel();
+  // The guess is 4 for idle and 1 for busy: without the numbers idle would be first.
+  await report(base, "h1-agent", "idle", { load_1m: 0, free_builds: 0 });
+  await report(base, "h2-agent", "busy", { load_1m: 50, cores: 2, free_builds: 2 });
+  assert.equal((await take(base, "w1", { any: true })).body.key, "file:build/busy/1");
+  assert.equal((await take(base, "w2", { any: true })).body.key, "file:build/busy/2");
+  // Both have no room now: the label breaks the tie, and a host with no limit refuses nothing.
+  assert.equal((await take(base, "w3", { any: true })).body.key, "file:build/busy/3");
+  assert.equal((await take(base, "w4", { any: true })).body.key, "file:build/idle/1");
+});
+
+test("route: a slot from before the report does not come off the number of the host", async () => {
+  const base = channel();
+  for (const who of ["w1", "w2"]) {
+    await report(base, "h1-agent", "box-1");
+    assert.equal((await take(base, who, { host: "box-1" })).status, 201);
+  }
+  // The clock of the broker has whole milliseconds: the report must be later than the slots.
+  await new Promise((done) => setTimeout(done, 20));
+  // box-1 has room for 2 more next to its 2 slots; box-2 has a guess of 1.
+  await report(base, "h1-agent", "box-1", { free_builds: 2 });
+  await report(base, "h2-agent", "box-2", { cores: 1, load_1m: 0 });
+  assert.equal((await take(base, "w3", { any: true })).body.key, "file:build/box-1/3");
+  assert.equal((await take(base, "w4", { any: true })).body.key, "file:build/box-1/4");
+  assert.equal((await take(base, "w5", { any: true })).body.key, "file:build/box-2/1");
+});
+
+test("route: the number never gives a slot above the limit of the host", async () => {
+  const base = channel();
+  await report(base, "h1-agent", "box-1", { build_limit: 1, free_builds: 9 });
+  assert.equal((await take(base, "w1", { any: true })).status, 201);
+  assert.equal((await take(base, "w2", { any: true })).body.error.code, "build_full");
 });

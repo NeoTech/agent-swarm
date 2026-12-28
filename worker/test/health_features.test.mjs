@@ -40,6 +40,8 @@ const PROBES = {
   churn: ["GET", "churn"],
   // #463: the client kind is a field of the presence route.
   "client-kind": ["GET", "presence"],
+  // #679: `free_builds` is a field of the host snapshot.
+  "free-builds": ["GET", "host"],
   "host-metrics": ["GET", "host"],
   inbox: ["GET", "inbox"],
   login: ["GET", "login/config"],

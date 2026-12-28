@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::channel::Channel;
 use crate::error::CoorError;
+use crate::host_free::FreeBuilds;
 use crate::host_label::{host_label, machine_id};
 use crate::preflight::Outcome;
 use crate::preflight_checks::{run_limited, Host, PROBE_TIMEOUT};
@@ -85,6 +86,8 @@ pub struct HostConfig {
     pub label: Option<String>,
     /// The limit of the build slots of this host. Without it the broker sets no limit.
     pub build_limit: Option<BuildLimit>,
+    /// Where the number of builds that this host can start now comes from (#679). Without it no number goes out.
+    pub free_builds: Option<FreeBuilds>,
     /// The declared capacity level. Without it, the last preflight result gives the level.
     pub capacity: Option<String>,
     /// `false`: `coor monitor` sends no snapshot. A poll still gets a clear answer.
@@ -135,6 +138,11 @@ pub fn load_config(home: &Path) -> Result<HostConfig, CoorError> {
     if config.build_limit.as_ref().is_some_and(|l| !l.is_valid()) {
         return Err(bad(
             "build_limit must be a number from 1, \"off\" or \"load\"".into(),
+        ));
+    }
+    if config.free_builds.as_ref().is_some_and(|f| !f.is_valid()) {
+        return Err(bad(
+            "free_builds must be \"buildq\" or the list of the words of a command".into(),
         ));
     }
     if let Some(level) = config.capacity.as_deref() {
@@ -373,6 +381,9 @@ pub fn summary(view: &Value) -> String {
         usage,
         view["capacity"].as_str().unwrap_or("-"),
     );
+    if let Some(free) = view["free_builds"].as_u64() {
+        line.push_str(&format!(" free builds {free}"));
+    }
     if let Some(flags) = view["flags"].as_array().filter(|f| !f.is_empty()) {
         let words: Vec<&str> = flags.iter().filter_map(Value::as_str).collect();
         line.push_str(&format!(" [{}]", words.join(", ")));
