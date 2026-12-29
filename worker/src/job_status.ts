@@ -131,7 +131,9 @@ export class JobTable {
 
   /** Each running job, oldest first. */
   views(now: number): JobView[] {
-    const rows = this.storage.sql.exec("SELECT * FROM jobs ORDER BY started_ms, owner, name").toArray();
+    const rows = this.storage.sql
+      .exec("SELECT * FROM jobs WHERE started_ms >= ? ORDER BY started_ms, owner, name", now - RETENTION_MS)
+      .toArray();
     return rows.map((row) => jobView(row, now));
   }
 

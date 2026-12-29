@@ -22,6 +22,7 @@ import { webConsoleClients, webConsoleClientsStyle } from "./web_console_clients
 import { webConsolePreflight, webConsolePreflightStyle } from "./web_console_preflight.js";
 import { webConsoleView } from "./web_console_view.js";
 import { webConsoleScroll } from "./web_console_scroll.js";
+import { webConsoleVisible } from "./web_console_visible.js";
 
 export function webConsolePage(writable: boolean): string {
   return `<!doctype html>
@@ -95,6 +96,7 @@ ${writable ? webConsoleSendPanel + webConsoleHelp : "<p>Read-only access.</p>"}
 const fullDetails = ${writable};
 const LEASE_AGES = ${JSON.stringify(leaseAges)};
 const ROLE_HELP = ${JSON.stringify(roleHelp)};
+${webConsoleVisible}
 ${webConsoleGithub}
 const inboxWritable = ${writable};
 ${webConsoleInbox}
@@ -122,7 +124,7 @@ async function call(path, options = {}) {
   return response.json();
 }
 async function refresh() {
-  if (!base || busy) return;
+  if (!base || busy || pageHidden()) return;
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
@@ -182,7 +184,7 @@ async function loadChannels() {
 }
 ${writable ? webConsoleSend : ""}
 el('load').disabled = true;
-void loadChannels();
-setInterval(() => { void refresh(); }, 5000);
+whenShown(() => { void loadChannels(); });
+everyShown(() => { void refresh(); }, 5000);
 </script></html>`;
 }

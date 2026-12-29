@@ -20,6 +20,20 @@ before normal traffic reaches a Free limit. See
 [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
 and [Durable Object pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/).
 
+**The number to watch is Storage Rows Read** of Durable Objects, on the
+**Billable usage** page of the account. Look at the rows of one day:
+
+- Workers Paid includes 25 billion rows read per month. This is about 800
+  million per day. Workers Free allows 5 million per day.
+- A web console that is open and shown all day makes about 17,000
+  snapshots. With 200 agents, each one reads about 4,000 rows: about 70
+  million rows per day. A hidden tab makes no request.
+- If the number is much higher, close the console pages for one hour and
+  look again. Then [count the rows of each route](performance.md#rows-read).
+
+Watch **Storage Rows Written** too. The Paid plan includes 50 million per
+month, and a written row costs as much as 1,000 read rows.
+
 ### Dashboard setup
 
 1. Select the account. Open **Workers & Pages** and set up the
@@ -617,7 +631,9 @@ Use a separate broker if users must have different channel access.
    and password in the browser prompt. Select a channel from the list.
    Select Other to enter `owner/repo`. The browser remembers the last choice.
    If the list has one channel, the page opens it at once. The page updates
-   each 5 seconds and shows the time of the last successful update.
+   each 5 seconds and shows the time of the last successful update. It
+   makes no request while its tab is hidden, and updates at once when the
+   tab is shown again.
    A full user can send to one agent or
    `all`. A fleet send needs confirmation. A read-only user has no send box.
 

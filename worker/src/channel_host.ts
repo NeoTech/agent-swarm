@@ -32,7 +32,7 @@ export function serveHost(
     return Response.json({ snapshot: view }, { headers: NO_STORE });
   }
   if (url.pathname === "/host/read" && method === "GET") {
-    desk.hosts.purge(now);
+    desk.tidy(now);
     return Response.json(desk.hosts.read(url.searchParams.get("agent"), now), { headers: NO_STORE });
   }
   return null;

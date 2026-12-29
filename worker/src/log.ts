@@ -302,6 +302,11 @@ export class MessageLog {
     return this.metaNum("last_seq");
   }
 
+  /** The sequence number of the newest message that the retention deleted, or 0. */
+  purgedThrough(): number {
+    return this.metaNum("purged_through");
+  }
+
   /** The count of kept messages with a seq larger than `after`. */
   countAfter(after: number): number {
     const rows = this.storage.sql.exec("SELECT COUNT(*) AS n FROM messages WHERE seq > ?", after).toArray();

@@ -857,17 +857,17 @@ and the idle limit are written at most once a minute. Both consoles also
 read public health every 30 seconds, not at each snapshot. This adds about
 30 health requests for each 15 minutes of an idle session and one at
 startup. The initial check adds one feed request.
-Sends, sign-in and backlog pages add requests.
+Sends, sign-in and backlog pages add requests. The web page makes no
+request while its tab is hidden (#691). It asks at once when the tab is
+shown again.
 
 The fleet has at most 512 entries. Unread counts stop at 100 plus a flag.
-The target remains about 10 agents. At 10 agents, the 180 snapshots of
-15 minutes examine at most about 186,000 matching rows for unread counts,
-plus state, log and metric rows. This is six times the earlier estimate
-for a 30-second poll, which fit the daily request and row budgets in
-[the broker decision](decisions/2-broker-worker.md). The 5-second poll is
-not proven against those budgets
-(`docs/decisions/238-live-fleet-list.md`, Known limits). Other broker use
-consumes the same account budget. A large backlog, many console sessions,
+The broker keeps the newest unread numbers and the activity events in
+memory, so a snapshot reads only what is new (#691). With 200 agents and
+20,000 messages, one snapshot reads about 3,900 rows, and about 12,800
+after a start of the channel object. A test keeps these limits: see
+[Rows read](performance.md#rows-read). Other broker use consumes the same
+account budget. A large backlog, many console sessions,
 or a full 512-agent fleet needs a separate cost estimate. This change does
 not prove production billing for every possible workload.
 

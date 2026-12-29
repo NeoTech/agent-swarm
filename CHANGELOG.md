@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Fix: the broker reads far fewer database rows, which Cloudflare bills
+  (#691).** On a channel with 200 agents and 20,000 messages, one console
+  snapshot read about 270,000 rows. It now reads about 3,900, and about 12,800
+  after a start of the broker. A send, a lease call and a heartbeat each read at
+  least 1,200 rows less. A presence request reads 500 rows, not 4,900.
+  - The answers do not change. Only `coor presence` no longer shows a host
+    snapshot older than 24 hours.
+  - The web console makes no request while its tab is hidden. It asks at once
+    when the tab is shown again.
+  - The first start of the new broker makes two indexes and removes one. No data
+    changes. A rollback to an older broker makes the old index again.
+  - The [admin guide](docs/admin-guide.md#account-and-plan) says which number to
+    watch.
 - **New: a host reports how many builds it can start now (#679).** `coor queue
   build take --any` then orders the hosts by this number, not by a guess from
   the load. Update the broker first.

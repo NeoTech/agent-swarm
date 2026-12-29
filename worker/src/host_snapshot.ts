@@ -261,6 +261,9 @@ export interface HostGroup {
 }
 
 export class HostDesk {
+  /** The history of each agent that a snapshot asked for (#691). A new report of the agent and the clean-up drop it. */
+  private readonly points = new Map<string, { at: number; point: HostPoint }[]>();
+
   constructor(private readonly storage: LogStorage) {
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS host_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL)",
@@ -271,6 +274,7 @@ export class HostDesk {
   /** Delete the snapshots that are older than the keep time. */
   purge(now: number): void {
     this.storage.sql.exec("DELETE FROM host_snapshots WHERE at < ?", now - HOST_KEEP_MS);
+    this.points.clear();
   }
 
   /** Store a checked snapshot of the caller; keep the newest HOST_HISTORY rows of the agent. */
@@ -285,14 +289,19 @@ export class HostDesk {
         HOST_HISTORY,
       );
     });
+    this.points.delete(agent);
     return hostView(agent, body, now, now);
   }
 
-  /** The newest snapshot of each agent, by agent id. */
+  /**
+   * The newest snapshot of each agent, by agent id. One lookup in the index finds each agent and one its newest
+   * row; the other rows are not read (#691). A snapshot older than the keep time does not show, also before the clean-up.
+   */
   latest(now: number): Map<string, HostView> {
     const rows = this.storage.sql
       .exec(
-        "SELECT agent, at, body FROM host_snapshots h WHERE id = (SELECT id FROM host_snapshots WHERE agent = h.agent ORDER BY at DESC, id DESC LIMIT 1) ORDER BY agent LIMIT 512",
+        "WITH RECURSIVE names(agent) AS (SELECT MIN(agent) FROM host_snapshots UNION ALL SELECT (SELECT MIN(agent) FROM host_snapshots WHERE agent > names.agent) FROM names WHERE names.agent IS NOT NULL) SELECT h.agent, h.at, h.body FROM names CROSS JOIN host_snapshots h ON h.id = (SELECT id FROM host_snapshots WHERE agent = names.agent ORDER BY at DESC, id DESC LIMIT 1) WHERE h.at >= ? ORDER BY h.agent LIMIT 512",
+        now - HOST_KEEP_MS,
       )
       .toArray();
     return new Map(
@@ -304,36 +313,46 @@ export class HostDesk {
   }
 
   /** The short history of one agent, the oldest point first. */
-  history(agent: string): HostPoint[] {
-    return this.storage.sql
-      .exec("SELECT at, body FROM host_snapshots WHERE agent = ? ORDER BY at ASC, id ASC", agent)
-      .toArray()
-      .map((row) => {
-        const snapshot = JSON.parse(String(row["body"])) as HostSnapshot;
-        return {
-          at: new Date(Number(row["at"])).toISOString(),
-          load_1m: snapshot.load_1m,
-          memory_free_mb: snapshot.memory_free_mb,
-          usage_percent: snapshot.usage?.percent ?? null,
-        };
-      });
+  history(agent: string, now: number): HostPoint[] {
+    let points = this.points.get(agent);
+    if (points === undefined) {
+      points = this.storage.sql
+        .exec("SELECT at, body FROM host_snapshots WHERE agent = ? ORDER BY at ASC, id ASC", agent)
+        .toArray()
+        .map((row) => {
+          const snapshot = JSON.parse(String(row["body"])) as HostSnapshot;
+          const at = Number(row["at"]);
+          return {
+            at,
+            point: {
+              at: new Date(at).toISOString(),
+              load_1m: snapshot.load_1m,
+              memory_free_mb: snapshot.memory_free_mb,
+              usage_percent: snapshot.usage?.percent ?? null,
+            },
+          };
+        });
+      this.points.set(agent, points);
+    }
+    return points.filter(({ at }) => at >= now - HOST_KEEP_MS).map(({ point }) => point);
   }
 
   /** The kept snapshots of one agent that answer a poll, newest first. */
   answers(agent: string, now: number): HostView[] {
     return this.storage.sql
       .exec(
-        "SELECT at, body FROM host_snapshots WHERE agent = ? AND json_extract(body, '$.reply_to') IS NOT NULL ORDER BY at DESC, id DESC",
+        "SELECT at, body FROM host_snapshots WHERE agent = ? AND at >= ? AND json_extract(body, '$.reply_to') IS NOT NULL ORDER BY at DESC, id DESC",
         agent,
+        now - HOST_KEEP_MS,
       )
       .toArray()
       .map((row) => hostView(agent, String(row["body"]), Number(row["at"]), now));
   }
 
   /** The agents grouped by their opaque host label. The newest snapshot of a host comes first in its group. */
-  groups(now: number): HostGroup[] {
+  groups(now: number, latest = this.latest(now)): HostGroup[] {
     const byHost = new Map<string, HostView[]>();
-    for (const view of this.latest(now).values()) byHost.set(view.host, [...(byHost.get(view.host) ?? []), view]);
+    for (const view of latest.values()) byHost.set(view.host, [...(byHost.get(view.host) ?? []), view]);
     return [...byHost.entries()]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([host, agents]) => ({ host, agents: agents.sort((a, b) => a.age_ms - b.age_ms) }));
@@ -344,15 +363,19 @@ export class HostDesk {
     if (agent !== null) {
       const view = this.latest(now).get(agent) ?? null;
       // The kept poll answers too, newest first, so that a later heartbeat does not hide an answer (review of #369).
-      return { snapshot: view, history: view === null ? [] : this.history(agent), answers: this.answers(agent, now) };
+      return {
+        snapshot: view,
+        history: view === null ? [] : this.history(agent, now),
+        answers: this.answers(agent, now),
+      };
     }
     return { broker_time: new Date(now).toISOString(), hosts: this.groups(now) };
   }
 
   /** The `/metrics` gauges: the newest values of each agent, with its host label and stale mark. */
-  gauges(now: number): Record<string, object> {
+  gauges(now: number, latest = this.latest(now)): Record<string, object> {
     const gauges: Record<string, object> = {};
-    for (const [agent, view] of this.latest(now))
+    for (const [agent, view] of latest)
       gauges[agent] = {
         host: view.host,
         age_ms: view.age_ms,

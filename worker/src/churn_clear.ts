@@ -65,9 +65,10 @@ export function churnBox(
   now: number,
 ): Churn[] {
   const cleared = new ChurnClears(storage).through();
-  return churning(new LeaseCycles(storage).list(), live, churnRules(rules), now).filter(
-    (item) => item.last_ms > (cleared.get(item.key) ?? -Infinity),
-  );
+  const set = churnRules(rules);
+  // A cycle before the window never counts, and a long one there only ends a churn that is older still.
+  const cycles = new LeaseCycles(storage).list(now - set.churn_window_min * 60_000);
+  return churning(cycles, live, set, now).filter((item) => item.last_ms > (cleared.get(item.key) ?? -Infinity));
 }
 
 function liveLeases(storage: LogStorage, now: number): { key: unknown; taken_ms: unknown }[] {

@@ -32,7 +32,7 @@ function cycle(f, agent, key, start, minutes, reason = null) {
 }
 function churnAt(f, now, rules = CHURN_DEFAULTS) {
   const live = f.db.sql.exec("SELECT key, taken_ms FROM leases").toArray();
-  return churning(f.cycles.list(), live, rules, now);
+  return churning(f.cycles.list(now - rules.churn_window_min * MIN), live, rules, now);
 }
 
 test("three short holds in two hours churn; one agent or several agents count the same", () => {
@@ -95,7 +95,7 @@ test("a release reason is in the event and the body; a release without a reason 
   assert.equal(Object.hasOwn(events[1].lease, "reason"), false);
   assert.equal(events[1].body, "m3-codex released issue:2646");
   assert.deepEqual(
-    f.cycles.list().map((c) => [c.holder, c.reason]),
+    f.cycles.list(0).map((c) => [c.holder, c.reason]),
     [
       ["uma-codex", reason],
       ["m3-codex", null],

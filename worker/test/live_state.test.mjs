@@ -76,7 +76,7 @@ test("the console snapshot gives each agent one live state from its live streams
 test("presence gives each stream the same agent state as the console snapshot", async () => {
   const { desk, sockets } = fixture();
   const snapshot = new Map(desk.snapshot(0, sockets, NOW).agents.map((agent) => [agent.agent_id, agent.live_state]));
-  const rows = (await presence(sockets, NOW, undefined, undefined, () => desk.activityTimes()).json()).streams;
+  const rows = (await presence(sockets, NOW, undefined, undefined, () => desk.activity.times(NOW)).json()).streams;
   assert.deepEqual(rows.map((row) => [row.agent_id, row.stale, row.state]).sort(), [
     ["busy", false, "live"],
     ["dead", true, "gone"],
@@ -111,10 +111,10 @@ test("a disconnect of a second stream is not activity: the agent with one live s
   // The second stream closes now; the first stream stays open with a recent heartbeat.
   desk.seen("twin", "worker", NOW - MIN, "disconnect");
   const sockets = [socket("twin", NOW - MIN)];
-  assert.equal(desk.activityTimes().get("twin"), NOW - 44 * MIN);
+  assert.equal(desk.activity.times(NOW).get("twin"), NOW - 44 * MIN);
   const [twin] = desk.snapshot(0, sockets, NOW).agents;
   assert.deepEqual([twin.agent_id, twin.live_state, twin.streams], ["twin", "idle", 1]);
-  const rows = (await presence(sockets, NOW, undefined, undefined, () => desk.activityTimes()).json()).streams;
+  const rows = (await presence(sockets, NOW, undefined, undefined, () => desk.activity.times(NOW)).json()).streams;
   assert.deepEqual(
     rows.map((row) => row.state),
     ["idle"],

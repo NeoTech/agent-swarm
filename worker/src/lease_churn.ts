@@ -65,6 +65,8 @@ export class LeaseCycles {
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS lease_cycles (key TEXT NOT NULL, holder TEXT NOT NULL, taken_ms INTEGER NOT NULL, released_ms INTEGER NOT NULL, reason TEXT)",
     );
+    // For the clean-up and the console snapshot (#691): each release writes one row more.
+    storage.sql.exec("CREATE INDEX IF NOT EXISTS lease_cycles_released ON lease_cycles (released_ms)");
   }
 
   /** Store one released hold. The caller runs this in the transaction of the release. */
@@ -73,14 +75,18 @@ export class LeaseCycles {
     sql.exec("INSERT INTO lease_cycles VALUES (?, ?, ?, ?, ?)", key, holder, takenMs, now, reason);
     sql.exec("DELETE FROM lease_cycles WHERE released_ms < ?", now - KEEP_MS);
     sql.exec(
-      "DELETE FROM lease_cycles WHERE rowid NOT IN (SELECT rowid FROM lease_cycles ORDER BY released_ms DESC, rowid DESC LIMIT ?)",
+      "DELETE FROM lease_cycles WHERE rowid IN (SELECT rowid FROM lease_cycles ORDER BY released_ms DESC, rowid DESC LIMIT -1 OFFSET ?)",
       MAX_CYCLES,
     );
   }
 
-  list(): Cycle[] {
+  /** The cycles that were released after `since`, oldest first. */
+  list(since: number): Cycle[] {
     return this.storage.sql
-      .exec("SELECT key, holder, taken_ms, released_ms, reason FROM lease_cycles ORDER BY released_ms, rowid")
+      .exec(
+        "SELECT key, holder, taken_ms, released_ms, reason FROM lease_cycles WHERE released_ms > ? ORDER BY released_ms, rowid",
+        since,
+      )
       .toArray()
       .map((row) => ({
         key: String(row["key"]),
