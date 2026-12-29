@@ -97,7 +97,7 @@ function setupNavigation() {
 el('role-tip').onclick = () => { el('role-tip').textContent = ''; };
 setupSections(); setupNavigation();
 void refreshHealth();
-setInterval(() => { void refreshHealth(); }, 30000);
+everyShown(() => { void refreshHealth(); }, 30000);
 setInterval(updateClock, 1000);
 `;
 

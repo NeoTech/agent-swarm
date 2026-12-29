@@ -8,6 +8,8 @@ export const HOLD_BUCKETS = [1000, 60_000, 300_000, 900_000, 3_600_000, 5_400_00
 const COUNTERS = ["lease.take", "lease.renew", "lease.release", "lease.refused", "lease.expired", "messages.accepted"];
 
 export class Metrics {
+  /** The hour of the last clean-up: one for each hour, not one for each count (#691). */
+  private cleaned = -1;
   constructor(private readonly storage: LogStorage) {
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS metric_counts (name TEXT NOT NULL, hour INTEGER NOT NULL, value INTEGER NOT NULL, PRIMARY KEY(name, hour))",
@@ -25,8 +27,10 @@ export class Metrics {
         slot,
         amount,
       );
-    // Only the current UTC hour is needed. Lifetime totals stay in slot -1.
+    // Only the current UTC hour is needed. Lifetime totals stay in slot -1. No read shows an older hour.
+    if (this.cleaned === hour) return;
     this.storage.sql.exec("DELETE FROM metric_counts WHERE hour >= 0 AND hour < ?", hour);
+    this.cleaned = hour;
   }
 
   /** Count `amount` HTTP answers of one kind. */

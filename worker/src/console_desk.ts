@@ -1,5 +1,7 @@
 // Console snapshots and inbox receipts from Cloudflare Durable Objects SQLite docs; protocol in docs/console.md.
-import { Profiles } from "./profiles.js";
+import { ActivityLog } from "./activity_log.js";
+import type { Profiles } from "./profiles.js";
+import { UnreadCounts } from "./unread.js";
 import { consoleSnapshot } from "./console_snapshot.js";
 import { ClientVersions } from "./client_versions.js";
 import { ProcessDesk } from "./process_version.js";
@@ -32,7 +34,16 @@ export const leaseEvent = (path: string): string | undefined =>
         ? "lease/take"
         : path.slice(1);
 
+/** A read runs the clean-up at most once in this time (#691). The alarm also runs it. */
+export const TIDY_MS = 5 * 60_000;
+
 export class ConsoleDesk {
+  readonly activity: ActivityLog;
+  readonly unread: UnreadCounts;
+  /** The time of the last clean-up, or null. */
+  private tidied: number | null = null;
+  /** The time of the oldest agent or event, or an earlier time. Null without one; undefined before the first read. */
+  private oldest: number | null | undefined;
   readonly versions: ClientVersions;
   /** Issue #517: the process version of the channel and the read of each agent. */
   readonly process: ProcessDesk;
@@ -56,7 +67,8 @@ export class ConsoleDesk {
     this.preflight = new PreflightDesk(storage);
     this.hosts = new HostDesk(storage);
     this.webRate = new WebSendRate(storage);
-    storage.sql.exec("CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient, seq)");
+    this.activity = new ActivityLog(storage);
+    this.unread = new UnreadCounts(storage);
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS console_broadcast_rate (id INTEGER PRIMARY KEY, minute INTEGER NOT NULL, count INTEGER NOT NULL)",
     );
@@ -66,16 +78,24 @@ export class ConsoleDesk {
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS inbox_receipts (agent TEXT PRIMARY KEY, delivered INTEGER NOT NULL DEFAULT 0, read_seq INTEGER NOT NULL DEFAULT 0, groups_json TEXT NOT NULL DEFAULT '[]')",
     );
-    storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS console_activity (seq INTEGER PRIMARY KEY, agent TEXT NOT NULL, event TEXT NOT NULL, ts INTEGER NOT NULL)",
-    );
+  }
+
+  /**
+   * The clean-up for a read: not at each one, but always when an agent or an event is past its time. A read leaves
+   * out each other row that the clean-up would delete.
+   */
+  tidy(now: number): void {
+    const age = this.tidied === null ? Infinity : now - this.tidied;
+    if (age < 0 || age >= TIDY_MS || (this.nextExpiry() ?? Infinity) <= now) this.purge(now);
   }
 
   purge(now: number): void {
+    this.tidied = now;
+    this.oldest = undefined;
     this.statuses.purge(now);
     this.jobs.purge(now);
     this.storage.sql.exec("DELETE FROM console_agents WHERE seen < ?", now - RETENTION_MS);
-    this.storage.sql.exec("DELETE FROM console_activity WHERE ts < ?", now - RETENTION_MS);
+    this.activity.purge(now);
     this.preflight.purge(now);
     this.hosts.purge(now);
     this.process.purge(now);
@@ -89,13 +109,17 @@ export class ConsoleDesk {
     );
   }
 
+  /**
+   * The time of the next clean-up, for the alarm. An agent that comes back only makes its time later, so a time
+   * from memory is right or too early (#691). An early alarm deletes nothing and reads the time again.
+   */
   nextExpiry(): number | null {
-    const row = this.storage.sql
-      .exec(
-        "SELECT MIN(t) AS oldest FROM (SELECT MIN(seen) AS t FROM console_agents UNION ALL SELECT MIN(ts) AS t FROM console_activity)",
-      )
-      .toArray()[0];
-    return typeof row?.["oldest"] === "number" ? row["oldest"] + RETENTION_MS + 1 : null;
+    if (this.oldest === undefined) {
+      const row = this.storage.sql.exec("SELECT MIN(seen) AS oldest FROM console_agents").toArray()[0];
+      const times = [row?.["oldest"], this.activity.oldest()].filter((time) => typeof time === "number");
+      this.oldest = times.length === 0 ? null : Math.min(...times);
+    }
+    return this.oldest === null ? null : this.oldest + RETENTION_MS + 1;
   }
 
   broadcastWait(now: number): number {
@@ -121,20 +145,17 @@ export class ConsoleDesk {
 
   seen(agent: string, role: Role, now: number, event?: string): void {
     if (!agent || role === "console") return;
-    this.storage.transactionSync(() => {
+    const added = this.storage.transactionSync(() => {
       this.storage.sql.exec(
         "INSERT INTO console_agents VALUES (?, ?, ?) ON CONFLICT(agent) DO UPDATE SET role=excluded.role, seen=excluded.seen",
         agent,
         role,
         now,
       );
-      if (event !== undefined) {
-        this.storage.sql.exec("INSERT INTO console_activity (agent, event, ts) VALUES (?, ?, ?)", agent, event, now);
-        this.storage.sql.exec(
-          "DELETE FROM console_activity WHERE seq <= (SELECT MAX(seq) FROM console_activity) - 1000",
-        );
-      }
+      return event === undefined ? null : this.activity.insert(agent, event, now);
     });
+    if (added !== null) this.activity.stored(added);
+    if (this.oldest !== undefined) this.oldest = Math.min(this.oldest ?? now, now);
   }
 
   /** The status route (#268): the caller changes its own status. It updates Last seen and adds no activity event. */
@@ -164,14 +185,6 @@ export class ConsoleDesk {
   /** The agents with a stalled session (#387). */
   stalledAgents(now: number): Set<string> {
     return this.statuses.stalled(now);
-  }
-
-  /** The newest activity event of each agent (#238); a disconnect is not activity. */
-  activityTimes(): Map<string, number> {
-    const rows = this.storage.sql
-      .exec("SELECT agent, MAX(ts) AS ts FROM console_activity WHERE event != 'disconnect' GROUP BY agent")
-      .toArray();
-    return new Map(rows.map((row) => [String(row["agent"]), Number(row["ts"])]));
   }
 
   operator(caller: Caller): { github_id: number; login: string } | undefined {
@@ -276,7 +289,9 @@ export class ConsoleDesk {
         ? [{ agent_id: s.agent }]
         : [];
     });
-    const snapshot = this.snapshot(after, sockets, now, fullDetails) as {
+    this.tidy(now);
+    const hosts = this.hosts.latest(now);
+    const snapshot = consoleSnapshot(this, after, sockets, now, fullDetails, hosts) as {
       leases: { key: unknown; taken_ms: unknown }[];
     };
     const queue = workflow.snapshot() as { rules?: Partial<ChurnRules> };
@@ -290,7 +305,7 @@ export class ConsoleDesk {
         runners: runnerView(this.storage.sql, now),
         metrics: {
           ...metrics.snapshot(now),
-          gauges: { ...(metrics.gauges(streams, now, workflow) as object), hosts: this.hosts.gauges(now) },
+          gauges: { ...(metrics.gauges(streams, now, workflow) as object), hosts: this.hosts.gauges(now, hosts) },
         },
       },
       { headers: { "Cache-Control": "no-store" } },

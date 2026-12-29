@@ -130,7 +130,7 @@ async function loadLeaseMetadata() {
   let changed = false;
   const attempted = new Set();
   try {
-    while (Date.now() >= githubPause) {
+    while (Date.now() >= githubPause && !pageHidden()) {
       const target = leases.flatMap(lease => [leaseTarget(lease), linkedPrTarget(lease)]).find(target => target && !attempted.has(target) && !githubCached(target));
       if (!target) break;
       attempted.add(target);

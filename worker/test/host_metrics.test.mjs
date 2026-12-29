@@ -138,8 +138,8 @@ test("stale: an old snapshot is stale in the read, the groups and the gauges; hi
     desk.store("worker-one", parseSnapshot(snapshot({ load_1m: i })).value, T0 + i * 1000);
   desk.store("worker-two", parseSnapshot(snapshot({ host: "h-other" })).value, T0);
   const later = T0 + HOST_STALE_MS + 60_000;
-  assert.equal(desk.history("worker-one").length, HOST_HISTORY);
-  assert.equal(desk.history("worker-one").at(-1).load_1m, HOST_HISTORY + 4);
+  assert.equal(desk.history("worker-one", later).length, HOST_HISTORY);
+  assert.equal(desk.history("worker-one", later).at(-1).load_1m, HOST_HISTORY + 4);
   assert.equal(desk.read("worker-one", later).snapshot.stale, true);
   assert.equal(desk.read("worker-one", T0 + 30_000).snapshot.stale, false);
   const gauges = desk.gauges(later);
@@ -154,6 +154,8 @@ test("stale: an old snapshot is stale in the read, the groups and the gauges; hi
       ["h-other", ["worker-two"]],
     ],
   );
+  // A snapshot older than the keep time does not show, also before the clean-up (#691).
+  assert.equal(desk.latest(T0 + 25 * 60 * 60 * 1000).size, 0);
   desk.purge(T0 + 25 * 60 * 60 * 1000);
   assert.equal(desk.latest(T0).size, 0);
 });

@@ -141,7 +141,7 @@ export class AgentStatus {
 
   /** The status of each agent, by agent id, as the console shows it. */
   views(now: number): Map<string, StatusView> {
-    const rows = this.storage.sql.exec("SELECT * FROM agent_status").toArray();
+    const rows = this.storage.sql.exec("SELECT * FROM agent_status WHERE set_ms >= ?", now - RETENTION_MS).toArray();
     return new Map(rows.map((row) => [String(row["agent"]), statusView(row, now)]));
   }
 

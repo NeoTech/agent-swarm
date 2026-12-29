@@ -79,3 +79,57 @@ throwaway deployment. Compare daily peaks with the daily limits and
 monthly usage with the limits of the selected plan. Deployed delivery,
 billed duration, and plan capacity still need measurement. Keep deployed
 load data and credentials separate from production channels.
+
+## Rows read
+
+Cloudflare bills each row that a query reads and each row that it writes.
+A written row costs as much as 1,000 read rows, and each index of a table
+is one more written row. The Paid plan includes 25 billion rows read and
+50 million rows written per month
+([Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)).
+
+`worker/test/rows_read.test.mjs` counts `rowsRead` of each statement for
+each route that is called often. The store has 200 agents (64 live), 60
+agents with 24 host snapshots each, 20,000 messages, 1,000 activity events
+and 300 lease cycles. Each route has a limit, so it cannot grow back. To
+print the table, run in `worker/`:
+
+```sh
+npm run build
+node scripts/rows.mjs
+```
+
+With `--statements` the script also prints the statements that read the
+most. The numbers of issue #691, local Miniflare, 2026-12-29:
+
+| Request | Read before | Read now | Written before | Written now |
+| --- | ---: | ---: | ---: | ---: |
+| Console, first snapshot after a start | 269,798 | 12,769 | 3 | 3 |
+| Console, nothing new | 269,796 | 3,873 | 0 | 0 |
+| Console, after a message to one agent | 269,802 | 3,878 | 0 | 0 |
+| Console, after a message to `all` | 269,867 | 3,879 | 0 | 0 |
+| Message to one agent (first call) | 1,236 | 29 | 17 | 17 |
+| Message to `all` | 1,242 | 27 | 13 | 13 |
+| Presence | 4,900 | 500 | 4 | 4 |
+| Host post | 68 | 56 | 9 | 9 |
+| Host read | 4,336 | 307 | 2 | 2 |
+| Lease renew | 1,310 | 95 | 13 | 13 |
+| Lease take | 1,389 | 154 | 18 | 17 |
+| Lease release | 2,721 | 333 | 49 | 49 |
+| Lease heartbeat (HTTP) | 1,355 | 81 | 8 | 8 |
+| Stream heartbeat | 1,318 | 80 | 4 | 4 |
+| Inbox read | 1,268 | 25 | 6 | 6 |
+| Build slot list | 4,204 | 386 | 13 | 13 |
+
+The rows of a snapshot grow with the number of agents, not with the number
+of messages. The values that the object keeps in memory go when it stops,
+so the first snapshot after a start reads more. The clean-up reads about
+2,000 of these rows. It runs in the alarm, and in a read at most once in
+five minutes. [Decision 691](decisions/691-rows-read.md) gives the reasons.
+
+One hidden tab of the web console asks about once a minute, so it makes 1,440
+snapshots in a day. On this store that is 1,440 × 3,873, or about 5.6 million
+rows, plus at most 0.6 million for the clean-ups. If the object stops between
+all of the requests, each snapshot is the first after a start: 1,440 × 12,769,
+or about 18.4 million rows. These sums come from the table; no test ran for a
+day. One shown tab makes 17,280 snapshots, or about 67 million rows.

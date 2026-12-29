@@ -20,6 +20,8 @@ export async function browser({
   phone = false,
   // Issue #438: the system theme. A test can change `system.matches` and call `system.change()`.
   dark = false,
+  // Issue #691: more fields of `document`, for example `visibilityState`.
+  document = {},
 } = {}) {
   const system = {
     matches: dark,
@@ -59,7 +61,7 @@ export async function browser({
     Notification: notification,
     AbortSignal,
     TextEncoder,
-    document: {
+    document: Object.assign(document, {
       addEventListener(name, callback) {
         this["on" + name] = callback;
       },
@@ -69,7 +71,7 @@ export async function browser({
       createElementNS: (_namespace, tag) => node(tag),
       createTextNode: (text) => String(text),
       documentElement: root,
-    },
+    }),
     localStorage: {
       getItem(key) {
         if (storageFails) throw new Error("Storage disabled");

@@ -9,6 +9,8 @@ import { type Caller, isTokenAgent } from "./token_rules.js";
 
 /** The most profiles of one channel. */
 const MAX_PROFILES = 512;
+/** The most events in the detail of one agent. */
+export const PROFILE_EVENTS = 10;
 /** The actor of the audit entry of a profile that the broker removes at a limit. */
 export const CLEANUP_ACTOR = "broker (profile limit)";
 
@@ -137,7 +139,8 @@ export class Profiles {
     );
     return changed;
   }
-  detail(agent: string, now: number): object {
+  /** `events`: the newest events of the agent, when the caller has them (#691). */
+  detail(agent: string, now: number, events?: readonly { event: string; ts: number }[]): object {
     const sql = this.storage.sql;
     const tokens = sql
       .exec(
@@ -161,9 +164,6 @@ export class Profiles {
       )
       .toArray()
       .map((row) => ({ ...row, age_ms: Math.max(0, now - Number(row["taken_ms"])) }));
-    const events = sql
-      .exec("SELECT event, ts FROM console_activity WHERE agent = ? ORDER BY seq DESC LIMIT 10", agent)
-      .toArray();
     const seen = sql.exec("SELECT seen FROM console_agents WHERE agent = ?", agent).toArray()[0]?.["seen"];
     return {
       last_seen: typeof seen === "number" ? new Date(seen).toISOString() : null,
@@ -172,7 +172,15 @@ export class Profiles {
       ...this.metadata(agent),
       tokens,
       live_leases: live,
-      events,
+      events:
+        events ??
+        sql
+          .exec(
+            "SELECT event, ts FROM console_activity WHERE agent = ? ORDER BY seq DESC LIMIT ?",
+            agent,
+            PROFILE_EVENTS,
+          )
+          .toArray(),
     };
   }
   serve(

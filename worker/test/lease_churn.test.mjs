@@ -32,7 +32,7 @@ function cycle(f, agent, key, start, minutes, reason = null) {
 }
 function churnAt(f, now, rules = CHURN_DEFAULTS) {
   const live = f.db.sql.exec("SELECT key, taken_ms FROM leases").toArray();
-  return churning(f.cycles.list(), live, rules, now);
+  return churning(f.cycles.list(now - rules.churn_window_min * MIN), live, rules, now);
 }
 
 test("three short holds in two hours churn; one agent or several agents count the same", () => {
@@ -54,6 +54,13 @@ test("three short holds in two hours churn; one agent or several agents count th
   const one = setup();
   for (const minute of [0, 10, 20]) cycle(one, "solo", "issue:9", T0 + minute * MIN, 4.99);
   assert.equal(churnAt(one, T0 + 30 * MIN)[0]?.cycles, 3, "one agent alone also churns");
+});
+
+test("the record keeps the newest 2,000 cycles", () => {
+  const { cycles } = setup();
+  for (let n = 1; n <= 2002; n++) cycles.record(`issue:${n}`, "uma-codex", T0, T0 + n, null);
+  const kept = cycles.list(0).map((row) => row.key);
+  assert.deepEqual([kept.length, kept[0], kept.at(-1)], [2000, "issue:3", "issue:2002"]);
 });
 
 test("a fourth hold of 10 minutes ends the churn, while it is held and after its release", () => {
@@ -95,7 +102,7 @@ test("a release reason is in the event and the body; a release without a reason 
   assert.equal(Object.hasOwn(events[1].lease, "reason"), false);
   assert.equal(events[1].body, "m3-codex released issue:2646");
   assert.deepEqual(
-    f.cycles.list().map((c) => [c.holder, c.reason]),
+    f.cycles.list(0).map((c) => [c.holder, c.reason]),
     [
       ["uma-codex", reason],
       ["m3-codex", null],

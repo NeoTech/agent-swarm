@@ -39,7 +39,7 @@ export function servePresence(sockets: WebSocket[], now: number, aliases: Aliase
     now,
     aliases,
     desk.versions,
-    () => desk.activityTimes(),
+    () => desk.activity.times(now),
     (agent) => desk.preflight.model(agent),
     () => desk.hosts.latest(now),
     () => desk.stalledAgents(now),
