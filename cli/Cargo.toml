@@ -1,6 +1,6 @@
 [package]
 name = "coor"
-version = "0.1.27"
+version = "0.1.28"
 description = "Coordination broker client for concurrent coding agents"
 edition.workspace = true
 license.workspace = true

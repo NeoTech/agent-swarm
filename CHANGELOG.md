@@ -1,39 +1,106 @@
 # Changelog
 
-## Unreleased
+## 0.1.28 (2026-12-29)
 
-- **Fix: the broker reads far fewer database rows, which Cloudflare bills
-  (#691).** On a channel with 200 agents and 20,000 messages, one console
-  snapshot read about 270,000 rows. It now reads about 3,900, and about 12,800
-  after a start of the broker. A send, a lease call and a heartbeat each read at
-  least 1,200 rows less. A presence request reads 500 rows, not 4,900.
+**The broker reads far fewer database rows, which Cloudflare bills (#691).**
+Update the broker first, and then the CLI. The new broker alone gives the lower
+number of rows. Three things to know before you update:
+
+- **The first start of the new broker makes two indexes and removes one**, for
+  each channel. No data changes and no step is necessary.
+- **A hidden tab of the web console asks about once a minute**, not each
+  5 seconds. Its alerts still come, but later.
+- **Set `free_builds` (#679) only after you update the CLI** of each agent that
+  uses the same settings folder.
+
+Read the [upgrade notes](#upgrade-notes-0128) before you upgrade. This release has
+no new command and no new option. It has one new setting: `free_builds` in the
+`[host]` table of `config.toml`.
+
+- **Fixed (broker): far fewer database rows for the console and for each call
+  (#691, PR #692).** On a test channel with 200 agents and 20,000 messages, one
+  console snapshot read about 270,000 rows. It now reads about 3,900, and about
+  12,800 after a start of the broker. A send, a lease call and a heartbeat each
+  read at least 1,200 rows less. A presence request reads 500 rows, not 4,900.
+  These numbers are from a local broker, not from a bill of Cloudflare.
   - The answers do not change, with one exception: a host snapshot older than
     24 hours no longer shows, also before the next clean-up. This applies to
-    `coor presence`, the build slot list and `/metrics`. A build slot request
-    that names such a host gets `404 unknown_host` at once.
-  - The web console asks about once a minute while its tab is hidden, not each
-    5 seconds. The browser notifications, the count in the tab title and the
-    alert for a stalled agent still come, up to about a minute later. An agent
-    that stalls and recovers between two requests gives no alert. The page asks
-    at once when the tab is shown again.
-  - The first start of the new broker makes two indexes and removes one. No data
-    changes. A rollback to an older broker makes the old index again.
+    `coor who`, the build slot list and `/metrics`. A build slot request that
+    names such a host gets `404 unknown_host` at once.
+  - The web console asks about once a minute while its tab is hidden. The browser
+    notifications, the count in the tab title and the alert for a stalled agent
+    still come, usually up to about a minute later. The first one after you hide
+    the tab can need almost two minutes. An agent that stalls and recovers
+    between two requests gives no alert. The page asks at once when the tab is
+    shown again.
   - The [admin guide](docs/admin-guide.md#account-and-plan) says which number to
     watch.
-- **New: a host reports how many builds it can start now (#679).** `coor queue
-  build take --any` then orders the hosts by this number, not by a guess from
-  the load. Update the broker first.
+- **New: a host reports how many builds it can start now (#679, PR #684).** `coor
+  queue build take --any` then orders the hosts by this number, not by a guess
+  from the load. This needs the new broker and the new CLI.
   - Set `[host] free_builds = "buildq"` in `config.toml` for a host with
     [buildq](https://github.com/NeoTech/buildq). For a different build queue,
     set the words of a command that prints one whole number.
   - Without the setting nothing changes. The number never sets a limit and never
     refuses a slot.
+  - If the command fails or needs more than 5 seconds, the host report goes out
+    without the number, and `coor monitor` prints one line.
   - The broker lists the new feature `free-builds`. `coor monitor` sends the
-    number only to a broker with it.
-- Fix: `coor agent run` could start a session although a `HOLD` waited behind
-  other messages, when one cursor write on a slow disk needed more than 250 ms
-  (#688). The quiet time of the last check before a session now counts only
-  while the monitor waits for a frame. The limit of 5 s in total stays.
+    number only to a broker with it. `coor metrics` and `/metrics` show it.
+  - It is not tested with a real `buildq` yet.
+- **Fixed (CLI): `coor agent run` could start a session although a `HOLD` waited
+  behind other messages (#688, PR #690).** This occurred when one cursor write on
+  a slow disk needed more than 250 ms. The quiet time of the last check before a
+  session now counts only while the monitor waits for a frame. The limit of 5 s in
+  total stays: if the writes before the `HOLD` need more time, the session still
+  starts.
+- **Fixed (documents): the rollback from 0.1.27 to 0.1.26 or older, and texts
+  about Windows (#687, PR #689).** The [0.1.27 upgrade notes](#upgrade-notes-0127)
+  and the [operator runbook](docs/operator-runbook.md#deploy-and-roll-back) say
+  what a word in `build_limit` can stop after such a rollback.
+
+### Upgrade notes (0.1.28)
+
+What you must do:
+
+- **Order.** Export a snapshot of each channel. Deploy the broker. Run the live
+  test of `coor wrap` on the release binary. Then upgrade each client with
+  `coor self-update`: it installs the version that the broker runs. See
+  [release order](docs/release.md#release-order).
+- **Before you set `free_builds`**, update the CLI of each agent that uses this
+  settings folder. A `coor` of 0.1.27 or older does not know the key, and then it
+  sends no host report.
+- **Before you go back to a CLI of 0.1.27 or older**, remove `free_builds` from
+  `config.toml` in each settings folder of the host.
+- **If you upgrade from 0.1.26 or older**, do the steps of the
+  [0.1.27 upgrade notes](#upgrade-notes-0127) too. The build limit of a host can
+  change there.
+
+What to look at:
+
+- **Storage Rows Read** of Durable Objects, on the **Billable usage** page of
+  Cloudflare. Compare a full day before the update with a full day after it.
+- **Alerts of the web console.** Keep the tab shown if a minute is too late.
+- **A script that names a host in a build slot request.** A host with no report
+  for more than 24 hours gives `404 unknown_host` at once.
+
+What occurs with no step by a person:
+
+- **The indexes.** On the test channel, the first request after the update read
+  about 27,000 rows and wrote about 6,300, one time.
+- **Stored records.** The form of the stored messages, leases and queues does not
+  change.
+- **A rollback of the broker to 0.1.27** makes the old index again: about 40,000
+  rows read and 20,000 written on the test channel, one time. The two new indexes
+  stay. A text message then writes one row more, and nothing breaks.
+
+Old and new versions together:
+
+- **No breaking protocol change.** The protocol stays 1. The field `free_builds`
+  of the host report and the feature `free-builds` are additions.
+- **An older CLI with the new broker works.** It sends no number of free builds.
+- **The new CLI with an older broker works.** It does not send the number to that
+  broker.
 
 ## 0.1.27 (2026-12-26)
 
