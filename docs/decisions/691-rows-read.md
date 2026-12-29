@@ -39,7 +39,10 @@ measured routes. [Broker performance](../performance.md#rows-read) has the numbe
   writes one row more too. The snapshot then reads only the churn window, and a release reads the table no more than
   one time (it was up to three times).
 - **The old hours of the counters go once in each hour**, not at each count.
-- **The web page makes no request while its tab is hidden**, and asks at once when the tab is shown again.
+- **The web page asks about once a minute while its tab is hidden**, and at once when the tab is shown again. Why not a
+  full stop: the browser notifications, the count in the tab title and the alert for a stalled agent come from this
+  request, and they help most when the person looks at a different tab. A hidden tab reads all pages of the new
+  messages, so an alert does not wait behind a backlog. It asks for no GitHub title and no public health.
 
 ## Dropped
 
@@ -55,5 +58,8 @@ measured routes. [Broker performance](../performance.md#rows-read) has the numbe
 - The values in memory go when the object stops. The next snapshot then reads about 12,800 rows, still 21 times fewer.
 - The first start of the new version makes the two indexes one time. On the store of the issue this reads about 27,000
   rows and writes about 6,300. A rollback makes the old index again: about 40,000 rows read and 20,000 written.
-- `GET /presence` never ran the clean-up. It could show a host snapshot older than 24 hours until some other read ran
-  it. It now leaves such a snapshot out.
+- The older version does not remove `messages_unread` and `lease_cycles_released`, so after a rollback a text message
+  writes one row more (14, not 13), and nothing breaks.
+- `GET /presence`, the build slot routes and `/metrics` did not run the clean-up of the host snapshots. They could use
+  a snapshot older than 24 hours until some other read ran it. They now leave such a snapshot out, so a build slot
+  request that names this host gets `404 unknown_host` at once.

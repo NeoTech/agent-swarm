@@ -481,9 +481,13 @@ agent. An agent that stays stalled does not ring again. An agent that
 recovers loses its alert, and a second stall rings again. The first snapshot
 of a channel only sets the start state, so an agent that is already stalled
 when you open the console does not ring. An older broker sends no `stalled`,
-so nothing rings. If a fleet filter hides the stalled agent, `n` clears the
-fleet search, the role filter, the Doing filter and the outdated filter first. If the
-services, retired or gone rule still hides it, `n` shows those agents too. The footer says so.
+so nothing rings. While the tab of the web console is hidden, the page asks
+about once a minute (#691). So a browser notification and the count in the tab
+title, also for a person message, can come about a minute later. An agent that
+stalls and recovers between two requests does not ring. If a fleet filter
+hides the stalled agent, `n` clears the fleet search, the role filter, the
+Doing filter and the outdated filter first. If the services, retired or gone
+rule still hides it, `n` shows those agents too. The footer says so.
 
 The default is on, as for the person bell. The terminal console reads
 `stalled_bell = false` in `console.toml` to turn it off; the web console has
@@ -857,9 +861,9 @@ and the idle limit are written at most once a minute. Both consoles also
 read public health every 30 seconds, not at each snapshot. This adds about
 30 health requests for each 15 minutes of an idle session and one at
 startup. The initial check adds one feed request.
-Sends, sign-in and backlog pages add requests. The web page makes no
-request while its tab is hidden (#691). It asks at once when the tab is
-shown again.
+Sends, sign-in and backlog pages add requests. While its tab is hidden, the
+web page asks for a snapshot about once a minute, and not for public health
+(#691). It asks for both at once when the tab is shown again.
 
 The fleet has at most 512 entries. Unread counts stop at 100 plus a flag.
 The broker keeps the newest unread numbers and the activity events in

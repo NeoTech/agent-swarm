@@ -124,7 +124,7 @@ async function call(path, options = {}) {
   return response.json();
 }
 async function refresh() {
-  if (!base || busy || pageHidden()) return;
+  if (!base || busy) return;
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
@@ -184,7 +184,7 @@ async function loadChannels() {
 }
 ${writable ? webConsoleSend : ""}
 el('load').disabled = true;
-whenShown(() => { void loadChannels(); });
-everyShown(() => { void refresh(); }, 5000);
+void loadChannels();
+everyShown(() => { void refresh(); }, 5000, HIDDEN_MS);
 </script></html>`;
 }

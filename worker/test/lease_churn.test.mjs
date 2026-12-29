@@ -56,6 +56,13 @@ test("three short holds in two hours churn; one agent or several agents count th
   assert.equal(churnAt(one, T0 + 30 * MIN)[0]?.cycles, 3, "one agent alone also churns");
 });
 
+test("the record keeps the newest 2,000 cycles", () => {
+  const { cycles } = setup();
+  for (let n = 1; n <= 2002; n++) cycles.record(`issue:${n}`, "uma-codex", T0, T0 + n, null);
+  const kept = cycles.list(0).map((row) => row.key);
+  assert.deepEqual([kept.length, kept[0], kept.at(-1)], [2000, "issue:3", "issue:2002"]);
+});
+
 test("a fourth hold of 10 minutes ends the churn, while it is held and after its release", () => {
   const f = setup();
   for (const minute of [0, 3, 6]) cycle(f, "a", "issue:1", T0 + minute * MIN, 1);

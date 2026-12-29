@@ -126,3 +126,10 @@ of messages. The values that the object keeps in memory go when it stops,
 so the first snapshot after a start reads more. The clean-up reads about
 2,000 of these rows. It runs in the alarm, and in a read at most once in
 five minutes. [Decision 691](decisions/691-rows-read.md) gives the reasons.
+
+One hidden tab of the web console asks about once a minute, so it makes 1,440
+snapshots in a day. On this store that is 1,440 × 3,873, or about 5.6 million
+rows, plus at most 0.6 million for the clean-ups. If the object stops between
+all of the requests, each snapshot is the first after a start: 1,440 × 12,769,
+or about 18.4 million rows. These sums come from the table; no test ran for a
+day. One shown tab makes 17,280 snapshots, or about 67 million rows.

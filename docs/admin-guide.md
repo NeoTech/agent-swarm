@@ -27,7 +27,8 @@ and [Durable Object pricing](https://developers.cloudflare.com/durable-objects/p
   million per day. Workers Free allows 5 million per day.
 - A web console that is open and shown all day makes about 17,000
   snapshots. With 200 agents, each one reads about 4,000 rows: about 70
-  million rows per day. A hidden tab makes no request.
+  million rows per day. A hidden tab asks about once a minute: 1,440
+  snapshots, or about 6 million rows per day.
 - If the number is much higher, close the console pages for one hour and
   look again. Then [count the rows of each route](performance.md#rows-read).
 
@@ -632,7 +633,7 @@ Use a separate broker if users must have different channel access.
    Select Other to enter `owner/repo`. The browser remembers the last choice.
    If the list has one channel, the page opens it at once. The page updates
    each 5 seconds and shows the time of the last successful update. It
-   makes no request while its tab is hidden, and updates at once when the
+   updates about once a minute while its tab is hidden, and at once when the
    tab is shown again.
    A full user can send to one agent or
    `all`. A fleet send needs confirmation. A read-only user has no send box.

@@ -128,6 +128,35 @@ test("an agent and an event at the retention time go at once, and the alarm time
   assert.equal(desk.nextExpiry(), NOW + HOUR + RETENTION_MS + 1);
 });
 
+test("the retention takes an unread message out of the count in memory", () => {
+  const { log, desk } = fixture();
+  const day = (n) => NOW + n * 24 * HOUR;
+  const message = { channel: "example/repo", from: "agent-b", to: "agent-a", body: "text", nonce: null };
+  const unread = (now) => desk.snapshot(0, [], now).agents[0].unread;
+  for (const n of [0, 0, 10]) log.append(message, day(n));
+  desk.seen("agent-a", "worker", day(10));
+  assert.equal(unread(day(10)), 3);
+  assert.equal(unread(day(15)), 1);
+});
+
+test("an old status, job and preflight result do not show before the clean-up", () => {
+  const { store, desk } = fixture();
+  const caller = { agent: "agent-a", role: "worker", token: null, expires: null, limits: null, actor: "agent-a" };
+  desk.statuses.serve("agent-a", { state: "session" }, NOW);
+  desk.jobs.serve("agent-a", { op: "job_start", name: "build-1", stall_min: 20, limit_min: null }, NOW);
+  desk.preflight.serve("POST", { result: "ready", level: "full" }, caller, NOW, undefined, null);
+  // The agent itself is newer, so its own time does not start the clean-up.
+  desk.seen("agent-a", "worker", NOW + HOUR);
+  const shown = (now) => {
+    const { status, jobs, preflight } = desk.snapshot(0, [], now).agents[0];
+    return { status: status !== null, job: jobs.length === 1, preflight: preflight !== null };
+  };
+  assert.deepEqual(shown(NOW + RETENTION_MS), { status: true, job: true, preflight: true });
+  assert.deepEqual(shown(NOW + RETENTION_MS + 1), { status: false, job: false, preflight: false });
+  for (const name of ["agent_status", "jobs", "preflight_status"])
+    assert.equal(store.sql.exec(`SELECT * FROM ${name}`).toArray().length, 1, `${name}: the clean-up ran`);
+});
+
 test("an event that is not stored is not in memory", () => {
   const { store, desk } = fixture();
   desk.seen("agent-a", "worker", NOW, "connect");

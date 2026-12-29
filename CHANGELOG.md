@@ -7,10 +7,15 @@
   snapshot read about 270,000 rows. It now reads about 3,900, and about 12,800
   after a start of the broker. A send, a lease call and a heartbeat each read at
   least 1,200 rows less. A presence request reads 500 rows, not 4,900.
-  - The answers do not change. Only `coor presence` no longer shows a host
-    snapshot older than 24 hours.
-  - The web console makes no request while its tab is hidden. It asks at once
-    when the tab is shown again.
+  - The answers do not change, with one exception: a host snapshot older than
+    24 hours no longer shows, also before the next clean-up. This applies to
+    `coor presence`, the build slot list and `/metrics`. A build slot request
+    that names such a host gets `404 unknown_host` at once.
+  - The web console asks about once a minute while its tab is hidden, not each
+    5 seconds. The browser notifications, the count in the tab title and the
+    alert for a stalled agent still come, up to about a minute later. An agent
+    that stalls and recovers between two requests gives no alert. The page asks
+    at once when the tab is shown again.
   - The first start of the new broker makes two indexes and removes one. No data
     changes. A rollback to an older broker makes the old index again.
   - The [admin guide](docs/admin-guide.md#account-and-plan) says which number to
