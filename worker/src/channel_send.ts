@@ -37,9 +37,8 @@ export function sendChannel(
     (caller.role === "console" && caller.legacySender !== undefined) ||
     // The holder of coordinator:main sends orders as the coordinator (NeoTech/agent-swarm#192).
     isCoordinator(storage, caller, now);
-  const retry =
-    storage.sql.exec("SELECT seq FROM messages WHERE sender = ? AND nonce = ?", caller.agent, input.nonce).toArray()
-      .length > 0;
+  // The same question as in append(): a message past the retention is no retry, also before the cleanup.
+  const retry = log.hasNonce(caller.agent, input.nonce, now, caller.legacySender);
   const freeze = freezeWord(input);
   const mayFreeze = freeze !== null && canOrder();
   // A retry stores nothing: the answer is the stored message.

@@ -5,7 +5,10 @@ import { test } from "node:test";
 import { replay, send, startBroker, take } from "./support/broker.mjs";
 import { consoleLogin, setup as consoleSetup } from "./support/console.mjs";
 import { issueToken, newAdminSecret } from "./support/tokens.mjs";
+import { sendChannel } from "../dist/channel_send.js";
 import { freezeWord } from "../dist/freeze_rule.js";
+import { RETENTION_MS } from "../dist/protocol.js";
+import { channel } from "./support/backup.mjs";
 
 const base = "https://localhost/v1/channels/example/repo";
 let nonces = 0;
@@ -123,4 +126,28 @@ test("a GitHub console session cannot send a FREEZE, as it cannot send a command
   const session = await consoleLogin(login);
   const response = await call("messages", session.token, text("FREEZE"));
   assert.equal(response.status, 403);
+});
+
+test("a FREEZE that comes again after the retention is new, also before the cleanup, so it gets the refusal", () => {
+  const { db, log } = channel();
+  const start = Date.parse("2026-11-01T00:00:00.000Z");
+  // As a broker from before #523 stored it.
+  log.append({ channel: "example/repo", from: "worker-one", to: "all", body: "FREEZE", nonce: "old-freeze" }, start);
+  const again = (now) =>
+    sendChannel(
+      { channel: "example/repo", to: "all", body: "FREEZE", nonce: "old-freeze" },
+      { agent: "worker-one", role: "worker" },
+      now,
+      db,
+      log,
+      { sendRefusal: () => null },
+      { operator: () => undefined, seen: () => {} },
+      { record: () => {} },
+      () => {},
+    );
+  // Inside the retention the answer is the stored message, with no mark.
+  assert.equal(again(start + RETENTION_MS).status, 200);
+  assert.equal(log.lastSeq(), 1);
+  assert.equal(again(start + RETENTION_MS + 1).status, 403);
+  assert.equal(log.lastSeq(), 1);
 });
