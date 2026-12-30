@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+**Only a coordinator or an admin can send and end a `FREEZE` (#523).** Update
+the broker first, and then the CLI of each agent.
+
+- **Changed (broker): a `FREEZE` or `UNFREEZE` of a different sender gets HTTP
+  403** and is not stored. The error says what to do. The broker marks each
+  accepted one with `may_freeze: true`. The holder of `coordinator:main` and a
+  full web console login count as a coordinator. `HOLD` has the same rules as
+  before.
+- **Changed (CLI): an `UNFREEZE` of a coordinator or an admin ends each
+  `FREEZE`,** also one of a different sender and one that `holds.json` keeps
+  from before the update. Send the `UNFREEZE` after the agent has the new CLI.
+  A text `FREEZE` with no mark (an older broker) counts as `HOLD all`, which
+  ends after 4 hours.
+- **An older CLI with the new broker** still obeys each accepted `FREEZE`. It
+  ends a `FREEZE` only on an `UNFREEZE` of the same sender. A kept `FREEZE` of
+  a sender that the broker now refuses stays until the CLI is updated, or a
+  person removes it from `holds.json`.
+
 ## 0.1.28 (2026-12-29)
 
 **The broker reads far fewer database rows, which Cloudflare bills (#691).**

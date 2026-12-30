@@ -156,6 +156,7 @@ of stdout.
 | `command` | object | client | required when `kind` is `command`; name and arguments |
 | `reply_to` | integer | client | sequence number of the message being answered; required when `kind` is `ack` |
 | `authority` | string | broker | only on an `update` command: `admin` or `maintainer`, the verified role of the sender (section 4, "The update order") |
+| `may_freeze` | `true` | broker | only on a `FREEZE` or `UNFREEZE` of a sender that can send one (section 4, "FREEZE and UNFREEZE") |
 | `human` | boolean | client or broker | optional on `msg`; marks person text, grants no authority, does not ring the console bell alone (section 23) |
 | `notify` | `true` | client | optional on `msg`; the console bell counts the message (section 23); role `worker` or higher |
 
@@ -183,6 +184,36 @@ Example:
 ```json
 {"v":1,"seq":42,"ts":"2026-11-29T10:15:02.120Z","channel":"NeoTech/Camcraft","from":"m5-coordinator","to":"group:worker","kind":"msg","body":"main is green at 3a61dfc"}
 ```
+
+### FREEZE and UNFREEZE
+
+Only a coordinator or an admin can send a `FREEZE` and can end it
+(NeoTech/agent-swarm#523). The senders are the senders of a typed command:
+an `admin` token, a `coordinator` token, the holder of the live
+`coordinator:main` lease (section 7) and a full web console login.
+
+- **What the broker checks.** A `msg` whose first word is `FREEZE` or
+  `UNFREEZE`, and a typed command `freeze` or `unfreeze`. The first word
+  ends at Unicode white space; `:` `.` `,` `!` `;` at its end do not count.
+  The address does not matter.
+- **Refusal.** A different sender gets HTTP 403, `forbidden`. The broker
+  stores nothing. The text of the error says that the word had no effect,
+  and that the sender must ask the coordinator. For a `FREEZE` it also says
+  that a `HOLD` stops work for at most 4 hours.
+- **Mark.** The broker writes `may_freeze: true` on each stored `FREEZE` and
+  `UNFREEZE` that it accepts. A client cannot set the field (HTTP 400).
+  Replay, stream and backup keep it.
+- **Reader.** A text is a `FREEZE` only with the mark. A typed command needs
+  no mark, because each broker accepts it from these senders only. An
+  `UNFREEZE` with the mark, or a typed `unfreeze`, ends each `FREEZE`, also
+  one of a different sender.
+- **A text with no mark** comes from a broker of an older version, or it is
+  in the log from before the update. A reader treats such a `FREEZE` as
+  `HOLD all` of its sender: it ends after 4 hours. Each sender can send
+  `HOLD all`, so this gives no more power. Such an `UNFREEZE` ends only the
+  stops of its own sender.
+- **HOLD** has the same rules as before: each sender can send it, only the
+  same sender ends it with `GO`, and it ends after 4 hours.
 
 ### Operator commands and answers
 
@@ -2920,6 +2951,9 @@ reads a message for that agent from a different sender:
   arguments, it counts only when an argument is the agent id of the monitor.
 - A text message to `all` or to a group does not count. Its text can name a
   different agent (`HOLD worker-3: rebase first`).
+
+The status follows the word only. The broker refuses a text `FREEZE` of a
+sender that cannot send one (section 4).
 
 The monitor sends the change after it moves its cursor. A failed change is
 one `coor monitor:` line on stderr. It never stops delivery. The monitor

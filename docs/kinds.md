@@ -51,8 +51,9 @@ Agents write typed lines as the first word of a `msg` body: `ORDER`, `ASK`,
 `ACK`, `STATUS`, `HOLD`, `GO`, `FREEZE`, `UNFREEZE`, `UPDATE`, `REQ`,
 `CHECK-IN` and `REMINDER`. The table `verbs` of the registry gives the form of
 each. A verb has no `kind_v` of its own: the message is kind `msg`. The broker
-does not parse these lines. A verb line grants no authority: the reader
-checks the sender by its own rules.
+reads one thing of these lines: a first word `FREEZE` or `UNFREEZE`
+(docs/protocol.md, section 4, "FREEZE and UNFREEZE"). A verb line grants no
+authority: the reader checks the sender by its own rules.
 
 ## How a reader uses the versions
 

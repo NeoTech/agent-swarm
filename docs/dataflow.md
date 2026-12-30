@@ -187,6 +187,10 @@ sequenceDiagram
   console command (`review #N`, `pause`, `status`) is a request that each team
   defines.
 
+A text `FREEZE` or `UNFREEZE` has the same sender check as a typed command,
+and the broker marks it `may_freeze`
+([protocol.md](protocol.md), section 4, "FREEZE and UNFREEZE").
+
 ## Console login and session
 
 ```mermaid

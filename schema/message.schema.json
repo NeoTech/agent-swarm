@@ -47,6 +47,7 @@
       }
     },
     "authority": { "enum": ["admin", "maintainer"], "description": "Only on an update command. The broker writes the verified role of the sender (#274). A client cannot set it." },
+    "may_freeze": { "const": true, "description": "Only on a FREEZE or UNFREEZE (text or command). The broker writes it when the sender can send and end a FREEZE (#523). A client cannot set it." },
     "lease": { "$ref": "#/$defs/lease" },
     "event": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
     "kind_v": { "type": "integer", "minimum": 1, "description": "The version of the shape of this kind, or of this event for kind event (schema/kinds.json, #516). The broker sets it. An older broker omits it." }

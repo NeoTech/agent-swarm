@@ -40,6 +40,8 @@ export interface AppendInput {
   command?: Envelope["command"];
   /** The verified sender role of an update order (#274). Only the broker writes it. */
   authority?: Envelope["authority"];
+  /** The sender can send and end a FREEZE (#523). Only the broker sets it, on a FREEZE or UNFREEZE. */
+  mayFreeze?: boolean;
   reply_to?: number;
   /** The lease object of a `lease` message. */
   lease?: LeaseInfo;
@@ -143,7 +145,7 @@ export class MessageLog {
     if ((kind === "msg" || kind === "command" || kind === "ack") && typeof row["extra"] === "string") {
       const details = JSON.parse(row["extra"]) as Pick<
         Envelope,
-        "operator" | "command" | "authority" | "human" | "notify" | "reply_to"
+        "operator" | "command" | "authority" | "may_freeze" | "human" | "notify" | "reply_to"
       > & {
         github_id?: number;
       };
@@ -235,12 +237,14 @@ export class MessageLog {
         kind === "command" ||
         input.human !== undefined ||
         input.notify !== undefined ||
-        input.reply_to !== undefined
+        input.reply_to !== undefined ||
+        input.mayFreeze === true
       ) {
         extra = JSON.stringify({
           ...(input.operator ? { operator: input.operator } : {}),
           ...(input.command ? { command: input.command } : {}),
           ...(input.authority !== undefined ? { authority: input.authority } : {}),
+          ...(input.mayFreeze === true ? { may_freeze: true } : {}),
           ...(input.human !== undefined ? { human: input.human } : {}),
           ...(input.notify === true ? { notify: true } : {}),
           ...(input.reply_to !== undefined ? { reply_to: input.reply_to } : {}),
@@ -291,6 +295,7 @@ export class MessageLog {
       if (kind === "event" && input.event !== undefined) message.event = input.event;
       if (input.command !== undefined) message.command = input.command;
       if (input.authority !== undefined) message.authority = input.authority;
+      if (input.mayFreeze === true) message.may_freeze = true;
       if (input.reply_to !== undefined) message.reply_to = input.reply_to;
       if (kind === "msg" || kind === "command") this.metrics.count("messages.accepted", now);
       return { message, created: true };

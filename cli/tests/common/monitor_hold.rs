@@ -125,7 +125,8 @@ pub fn deletes(broker: &Broker) -> Vec<String> {
 pub fn push(broker: &Broker, from: &str, to: &str, body: &str) -> u64 {
     broker.push_raw(json!({
         "v": 1, "channel": CHANNEL, "ts": "2099-01-01T00:00:00.000Z",
-        "kind": "msg", "from": from, "to": to, "body": body
+        "kind": "msg", "from": from, "to": to, "body": body,
+        "may_freeze": body.contains("FREEZE")
     }))
 }
 

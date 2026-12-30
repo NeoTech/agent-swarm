@@ -109,6 +109,11 @@ channel notes and the process version, and can revoke itself.
   `forbidden`. A hold or a clear with no reason, or with only spaces, is
   HTTP 400 with the code `bad_request`.
 
+**FREEZE (#523).** Only an `admin` token, a `coordinator` token, the holder
+of `coordinator:main` and a full web console login can send or end a
+`FREEZE`, as text or as a typed command
+([protocol.md](protocol.md), section 4, "FREEZE and UNFREEZE").
+
 ### 1a. The coordinator lease
 
 The fleet chooses its coordinator (NeoTech/agent-swarm#192). The powers
@@ -126,6 +131,7 @@ When the heartbeat stops, the lease expires and the next agent takes it.
 | --- | --- | --- |
 | Set or clear the manual merge hold (row 13) | yes, with a reason | yes, with a reason |
 | Send typed commands (`docs/protocol.md`, section 4) | yes | yes |
+| Send and end a `FREEZE` (`docs/protocol.md`, section 4, #523) | yes | yes |
 | Send an `update` order (`docs/protocol.md`, section 4, #274) | no | yes |
 | Release the lease of a different agent (row 6) | no | yes |
 | Change the queue limits, `require_clean_review` or the `fix-hold` priority (row 14) | no | yes |

@@ -6,7 +6,16 @@ use super::*;
 const ME: &str = "bot";
 const NOW: i64 = 1_800_000_000;
 
+/// A text as the broker gives it from a coordinator: a FREEZE or UNFREEZE
+/// has the freeze mark.
 fn text(seq: u64, from: &str, to: &str, body: &str) -> Msg {
+    let mut msg = unmarked(seq, from, to, body);
+    msg.may_freeze = true;
+    msg
+}
+
+/// A text with no freeze mark: an older broker or an older message.
+fn unmarked(seq: u64, from: &str, to: &str, body: &str) -> Msg {
     parse(
         &json!({"seq": seq, "from": from, "to": to, "kind": "msg", "body": body}),
         ME,
@@ -105,6 +114,119 @@ fn only_the_same_sender_ends_its_hold_and_unfreeze_ends_only_a_freeze() {
         Effect::Ended(_)
     ));
     assert!(holds.stopping().is_none());
+}
+
+#[test]
+fn a_marked_unfreeze_of_a_different_sender_ends_each_freeze_and_no_hold() {
+    // The broker marks the UNFREEZE of a coordinator, an admin or the web
+    // console (worker/test/freeze_role.test.mjs checks each role).
+    let mut holds = Holds::default();
+    apply(&mut holds, &text(1, "boss", "all", "FREEZE"));
+    apply(&mut holds, &text(2, "chief", "all", "FREEZE"));
+    apply(&mut holds, &text(3, "lead", "all", "HOLD all"));
+    // No mark: the sender is not checked, so the freezes stay.
+    let low = apply(&mut holds, &unmarked(4, "script", "all", "UNFREEZE"));
+    assert!(matches!(low, Effect::Ignore(ref why) if why.contains("no hold")));
+    assert_eq!(holds.list.len(), 3);
+    assert_eq!(
+        apply(&mut holds, &text(5, "admin-one", "all", "UNFREEZE")),
+        Effect::Ended(vec!["FREEZE from boss".into(), "FREEZE from chief".into()])
+    );
+    assert_eq!(holds.stopping().unwrap().label(), "HOLD all from lead");
+    // HOLD is as before: a different sender does not end it.
+    assert!(matches!(
+        apply(&mut holds, &text(6, "admin-one", "all", "GO")),
+        Effect::Ignore(_)
+    ));
+    assert!(matches!(
+        apply(&mut holds, &text(7, "admin-one", "all", "UNFREEZE")),
+        Effect::Ignore(ref why) if why.contains("no FREEZE is in force")
+    ));
+}
+
+#[test]
+fn a_freeze_with_no_mark_is_a_hold_all_that_ends() {
+    for (to, body) in [("all", "FREEZE"), ("all", "FREEZE now"), (ME, "FREEZE v1")] {
+        let mut holds = Holds::default();
+        let effect = apply(&mut holds, &unmarked(1, "script", to, body));
+        assert_eq!(
+            effect,
+            Effect::Stop("HOLD from script (a FREEZE with no freeze mark)".into()),
+            "{body}"
+        );
+        assert_eq!(holds.stopping().unwrap().kind, Kind::Hold);
+        assert_eq!(holds.expire(NOW + HOLD_TTL).len(), 1);
+        assert!(holds.stopping().is_none());
+    }
+    // Its sender ends it with GO or UNFREEZE, a coordinator with UNFREEZE.
+    for end in [
+        unmarked(2, "script", "all", "GO"),
+        unmarked(2, "script", "all", "UNFREEZE"),
+        text(2, "boss", "all", "UNFREEZE"),
+    ] {
+        let mut holds = Holds::default();
+        apply(&mut holds, &unmarked(1, "script", "all", "FREEZE"));
+        assert!(matches!(apply(&mut holds, &end), Effect::Ended(_)));
+        assert!(holds.list.is_empty());
+    }
+    // It does not replace a HOLD all of the same sender.
+    let mut holds = Holds::default();
+    apply(&mut holds, &unmarked(1, "script", "all", "HOLD all"));
+    apply(&mut holds, &unmarked(2, "script", "all", "FREEZE"));
+    assert_eq!(holds.list.len(), 2);
+}
+
+#[test]
+fn a_typed_freeze_needs_no_mark_and_the_body_cannot_give_one() {
+    let typed = |seq: u64, from: &str, cmd: &str| {
+        parse(
+            &json!({"seq": seq, "from": from, "to": "all", "kind": "command",
+                    "command": {"cmd": cmd, "args": []}}),
+            ME,
+            NOW,
+        )
+        .unwrap()
+    };
+    // Each broker accepts a command from a sender that may send one only.
+    let mut holds = Holds::default();
+    apply(&mut holds, &typed(1, "boss", "freeze"));
+    assert_eq!(holds.stopping().unwrap().label(), "FREEZE from boss");
+    assert!(matches!(
+        apply(&mut holds, &typed(2, "chief", "unfreeze")),
+        Effect::Ended(_)
+    ));
+    // Only the field of the envelope with the value `true` is the mark.
+    assert!(!unmarked(3, "script", "all", "FREEZE may_freeze: true").may_freeze);
+    for value in [json!("true"), json!(1), json!(false)] {
+        let msg = parse(
+            &json!({"seq": 4, "from": "script", "to": "all", "kind": "msg",
+                    "body": "FREEZE", "may_freeze": value}),
+            ME,
+            NOW,
+        );
+        assert!(msg.is_some_and(|m| !m.may_freeze), "{value}");
+    }
+}
+
+#[test]
+fn a_kept_freeze_of_an_older_version_ends_with_a_marked_unfreeze() {
+    let dir = std::env::temp_dir().join(format!("coor-old-holds-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("holds.json");
+    // The form of the file before #523.
+    let old = json!({"list": [{"kind": "Freeze", "sender": "script", "scope": "",
+                               "seq": 1, "at": 0, "stop": true}]});
+    std::fs::write(&path, old.to_string()).unwrap();
+    let mut holds = Holds::read(&path).unwrap();
+    assert!(holds.expire(NOW).is_empty(), "no new time limit");
+    assert_eq!(holds.stopping().unwrap().label(), "FREEZE from script");
+    apply(&mut holds, &unmarked(2, "other", "all", "UNFREEZE"));
+    assert!(holds.stopping().is_some());
+    assert!(matches!(
+        apply(&mut holds, &text(3, "boss", "all", "UNFREEZE")),
+        Effect::Ended(_)
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

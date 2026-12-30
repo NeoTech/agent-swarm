@@ -34,7 +34,8 @@ mod unix {
     fn push(agent: &Agent, from: &str, to: &str, body: &str) {
         agent.f.broker.push_raw(serde_json::json!({
             "v": 1, "channel": "NeoTech/Camcraft", "ts": "2099-01-01T00:00:00.000Z",
-            "kind": "msg", "from": from, "to": to, "body": body
+            "kind": "msg", "from": from, "to": to, "body": body,
+            "may_freeze": body.contains("FREEZE")
         }));
     }
 

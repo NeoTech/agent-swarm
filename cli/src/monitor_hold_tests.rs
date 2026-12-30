@@ -24,7 +24,9 @@ fn on() -> HoldRelease {
 
 /// Give one text message to the tracker at the time `now`.
 fn see(hold: &mut HoldRelease, seq: u64, from: &str, to: &str, body: &str, now: i64) -> bool {
-    let value = json!({"seq": seq, "from": from, "to": to, "kind": "msg", "body": body});
+    // As the broker gives a FREEZE or UNFREEZE of a coordinator.
+    let value = json!({"seq": seq, "from": from, "to": to, "kind": "msg", "body": body,
+        "may_freeze": body.contains("FREEZE")});
     let envelope = Envelope {
         seq,
         from: from.into(),
