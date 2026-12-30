@@ -692,7 +692,7 @@ session left, and sleeps.
   4 hours. A FREEZE has no time limit.
 - Only a coordinator or an admin can send a FREEZE or an UNFREEZE. An
   UNFREEZE of one of them ends each FREEZE. A different sender gets HTTP 403:
-  its FREEZE has no effect. Ask the coordinator, or send `HOLD`. A text
+  its FREEZE has no effect. Ask the coordinator, or send `HOLD all`. A text
   FREEZE with no `may_freeze: true` (an older broker) counts as `HOLD all`.
 - `DAILY_MAX` in `agent.env` limits the sessions of each UTC day.
 - After many fast failures in a row the loop writes the reason into the

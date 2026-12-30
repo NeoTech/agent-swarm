@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { replay, send, startBroker, take } from "./support/broker.mjs";
+import { release, replay, send, startBroker, take } from "./support/broker.mjs";
 import { consoleLogin, setup as consoleSetup } from "./support/console.mjs";
 import { issueToken, newAdminSecret } from "./support/tokens.mjs";
 import { sendChannel } from "../dist/channel_send.js";
@@ -38,7 +38,7 @@ async function setup(t) {
     const response = await send(mf, message, { token: bearer, base });
     return { status: response.status, body: await response.json() };
   };
-  return { mf, web, token, post };
+  return { mf, admin, web, token, post };
 }
 
 test("the freeze word is the first word of a text or the name of a typed command", () => {
@@ -94,6 +94,7 @@ test("a lower role gets 403 with what to do, nothing is stored, and HOLD is as b
       assert.equal(answer.status, 403, `${role} ${message.body}`);
       assert.equal(answer.body.error.code, "forbidden");
       assert.match(answer.body.error.message, new RegExp(`^the ${word} had no effect: .*Ask the coordinator\\.`));
+      assert.equal(answer.body.error.message.includes("send HOLD all."), word === "FREEZE");
     }
     for (const body of ["HOLD all", "GO", "STOP all"]) {
       const answer = await post(bearer, text(body));
@@ -118,6 +119,48 @@ test("the holder of coordinator:main sends a FREEZE as the coordinator", async (
   const answer = await post(bearer, text("FREEZE"));
   assert.equal(answer.status, 201);
   assert.equal(answer.body.may_freeze, true);
+  // A retry after the end of the lease gets the stored message, as docs/protocol.md section 6 says; a new one is refused.
+  const kept = [text("FREEZE again"), command("freeze")];
+  const first = [];
+  for (const message of kept) first.push((await post(bearer, message)).body);
+  assert.equal((await release(mf, "fleet-a", "coordinator:main", { token: bearer, base })).status, 200);
+  for (const [n, message] of kept.entries()) {
+    const retry = await post(bearer, message);
+    assert.equal(retry.status, 200, message.body);
+    assert.deepEqual(retry.body, first[n], message.body);
+  }
+  for (const message of [text("FREEZE"), command("freeze"), command("next")])
+    assert.equal((await post(bearer, message)).status, 403, message.body);
+});
+
+test("a backup keeps the mark, and a restore refuses a mark that the broker does not write", async (t) => {
+  const { mf, admin, token, post } = await setup(t);
+  const bearer = await token("admin-one", "admin");
+  for (const message of [text("FREEZE now"), command("unfreeze")])
+    assert.equal((await post(bearer, message)).status, 201);
+  const exported = await mf.dispatchFetch(`${base}/backup/export`, { headers: { Authorization: `Bearer ${bearer}` } });
+  const snapshot = await exported.json();
+  const restore = async (body) => {
+    const target = await startBroker({ devAuth: false, bindings: { COOR_ADMIN_SECRET: admin } });
+    t.after(() => target.dispose());
+    const access = (await issueToken(target, admin, "admin-one", "admin", {}, { base })).token;
+    const response = await target.dispatchFetch(`${base}/backup/restore`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, target, access };
+  };
+  const good = await restore(snapshot);
+  assert.equal(good.status, 200);
+  const { messages } = (await replay(good.target, "", { token: good.access, base })).body;
+  assert.deepEqual(
+    messages.map((m) => m.may_freeze),
+    [true, true],
+  );
+  const bad = structuredClone(snapshot);
+  bad.messages[0].extra = JSON.stringify({ ...JSON.parse(bad.messages[0].extra), may_freeze: false });
+  assert.equal((await restore(bad)).status, 409);
 });
 
 test("a GitHub console session cannot send a FREEZE, as it cannot send a command", async (t) => {

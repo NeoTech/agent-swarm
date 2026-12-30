@@ -43,7 +43,8 @@ export function sendChannel(
   const mayFreeze = freeze !== null && canOrder();
   // A retry stores nothing: the answer is the stored message.
   if (freeze !== null && !mayFreeze && !retry) return errorResponse(403, "forbidden", freezeRefusal(freeze));
-  if (input.kind === "command" && !canOrder()) return errorResponse(403, "forbidden", "this role cannot send commands");
+  if (input.kind === "command" && !canOrder() && !retry)
+    return errorResponse(403, "forbidden", "this role cannot send commands");
   // An update order makes agents install a release, so only an admin or the maintainer can send it (#274).
   let authority: Authority | undefined;
   if (input.kind === "command" && input.command?.cmd === UPDATE_COMMAND) {

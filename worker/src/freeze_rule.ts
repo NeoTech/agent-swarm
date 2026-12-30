@@ -24,6 +24,8 @@ export function freezeWord(input: Pick<SendInput, "kind" | "body" | "command">):
 /** The answer to a sender that cannot send or end a FREEZE. */
 export function freezeRefusal(word: "FREEZE" | "UNFREEZE"): string {
   const next =
-    word === "FREEZE" ? "Ask the coordinator. To stop work for at most 4 hours, send HOLD." : "Ask the coordinator.";
+    word === "FREEZE"
+      ? "Ask the coordinator. To stop work for at most 4 hours, send HOLD all."
+      : "Ask the coordinator.";
   return `the ${word} had no effect: only a coordinator or an admin can send or end a FREEZE. ${next}`;
 }
