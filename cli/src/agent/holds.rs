@@ -256,9 +256,8 @@ impl Holds {
                 // FREEZEs of its sender; with the freeze mark (#523) it ends
                 // each FREEZE, also of a different sender.
                 let each = word == "UNFREEZE" && msg.may_freeze;
-                let (ended, kept): (Vec<Hold>, Vec<Hold>) = std::mem::take(&mut self.list)
-                    .into_iter()
-                    .partition(|h| {
+                let (ended, kept): (Vec<Hold>, Vec<Hold>) =
+                    std::mem::take(&mut self.list).into_iter().partition(|h| {
                         let kind = if word == "GO" {
                             h.kind == Kind::Hold
                         } else {
