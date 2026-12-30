@@ -36,7 +36,8 @@ pub(super) fn line_seq(seq: u64, to: &str, body: &str) -> Event {
             "from": "lead",
             "to": to,
             "kind": "msg",
-            "body": body
+            "body": body,
+            "may_freeze": body.contains("FREEZE")
         })
         .to_string(),
     )

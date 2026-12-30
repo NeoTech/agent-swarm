@@ -9,6 +9,7 @@ import { isCoordinator } from "./coordinator_lease.js";
 import { internalSend } from "./commands.js";
 import { type Authority, type Envelope, errorResponse, refusalResponse } from "./protocol.js";
 import { UPDATE_COMMAND, isUpdateTarget, updateAuthority } from "./update_order.js";
+import { freezeRefusal, freezeWord } from "./freeze_rule.js";
 import { WEB_MESSAGES_PER_MINUTE } from "./web_send_rate.js";
 
 export function sendChannel(
@@ -28,15 +29,21 @@ export function sendChannel(
     return errorResponse(500, "internal", "the broker could not complete the request");
   }
   if (!isAgentId(caller.agent)) return errorResponse(400, "bad_request", "the sender is not an agent id");
+  // Who can give an order: a typed command, or a FREEZE and its end (#523).
   // Only a web login has a legacy sender; tokens cannot use the web-console- prefix.
-  if (
-    input.kind === "command" &&
-    caller.role !== "admin" &&
-    caller.role !== "coordinator" &&
-    !(caller.role === "console" && caller.legacySender !== undefined) &&
+  const canOrder = (): boolean =>
+    caller.role === "admin" ||
+    caller.role === "coordinator" ||
+    (caller.role === "console" && caller.legacySender !== undefined) ||
     // The holder of coordinator:main sends orders as the coordinator (NeoTech/agent-swarm#192).
-    !isCoordinator(storage, caller, now)
-  )
+    isCoordinator(storage, caller, now);
+  // The same question as in append(): a message past the retention is no retry, also before the cleanup.
+  const retry = log.hasNonce(caller.agent, input.nonce, now, caller.legacySender);
+  const freeze = freezeWord(input);
+  const mayFreeze = freeze !== null && canOrder();
+  // A retry stores nothing: the answer is the stored message.
+  if (freeze !== null && !mayFreeze && !retry) return errorResponse(403, "forbidden", freezeRefusal(freeze));
+  if (input.kind === "command" && !canOrder() && !retry)
     return errorResponse(403, "forbidden", "this role cannot send commands");
   // An update order makes agents install a release, so only an admin or the maintainer can send it (#274).
   let authority: Authority | undefined;
@@ -57,9 +64,6 @@ export function sendChannel(
     return errorResponse(403, "forbidden", "this role cannot send a notify message; it needs worker or higher");
   if (input.kind === "ack" && caller.role !== "console")
     return errorResponse(403, "forbidden", "only a person in the console can acknowledge a message");
-  const retry =
-    storage.sql.exec("SELECT seq FROM messages WHERE sender = ? AND nonce = ?", caller.agent, input.nonce).toArray()
-      .length > 0;
   if (input.reply_to !== undefined && !retry) {
     const target = log.replay(input.reply_to - 1, 1, now).messages[0];
     if (!target || target.seq !== input.reply_to || (target.kind !== "msg" && target.kind !== "command"))
@@ -99,6 +103,7 @@ export function sendChannel(
         ...(operator === undefined ? {} : { operator }),
         ...(caller.legacySender === undefined ? {} : { legacySender: caller.legacySender }),
         ...(authority === undefined ? {} : { authority }),
+        ...(mayFreeze ? { mayFreeze } : {}),
       },
       now,
     );

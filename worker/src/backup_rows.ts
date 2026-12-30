@@ -118,7 +118,7 @@ export function checkMessages(value: unknown, after: number, last: number, lastT
       if (
         !legacy &&
         Object.keys(details).some(
-          (key) => !["operator", "command", "authority", "human", "notify", "reply_to"].includes(key),
+          (key) => !["operator", "command", "authority", "may_freeze", "human", "notify", "reply_to"].includes(key),
         )
       )
         return bad();
@@ -135,6 +135,9 @@ export function checkMessages(value: unknown, after: number, last: number, lastT
         )
           return bad();
       }
+      // The log keeps only `may_freeze: true`, on a text or a command (#523).
+      if (!legacy && details["may_freeze"] !== undefined && (details["may_freeze"] !== true || kind === "ack"))
+        return bad();
       // The log keeps only `notify: true` (NeoTech/agent-swarm#228).
       if (!legacy && details["notify"] !== undefined && details["notify"] !== true) return bad();
       const checked = parseSendBody(

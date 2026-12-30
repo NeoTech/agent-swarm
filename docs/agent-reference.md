@@ -78,8 +78,9 @@ alive.
   that must never replay a long history by accident.
 - `--release-on-hold`: give the work back when the agent is held and no
   session runs. While a stopping hold is in force (`HOLD all`, `HOLD <your
-  agent id>`, a direct `HOLD #N`, or `FREEZE`; a `GO` or `UNFREEZE` of the
-  sender ends it, and a HOLD ends after 4 hours) and no session watch record
+  agent id>`, a direct `HOLD #N`, or `FREEZE`; a `GO` of the sender ends a
+  HOLD, an `UNFREEZE` of a coordinator or an admin ends each FREEZE, and a
+  HOLD ends after 4 hours) and no session watch record
   exists, the monitor releases each work lease (`issue:<N>`) and each build
   slot (`file:build/...`) of the agent before each heartbeat, with the reason
   `hold`. Thus the release comes at most 5 minutes after the stop word; a
@@ -488,8 +489,8 @@ for each round. On Windows, see the Windows section of `docs/agent.md`.
   this agent in its own `config.toml`; a later run without them keeps it.
 - `run` pauses on a `STOP` file or a `PAUSE` file (its first line goes to the
   status, #537) in the agent folder, on `HOLD all`, `HOLD #N` of its own
-  work, `HOLD <agent id>` or `FREEZE` from a sender (`GO` or `UNFREEZE` of
-  the same sender ends it), and at `DAILY_MAX` sessions in a UTC
+  work, `HOLD <agent id>` (`GO` of the same sender ends it), on a `FREEZE` of
+  a coordinator or an admin (an `UNFREEZE` of each of them ends it), and at `DAILY_MAX` sessions in a UTC
   day. A `HOLD` without a scope and `HOLD merges` go to the next session. After
   5 fast failures in a row it writes the reason to `STOP`. Option:
   `--agents-dir <dir>`.

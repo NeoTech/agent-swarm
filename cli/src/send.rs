@@ -161,6 +161,9 @@ pub fn run(
     }
     queue.remove(&nonce)?;
     drop(queue);
+    if let Some(note) = unmarked_note(&stored) {
+        eprintln!("coor send: note: {note}");
+    }
     writeln!(out, "{stored}")
         .and_then(|()| out.flush())
         .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
@@ -168,6 +171,23 @@ pub fn run(
         eprintln!("coor: pending sends remain: {err}");
     }
     Ok(())
+}
+
+/// A note for a text FREEZE or UNFREEZE that the broker stored with no
+/// freeze mark: a broker from before NeoTech/agent-swarm#523 does not check
+/// the role of the sender, so the agents do not treat the word as a FREEZE.
+fn unmarked_note(stored: &serde_json::Value) -> Option<String> {
+    if stored["kind"] != "msg" || stored["may_freeze"] == true {
+        return None;
+    }
+    let effect = match crate::status::first_word(stored["body"].as_str()?)? {
+        "FREEZE" => "agent loops read it as HOLD all, which ends after 4 hours",
+        "UNFREEZE" => "it ends only the stops of your own agent id",
+        _ => return None,
+    };
+    Some(format!(
+        "the broker did not mark this message, so {effect}; update the broker"
+    ))
 }
 
 /// After `coor send --direct` (#463): a note on `diag` when the receiver has no `coor wrap`
@@ -191,6 +211,19 @@ pub fn direct_note(settings: &Settings, token: &Token, to: &str, diag: &mut dyn 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_freeze_word_with_no_freeze_mark_has_a_note() {
+        let stored = |body: &str| serde_json::json!({"kind": "msg", "body": body});
+        let freeze = unmarked_note(&stored("FREEZE: now"));
+        assert!(freeze.is_some_and(|note| note.contains("HOLD all")));
+        let end = unmarked_note(&stored("UNFREEZE"));
+        assert!(end.is_some_and(|note| note.contains("own agent id")));
+        assert_eq!(unmarked_note(&stored("HOLD all")), None);
+        let mut marked = stored("FREEZE");
+        marked["may_freeze"] = true.into();
+        assert_eq!(unmarked_note(&marked), None);
+    }
 
     #[test]
     fn bad_input_is_a_usage_error_before_any_network_call() {

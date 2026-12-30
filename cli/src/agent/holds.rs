@@ -1,4 +1,4 @@
-//! The stop words of `coor agent run` (NeoTech/agent-swarm#330): HOLD, STOP, FREEZE, GO and UNFREEZE from a sender that the broker names (`from` comes from its token), with the scope rules of the fleet listener; message fields from docs/protocol.md (sections 2 and 26).
+//! The stop words of `coor agent run` (NeoTech/agent-swarm#330): HOLD, STOP, FREEZE, GO and UNFREEZE from a sender that the broker names (`from` comes from its token), with the scope rules of the fleet listener and the FREEZE role rule of #523; message fields from docs/protocol.md (sections 2 and 26).
 
 use std::path::Path;
 
@@ -28,10 +28,17 @@ pub struct Hold {
     pub at: i64,
     /// True when it stops new rounds. Other holds only go to the session.
     pub stop: bool,
+    /// A HOLD that was a FREEZE with no freeze mark (#523). A `holds.json`
+    /// of an older version has no such field.
+    #[serde(default)]
+    pub unmarked_freeze: bool,
 }
 
 impl Hold {
     pub fn label(&self) -> String {
+        if self.unmarked_freeze {
+            return format!("HOLD from {} (a FREEZE with no freeze mark)", self.sender);
+        }
         match (self.kind, self.scope.is_empty()) {
             (Kind::Freeze, _) => format!("FREEZE from {}", self.sender),
             (Kind::Hold, true) => format!("HOLD from {}", self.sender),
@@ -50,6 +57,10 @@ pub struct Msg {
     pub word: String,
     pub scope: String,
     pub typed: bool,
+    /// The broker checked that the sender can send and end a FREEZE (#523):
+    /// it marked the message with `may_freeze`, or the message is a typed
+    /// command, which the broker accepts from such a sender only.
+    pub may_freeze: bool,
     /// Unix seconds: the broker time, or the receive time.
     pub at: i64,
 }
@@ -111,6 +122,8 @@ pub fn parse(value: &Value, me: &str, now: i64) -> Option<Msg> {
         word,
         scope,
         typed,
+        // Only the broker writes `may_freeze`: it refuses the field of a client.
+        may_freeze: typed || value.get("may_freeze") == Some(&Value::Bool(true)),
         at,
     })
 }
@@ -162,10 +175,20 @@ impl Holds {
             && !scope.starts_with('#');
         match word {
             "HOLD" | "FREEZE" => {
-                let kind = if word == "HOLD" {
+                // A FREEZE whose sender the broker did not check (an older
+                // broker, or a message from before #523) is no FREEZE. It
+                // counts as `HOLD all`, which each sender can send: it ends
+                // after 4 h and gives the sender no more power.
+                let unmarked_freeze = word == "FREEZE" && !msg.may_freeze;
+                let kind = if word == "HOLD" || unmarked_freeze {
                     Kind::Hold
                 } else {
                     Kind::Freeze
+                };
+                let scope = if unmarked_freeze {
+                    "all".to_string()
+                } else {
+                    scope
                 };
                 if kind == Kind::Hold && now - msg.at >= HOLD_TTL {
                     return Effect::Ignore(format!(
@@ -178,7 +201,7 @@ impl Holds {
                 // free word, and to stop is the safe side. A HOLD to all
                 // that names a different word is not applied, but visibly:
                 // a log line, and the next session reads it.
-                if !direct && other_agent && kind == Kind::Hold {
+                if !direct && other_agent && word == "HOLD" {
                     return Effect::NotApplied(format!(
                         "HOLD seq {} from {}: scope '{}' is not this agent; not applied",
                         msg.seq, msg.from, scope
@@ -210,10 +233,14 @@ impl Holds {
                     seq: msg.seq,
                     at: msg.at,
                     stop,
+                    unmarked_freeze,
                 };
                 let label = hold.label();
                 match self.list.iter_mut().find(|h| {
-                    h.kind == hold.kind && h.sender == hold.sender && h.scope == hold.scope
+                    h.kind == hold.kind
+                        && h.sender == hold.sender
+                        && h.scope == hold.scope
+                        && h.unmarked_freeze == hold.unmarked_freeze
                 }) {
                     Some(old) => *old = hold,
                     None => self.list.push(hold),
@@ -225,18 +252,28 @@ impl Holds {
                 }
             }
             "GO" | "UNFREEZE" => {
-                let kind = if word == "GO" {
-                    Kind::Hold
-                } else {
-                    Kind::Freeze
-                };
-                let (ended, kept): (Vec<Hold>, Vec<Hold>) = std::mem::take(&mut self.list)
-                    .into_iter()
-                    .partition(|h| h.kind == kind && h.sender == msg.from);
+                // A GO ends the HOLDs of its sender. An UNFREEZE ends the
+                // FREEZEs of its sender; with the freeze mark (#523) it ends
+                // each FREEZE, also of a different sender.
+                let each = word == "UNFREEZE" && msg.may_freeze;
+                let (ended, kept): (Vec<Hold>, Vec<Hold>) =
+                    std::mem::take(&mut self.list).into_iter().partition(|h| {
+                        let kind = if word == "GO" {
+                            h.kind == Kind::Hold
+                        } else {
+                            h.kind == Kind::Freeze || h.unmarked_freeze
+                        };
+                        kind && (each || h.sender == msg.from)
+                    });
                 self.list = kept;
                 if ended.is_empty() {
+                    let why = if each {
+                        "no FREEZE is in force"
+                    } else {
+                        "no hold of this sender"
+                    };
                     return Effect::Ignore(format!(
-                        "{word} seq {} from {}: no hold of this sender",
+                        "{word} seq {} from {}: {why}",
                         msg.seq, msg.from
                     ));
                 }

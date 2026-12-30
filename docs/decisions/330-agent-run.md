@@ -30,10 +30,11 @@ follows the fleet loop of the account `mkinney` (the notes in #330 and #328).
   The loop reports the status by its own rules.
 - **Who may stop the agent.** The broker writes `from` from the token, so
   each sender is known. Each sender can pause the agent with `HOLD all`,
-  `HOLD #N` (its own work), `HOLD <agent id>` or `FREEZE`, as in the fleet
-  listener. Only the same sender ends its hold (`GO`, `UNFREEZE`). A HOLD
-  ends after 4 hours; a FREEZE stays until UNFREEZE. A person removes a stuck
-  FREEZE with `holds.json` in the agent folder. A typed command (`hold`,
+  `HOLD #N` (its own work) or `HOLD <agent id>`, as in the fleet
+  listener. Only the same sender ends its hold (`GO`). A HOLD
+  ends after 4 hours; a FREEZE stays until UNFREEZE. Who can send and end a
+  FREEZE: [523-freeze-role.md](523-freeze-role.md), which replaces the first
+  rule for FREEZE. A typed command (`hold`,
   `pause`, `go`, `resume`, `freeze`, `unfreeze`) counts as the same word with
   the scope `all`.
 - **Capitals only.** A stop word counts only in capitals, as in the status

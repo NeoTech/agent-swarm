@@ -97,6 +97,8 @@ export interface Envelope {
   command?: { cmd: string; args: string[] };
   /** Only on an `update` command: the verified role of the sender, written by the broker (#274). */
   authority?: Authority;
+  /** Only on a `FREEZE` or `UNFREEZE` of a sender that can send one, written by the broker (#523). */
+  may_freeze?: true;
 }
 
 /** The sender role that the broker stamps on an update order (NeoTech/agent-swarm#274). */

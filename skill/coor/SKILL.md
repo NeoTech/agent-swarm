@@ -688,9 +688,12 @@ session left, and sleeps.
 - `HOLD all`, `HOLD #N` for the work of the agent, `HOLD <agent id>` and
   `FREEZE` pause the loop. A `HOLD` without a scope and `HOLD merges` do
   not: they go to the inbox of the next session, and the session obeys
-  them (no merge). `GO` of the same sender ends its HOLD, `UNFREEZE` of
-  the same sender ends its FREEZE. A HOLD ends after 4 hours. A FREEZE has no
-  time limit.
+  them (no merge). `GO` of the same sender ends its HOLD. A HOLD ends after
+  4 hours. A FREEZE has no time limit.
+- Only a coordinator or an admin can send a FREEZE or an UNFREEZE. An
+  UNFREEZE of one of them ends each FREEZE. A different sender gets HTTP 403:
+  its FREEZE has no effect. Ask the coordinator, or send `HOLD all`. A text
+  FREEZE with no `may_freeze: true` (an older broker) counts as `HOLD all`.
 - `DAILY_MAX` in `agent.env` limits the sessions of each UTC day.
 - After many fast failures in a row the loop writes the reason into the
   `STOP` file and starts no new session.

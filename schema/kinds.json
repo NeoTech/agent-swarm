@@ -44,14 +44,14 @@
     { "name": "ACK", "version": 1, "form": "ACK <what> [done: <result> | refused: <rule>]", "summary": "an answer to an order" },
     { "name": "ASK", "version": 1, "form": "ASK: <question> | recommend: <option> | <why>", "summary": "a question for the maintainer session" },
     { "name": "CHECK-IN", "version": 1, "form": "CHECK-IN: <request>", "summary": "a request for a status line" },
-    { "name": "FREEZE", "version": 1, "form": "FREEZE [<scope>] [<reason>]", "summary": "stop all work until UNFREEZE" },
+    { "name": "FREEZE", "version": 1, "form": "FREEZE [<scope>] [<reason>]", "summary": "stop all work until UNFREEZE; only a coordinator or an admin can send it" },
     { "name": "GO", "version": 1, "form": "GO [<scope>]", "summary": "end a HOLD of the same sender" },
     { "name": "HOLD", "version": 1, "form": "HOLD [merges | #<n> | all] [<reason>]", "summary": "stop the named work; STOP is read as HOLD" },
     { "name": "ORDER", "version": 1, "form": "ORDER <task>", "summary": "an order of a sender that can order" },
     { "name": "REMINDER", "version": 1, "form": "REMINDER: <text>", "summary": "a reminder of a rule or a task" },
     { "name": "REQ", "version": 1, "form": "REQ <task>", "summary": "a request for work" },
     { "name": "STATUS", "version": 1, "form": "STATUS: <text>", "summary": "the state of an agent" },
-    { "name": "UNFREEZE", "version": 1, "form": "UNFREEZE", "summary": "end a FREEZE of the same sender" },
+    { "name": "UNFREEZE", "version": 1, "form": "UNFREEZE", "summary": "end each FREEZE; only a coordinator or an admin can send it" },
     { "name": "UPDATE", "version": 1, "form": "UPDATE", "summary": "install the coor version that the broker runs" }
   ]
 }

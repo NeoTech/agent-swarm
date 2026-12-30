@@ -531,8 +531,11 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   worker-3`, `HOLD everything`) does not pause: the loop logs `scope '...'
   is not this agent; not applied` and the next session reads it. A
   `HOLD` without a scope and `HOLD merges` do not pause: they go to the next
-  session. `GO` of the same sender ends its HOLDs and `UNFREEZE` its FREEZE.
-  A HOLD ends after 4 hours. The holds are kept in `holds.json`.
+  session. `GO` of the same sender ends its HOLDs. A HOLD ends after 4 hours.
+  Only a coordinator or an admin can send a `FREEZE`, and an `UNFREEZE` of
+  one of them ends each `FREEZE` ([protocol.md](protocol.md), section 4,
+  "FREEZE and UNFREEZE"). A text `FREEZE` with no broker mark `may_freeze`
+  (an older broker) counts as `HOLD all`. The holds are kept in `holds.json`.
   `DAILY_MAX` sessions in one UTC day pause until the next day. After 5
   sessions in a row that end in less than 90 s with no `RESULT:` line, the
   loop writes the reason to `STOP`. After 5 sessions in a row that end in less
