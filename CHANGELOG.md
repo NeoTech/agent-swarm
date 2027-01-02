@@ -19,8 +19,9 @@ the broker first, and then the CLI of each agent.
   ends a `FREEZE` only on an `UNFREEZE` of the same sender. A kept `FREEZE` of
   a sender that the broker now refuses stays until the CLI is updated, or a
   person removes it from `holds.json`.
-- **Lint tools: `minimatch` 11.0.31 (GHSA-p9q2-3w37-w9wr).** The lint tools
-  only; the broker and the CLI do not contain it.
+- **Lint and test tools: `minimatch` 11.0.31 (GHSA-p9q2-3w37-w9wr) and `ws`
+  8.23.4 (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w,
+  GHSA-25qv-j4h4-x525).** The broker and the CLI do not contain them.
 
 ### Upgrade notes (0.1.29)
 
@@ -30,6 +31,9 @@ the broker first, and then the CLI of each agent.
    to work with the new broker.
 3. If an agent still holds a `FREEZE` from before the update, send `UNFREEZE`
    as a coordinator or an admin after its CLI is updated.
+4. A snapshot of 0.1.29 that holds a marked `FREEZE` or `UNFREEZE` does not
+   restore on a 0.1.28 broker (HTTP 409). `coor install --rollback` uses no
+   snapshot and is not affected.
 
 ## 0.1.28 (2026-12-29)
 
