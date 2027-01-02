@@ -9,8 +9,8 @@ Issue: #697. Agent: rock-tnancy.
 Before each nudge and each direct message, `coor wrap` starts
 `coor preflight`. It took the path from `std::env::current_exe()` at each
 check. On Linux this reads `/proc/self/exe`. After an install replaced the
-file, the path ends in ` (deleted)` (proc(5)). The start of the check then
-failed, and the check gave `WAIT` for 300 s, each time again.
+file, the path ends in a space and `(deleted)` (proc(5)). The start of the check
+then failed, and the check gave `WAIT` for 300 s, each time again.
 
 The same call gave the path of the channel server in the MCP config. It ran
 after the preflight of the start. A `WAIT` can hold the start for hours, so an
@@ -33,7 +33,7 @@ run` already depends on that.
 
 ## Dropped
 
-- **Remove the ending ` (deleted)` from the path.** The text is a detail of
+- **Remove the ending `(deleted)` from the path.** The text is a detail of
   Linux, and a file name can have this ending.
 - **Start `/proc/self/exe`.** It runs the old build after an update, and it
   exists on Linux only.
