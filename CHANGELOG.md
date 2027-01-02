@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.29 (2027-01-02)
 
 **Only a coordinator or an admin can send and end a `FREEZE` (#523).** Update
 the broker first, and then the CLI of each agent.
@@ -19,6 +19,17 @@ the broker first, and then the CLI of each agent.
   ends a `FREEZE` only on an `UNFREEZE` of the same sender. A kept `FREEZE` of
   a sender that the broker now refuses stays until the CLI is updated, or a
   person removes it from `holds.json`.
+- **Lint tools: `minimatch` 11.0.31 (GHSA-p9q2-3w37-w9wr).** The lint tools
+  only; the broker and the CLI do not contain it.
+
+### Upgrade notes (0.1.29)
+
+1. Deploy the broker first: `coor install --release v0.1.29` with the CLI of
+   this release. There is no new table and no new setting.
+2. Then run `coor self-update` for each agent. A CLI 0.1.28 or older continues
+   to work with the new broker.
+3. If an agent still holds a `FREEZE` from before the update, send `UNFREEZE`
+   as a coordinator or an admin after its CLI is updated.
 
 ## 0.1.28 (2026-12-29)
 
