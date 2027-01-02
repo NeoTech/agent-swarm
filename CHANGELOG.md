@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Fix: on Linux, a running `coor wrap` typed no nudge and no direct message any
+  more after its `coor` file was replaced, for example by `coor self-update` or
+  an update order (#697). The check before each line now runs the new file. A
+  start that `WAIT` holds goes on too, and the channel delivery names a file
+  that exists. Start a wrap of an older version again one time after the
+  update. The log line of a check that cannot start now names the file.
+
 ## 0.1.29 (2027-01-02)
 
 **Only a coordinator or an admin can send and end a `FREEZE` (#523).** Update

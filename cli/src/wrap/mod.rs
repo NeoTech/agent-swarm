@@ -78,6 +78,12 @@ pub fn child_env(home: &Path, log: &Path, flags: &Overrides) -> Vec<(String, Str
     env
 }
 
+/// The coor file of this process. Read it one time, at the start: after an
+/// install `current_exe` names a deleted file on Linux (#697).
+pub(crate) fn own_exe() -> Option<PathBuf> {
+    std::env::current_exe().and_then(std::path::absolute).ok()
+}
+
 /// Run `coor wrap`: the exit code of the program.
 pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let Some(args) = parse(words)? else {
@@ -87,6 +93,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
             .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
         return Ok(0);
     };
+    let exe = own_exe();
     let settings = settings::load(&args.overrides, env)?;
     let agent_id = settings.agent_id.clone().ok_or_else(|| {
         CoorError::Config(format!(
@@ -139,7 +146,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         agent_id: Some(agent_id.clone()),
     };
     let (channel_gate, pty_gate, review_only) =
-        preflight::prepare(checks, &tool, &home, &session, &log);
+        preflight::prepare(exe.clone(), checks, &tool, &home, &session, &log);
     let timings = Timings {
         quiet_limit: config.quiet_limit,
         ..Timings::default()
@@ -222,8 +229,12 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         let note = Box::new(move |line: &str| {
             let _ = note.line(line);
         });
+        let own = channel::session::Own {
+            exe: exe.as_deref(),
+            home: &home,
+        };
         let started = channel::session::start_gated(
-            &home,
+            &own,
             &program,
             feed,
             early,

@@ -40,7 +40,16 @@ pub fn seqs_of(stdout: &str) -> Vec<u64> {
 
 /// A coor command with a clean environment: only COOR_HOME is set.
 pub fn coor_command(home: &std::path::Path, args: &[&str]) -> std::process::Command {
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_coor"));
+    coor_command_at(env!("CARGO_BIN_EXE_coor").as_ref(), home, args)
+}
+
+/// [`coor_command`] with a copy of the coor binary.
+pub fn coor_command_at(
+    exe: &std::path::Path,
+    home: &std::path::Path,
+    args: &[&str],
+) -> std::process::Command {
+    let mut command = std::process::Command::new(exe);
     command
         .args(args)
         .env("COOR_HOME", home)

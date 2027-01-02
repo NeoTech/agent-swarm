@@ -201,14 +201,18 @@ impl From<Outcome> for Checked {
     }
 }
 
-/// Run the current executable with `coor preflight --tool <tool> --home <home>`.
-pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&str)) -> Checked {
-    let exe = match std::env::current_exe() {
-        Ok(exe) => exe,
-        Err(err) => {
-            note(&format!("coor wrap: preflight: cannot find coor: {err}"));
-            return Outcome::wait("cannot find coor", None).into();
-        }
+/// Run `exe`, the coor file of the start of this wrap (#697), with
+/// `coor preflight --tool <tool> --home <home>`.
+pub fn run_cli(
+    exe: Option<&Path>,
+    tool: Tool,
+    home: &Path,
+    overrides: &Overrides,
+    note: &dyn Fn(&str),
+) -> Checked {
+    let Some(exe) = exe else {
+        note("coor wrap: preflight: cannot find the coor program file");
+        return Outcome::wait("cannot find coor", None).into();
     };
     let mut command = Command::new(exe);
     command
@@ -224,7 +228,10 @@ pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&st
     let child = match command.spawn() {
         Ok(child) => child,
         Err(err) => {
-            note(&format!("coor wrap: preflight: cannot run: {err}"));
+            note(&format!(
+                "coor wrap: preflight: cannot run {}: {err}",
+                exe.display()
+            ));
             return Outcome::wait("cannot run preflight", None).into();
         }
     };

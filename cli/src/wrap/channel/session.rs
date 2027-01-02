@@ -91,6 +91,15 @@ pub struct Started {
     pub config: PathBuf,
 }
 
+/// What the channel server needs of this coor.
+pub struct Own<'a> {
+    /// The coor file, read before the preflight of the start: a `WAIT` can
+    /// hold the start for hours, and an install can replace the file (#697).
+    pub exe: Option<&'a Path>,
+    /// The settings folder.
+    pub home: &'a Path,
+}
+
 /// Make the hand-off folder and the MCP config of this process, and start
 /// the delivery thread.
 pub fn start(
@@ -101,13 +110,18 @@ pub fn start(
     options: Options,
     note: Box<dyn FnMut(&str) + Send>,
 ) -> Result<Started, CoorError> {
-    start_gated(home, program, feed, early, options, note, None)
+    let exe = crate::wrap::own_exe();
+    let own = Own {
+        exe: exe.as_deref(),
+        home,
+    };
+    start_gated(&own, program, feed, early, options, note, None)
 }
 
 /// Make the hand-off folder and the MCP config of this process, and start
 /// the delivery thread with an optional per-task preflight gate (#541).
 pub fn start_gated(
-    home: &Path,
+    own: &Own,
     program: &[String],
     feed: Receiver<Feed>,
     early: Vec<Feed>,
@@ -115,9 +129,10 @@ pub fn start_gated(
     note: Box<dyn FnMut(&str) + Send>,
     gate: Option<crate::wrap::preflight::Gate>,
 ) -> Result<Started, CoorError> {
-    let exe = std::env::current_exe()
-        .and_then(std::path::absolute)
-        .map_err(|err| CoorError::Io(format!("cannot find this executable: {err}")))?;
+    let home = own.home;
+    let exe = own
+        .exe
+        .ok_or_else(|| CoorError::Io("cannot find this executable".into()))?;
     let session = handoff::new_session()
         .map_err(|err| CoorError::Io(format!("cannot make the channel session: {err}")))?;
     let dir = handoff::folder(home, &session);
@@ -129,7 +144,7 @@ pub fn start_gated(
     };
     let writer = Writer::create(&dir).map_err(|err| fail("folder", &dir, err))?;
     let config = writer
-        .write_file(handoff::MCP_CONFIG, &mcp_config(&exe, home, &session)?)
+        .write_file(handoff::MCP_CONFIG, &mcp_config(exe, home, &session)?)
         .map_err(|err| fail("MCP config", &dir.join(handoff::MCP_CONFIG), err))?;
     let stop = Arc::new(AtomicBool::new(false));
     let (typed, handle) =
