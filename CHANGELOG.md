@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **New (CLI): `coor agent run` can look for work before it starts a model
+  session (#696).** Set `WORK_CHECK=builtin` or `WORK_CHECK=<command>` in
+  `agent.env`. With no work, no session starts, and a direct message wakes the
+  loop at once. A check that fails or is not sure starts the session. A session
+  starts at least each `WORK_CHECK_MAX_H` hours (default 6). The status of the
+  agent shows since when there is no work and the number of saved sessions.
+  Without the setting, nothing changes. See
+  [agent](docs/agent.md#look-for-work-before-a-session).
+
 ## 0.1.29 (2027-01-02)
 
 **Only a coordinator or an admin can send and end a `FREEZE` (#523).** Update

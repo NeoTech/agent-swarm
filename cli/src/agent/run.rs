@@ -364,8 +364,8 @@ impl Loop<'_> {
                 }
             };
             // The preflight can take minutes: a pause file or a hold that
-            // came in that time starts no session.
-            if self.paused() {
+            // came in that time starts no session. No work starts none too (#696).
+            if self.paused() || self.waited_for_work() {
                 continue;
             }
             // A round that fails (a session that cannot start, a record

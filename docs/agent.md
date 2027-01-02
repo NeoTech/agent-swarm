@@ -565,7 +565,49 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
 
 Optional keys of `agent.env` for the loop: `DAILY_MAX`, `MODEL`,
 `PREFLIGHT=off` (no preflight, for a test host), `AGY_ALLOW_CLAUDE_GPT=1`,
-`TOOL_ENV_FILE` and `FOCUS_FILE`.
+`TOOL_ENV_FILE`, `FOCUS_FILE`, `WORK_CHECK` and `WORK_CHECK_MAX_H`.
+
+### Look for work before a session
+
+A session that only finds out that there is no work costs tokens. Two optional
+keys of `agent.env` put a check before each session (#696). `init` keeps them,
+reports them and does not write them.
+
+| Key | Value |
+| --- | --- |
+| `WORK_CHECK` | `builtin`, or a command of yours. Not set, empty or `off`: each round starts a session, as before. |
+| `WORK_CHECK_MAX_H` | A session starts at least each this many hours (default 6), in case the check misses something. |
+
+The check runs after the preflight and uses no model. With no work, the loop
+starts no session, waits `IDLE_SLEEP_S` and checks again. A direct message to
+the agent ends this wait at once and starts a session. When the check fails,
+gives no answer in 120 s or is not sure, the session starts. The log has the
+reason (`work check: ...`, `work check not sure, a session starts: ...`).
+
+**The command.** Exit 0: there can be work. Exit 20: there is none. Each other
+exit code is "not sure". coor splits the value at each space and starts the
+program without a shell, in the clone, with the `COOR_HOME` of the agent. Write
+the full path of the program. Example: `WORK_CHECK='/home/alice/bin/has-work --all'`.
+
+**The built-in check** stops at the first work that it finds:
+
+1. An open pull request of this account in `REPO` that conflicts, has the label
+   `conflicts` or `needs-rework`, a change request or a failed check, or got a
+   review or a comment since the last session started. A pull request with the
+   `Agent:` line of a different agent does not count.
+2. A free issue, by `coor next --dry-run` (the repository is the channel).
+3. A review or an audit, by `coor digest --help-wanted --kind review,audit`.
+
+It is not sure when the last session did not end with `RESULT: IDLE`: that
+session can have left work that no list shows, for example a claimed issue with
+no pull request. It does not see work in a different repository, or work that
+only `FOCUS_FILE` names. Use a command for such an agent.
+
+The status of the agent is `sleeping` with the text `no work since <time>:
+sessions saved <n>, in total <n>`. `coor console` and the web console show it.
+The count is in `work-check.json` of the agent folder and stays over a restart.
+The output of the last program is in `runs/work-check.out` and
+`runs/work-check.err`.
 
 ### Model, tool environment and focus
 
