@@ -34,6 +34,10 @@ pub const SESSION_BEAT_S: &str = "SESSION_BEAT_S";
 pub const TOOL_ENV_FILE: &str = "TOOL_ENV_FILE";
 /// A file with the standing instructions of the owner for each round (#468).
 pub const FOCUS_FILE: &str = "FOCUS_FILE";
+/// The check for work before each session (#696): `builtin` or a command.
+pub const WORK_CHECK: &str = "WORK_CHECK";
+/// With `WORK_CHECK`, a session starts at least each this many hours.
+pub const WORK_CHECK_MAX_H: &str = "WORK_CHECK_MAX_H";
 
 /// The keys in the order of the file.
 pub const KEYS: [&str; 13] = [

@@ -308,7 +308,9 @@ pub(crate) fn run_with(
     // MODEL, TOOL_ENV_FILE and FOCUS_FILE (#468): init keeps them and reports them.
     let mut problems = 0;
     let shown = old_env.clone().unwrap_or_default();
-    for (line, bad) in super::extras::report(&shown, &layout.root, tool) {
+    let mut settings_shown = super::extras::report(&shown, &layout.root, tool);
+    settings_shown.push(super::work_check::report(&shown));
+    for (line, bad) in settings_shown {
         problems += usize::from(bad);
         writeln!(report.out, "setting: {line}")
             .map_err(|err| CoorError::Io(format!("cannot write the report: {err}")))?;

@@ -50,6 +50,8 @@ mod start;
 mod steps;
 pub(crate) mod token_file;
 mod update;
+mod work_check;
+mod work_check_prs;
 pub mod wrap_files;
 
 // The stop of the loop and the process tree of a session: signals and process
