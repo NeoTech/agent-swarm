@@ -1,6 +1,6 @@
 //! Preflight pace checks of `coor wrap` (NeoTech/agent-swarm#541): run `coor preflight --tool` before starting and before each task handed to the tool, wait on `WAIT`, and tell the tool when the level changes to or from `review-only`; format and exit codes from docs/protocol.md, section 25.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -295,8 +295,9 @@ pub struct Checks {
 
 /// Run initial preflight (waiting on `WAIT`) when `[wrap] preflight` is
 /// enabled and `tool` is a known tool, and build the channel and pty task
-/// gates of the session.
+/// gates of the session. `exe` is the coor file that runs each check.
 pub fn prepare(
+    exe: Option<PathBuf>,
     checks: Checks,
     tool: &str,
     home: &Path,
@@ -306,14 +307,13 @@ pub fn prepare(
     let Some(known) = checks.start.then(|| Tool::parse(tool)).flatten() else {
         return (None, None, false);
     };
-    let overrides = overrides.clone();
-    let home = home.to_path_buf();
+    let (overrides, home) = (overrides.clone(), home.to_path_buf());
     let note_log = log.clone();
     let check = move |on_terminal: bool| {
         let note = |line: &str| {
             let _ = note_log.line(line);
         };
-        let checked = run_cli(known, &home, &overrides, &note);
+        let checked = run_cli(exe.as_deref(), known, &home, &overrides, &note);
         let first_run = checked.no_session_yet.then(|| not_known_yet(known));
         for line in first_run.into_iter().chain(checked.warning) {
             note(&line);

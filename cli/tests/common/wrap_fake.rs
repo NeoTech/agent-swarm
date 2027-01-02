@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::run::coor_command;
+use super::run::coor_command_at;
 use super::tied::{tie, Started};
 use super::Broker;
 
@@ -74,8 +74,14 @@ pub fn setup(agent: &str, initial_pct: &str) -> (Broker, PathBuf, PathBuf) {
 }
 
 pub fn spawn_wrap(home: &Path, dir: &Path) -> Started {
+    spawn_wrap_at(env!("CARGO_BIN_EXE_coor").as_ref(), home, dir)
+}
+
+/// [`spawn_wrap`] with a copy of the coor binary.
+pub fn spawn_wrap_at(exe: &Path, home: &Path, dir: &Path) -> Started {
     let script = dir.join("start_tool.sh");
-    let mut command = coor_command(
+    let mut command = coor_command_at(
+        exe,
         home,
         &[
             "wrap",
@@ -163,6 +169,11 @@ pub fn channel_client() {
 /// Start `coor wrap` with the channel delivery. The test binary must have
 /// the test `fake_claude_channel_client`.
 pub fn spawn_channel_wrap(home: &Path, dir: &Path) -> Started {
+    spawn_channel_wrap_at(env!("CARGO_BIN_EXE_coor").as_ref(), home, dir)
+}
+
+/// [`spawn_channel_wrap`] with a copy of the coor binary.
+pub fn spawn_channel_wrap_at(exe: &Path, home: &Path, dir: &Path) -> Started {
     let script = dir.join("channel_tool.sh");
     std::fs::write(&script, FAKE_CHANNEL_CLAUDE).unwrap();
     let words = [
@@ -175,7 +186,7 @@ pub fn spawn_channel_wrap(home: &Path, dir: &Path) -> Started {
         "sh",
     ];
     let paths = [script.to_str().unwrap(), dir.to_str().unwrap()];
-    coor_command(home, &[&words[..], &paths[..]].concat())
+    coor_command_at(exe, home, &[&words[..], &paths[..]].concat())
         .env("COOR_541_TEST_BIN", std::env::current_exe().unwrap())
         .stdout(Stdio::null())
         .spawn()

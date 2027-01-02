@@ -355,6 +355,12 @@ starts with a stop word goes to the tool with all its text, so send a new
 task in its own message, not after the stop word. The checks use the broker,
 the channel and the agent id of the start, also when `config.toml` changes.
 
+Each check runs the `coor` file at the path of the start (#697). When
+`coor self-update` or an update order replaces that file, a running `coor
+wrap` goes on: the next check runs the new file. The wrap itself stays the old
+build until you start it again. If the file is gone, the log says `coor wrap:
+preflight: cannot run <path>` and the check gives `WAIT`.
+
 While the session folder of `codex` has no session file or does not exist, the
 usage is not known yet. This holds neither the start nor a task: the usage
 check counts as `full`, and the log gets a line for each such check. Each
